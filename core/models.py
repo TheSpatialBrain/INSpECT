@@ -1,30 +1,35 @@
 from typing import List, Optional
-from pydantic import BaseModel, root_validator, ValidationError
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
-class Frames(BaseModel):
+class _Model(BaseModel):
+    # - Numeric ids (e.g. "subject": 484) are accepted and stored as strings
+    # - Unknown fields are kept, so that they are not lost when saving the file
+    model_config = ConfigDict(coerce_numbers_to_str=True, extra='allow')
+
+
+class Frames(_Model):
     begin: int
     end: int
 
-    @root_validator
-    def begin_smaller(cls, values):
-        b, e = values.get('begin'), values.get('end')
-        if b >= e:
-            raise ValidationError('First frame of fragment should come before last frame')
-        return values
+    @model_validator(mode='after')
+    def begin_smaller(self):
+        if self.begin >= self.end:
+            raise ValueError('First frame of fragment should come before last frame')
+        return self
 
 
-class Annotation(BaseModel):
+class Annotation(_Model):
     user: str
     date: str
     labels: List[str]
 
-    def label_in_annotation(self, label):
+    def label_in_annotation(self, label: str) -> bool:
         "Return True if the input label is in the annotations."
         return label in self.labels
 
 
-class Segment(BaseModel):
+class Segment(_Model):
     subject: str
     date: str
     session: str
@@ -33,54 +38,38 @@ class Segment(BaseModel):
     files: List[str]
     frames: Frames
     annotations: List[Annotation]
-    
+
     def has_annotations(self) -> bool:
         "Return True the segment has annotations."
         return len(self.annotations) > 0
-    
+
     def label_in_segment(self, label: str) -> bool:
         "Return True if any of the annotations has the input label."
-        if self.has_annotations():
-            return any(a.label_in_annotation(label) for a in self.annotations)
-        else:
-            return False
+        return any(a.label_in_annotation(label) for a in self.annotations)
+
+    def user_labels(self, user: str) -> List[str]:
+        "Return the labels set by a user, over all of their annotation sessions."
+        labels = [lb for an in self.annotations if an.user == user for lb in an.labels]
+        return list(dict.fromkeys(labels))
 
 
-class VideoBase(BaseModel):
+class VideoBase(_Model):
     segments: List[Segment]
-    notes: Optional[str]
-    
+    notes: Optional[str] = None
+
     def segments_have_annotations(self) -> List[bool]:
         "Return a list of bool indicating if the segments are annotated."
         return [s.has_annotations() for s in self.segments]
-    
+
     def label_in_segments(self, label: str) -> List[bool]:
         "Return a list of bool indicating if each segment has an input label."
         return [s.label_in_segment(label) for s in self.segments]
 
 
-class Category(BaseModel):
+class Category(_Model):
     name: str
     labels: List[str]
 
 
-class AllGroups(BaseModel):
+class AllGroups(_Model):
     groups: List[Category]
-
-
-if __name__ == '__main__':
-    frames = Frames(begin=12, end=50)
-    an = Annotation(user='Ghyomm', date='01/04/2022', labels=['grooming', 'scratching'])
-    seg = Segment(subject='RF484', date='01/04/2022', session='test', uid='RF484_220401_test',
-                  folder='.', files=['f1.avi', 'f2.avi', 'f3.avi', 'f4.avi', 'f5.avi'],
-                  frames=frames, annotations=[an])
-    vb = VideoBase(segments=[seg] * 3)
-    with open('schema.json', 'w') as jf:
-        jf.write(vb.json(indent=2))
-
-    g1 = Category(name='cleaning', labels=['grooming', 'scratching'])
-    g2 = Category(name='moving', labels=['running'])
-    ag = AllGroups(groups=[g1, g2])
-    with open('labels.json', 'w') as jf:
-        jf.write(ag.json(indent=2))
-
