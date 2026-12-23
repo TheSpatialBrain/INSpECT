@@ -8,28 +8,27 @@ Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the art
 This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
 ## Installation
-Python 3.10 or later is required. Download the repository and install the requirements, preferably in a new environment:
+The installation uses [uv](https://docs.astral.sh/uv/getting-started/installation/), which has to be installed first. Then, download the repository:
 
 ```bash
 $ git clone https://github.com/TheSpatialBrain/INSpECT.git
 $ cd INSpECT
-$ python -m venv .venv
-$ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-$ pip install -r requirements.txt
 ```
+
+There is nothing else to install: the first launch downloads the dependencies, and Python if needed, in a `.venv` folder inside the repository. The versions are the ones of the `uv.lock` file.
 
 On Linux, Qt also needs a system library: `sudo apt install libxcb-cursor0` on Debian / Ubuntu.
 
 From the INSpECT folder you can then launch the gui by running:
 
 ```bash
-$ python main.py
+$ uv run main.py
 ```
 
 By default the `labels.json` file in your local copy of the repository will be used to list available labels. Alternatively, you can provide the path to another label file as follows:
 
 ```bash
-$ python main.py path/to/other_labels.json
+$ uv run main.py path/to/other_labels.json
 ```
 
 ## GUI use
@@ -47,7 +46,7 @@ Annotations are saved each time a label is checked or unchecked, in a new file n
 
 ## Testing the GUI
 
-An example video dataset for testing the ui is available [here](https://drive.google.com/drive/folders/1XJVYgZSXY3PVUDiT1vgqhJmSErdgJGaz?usp=sharing). Download the files in your local copy of INSpECT unzip the file and launch the gui using `python main.py`. Then, click on `choose` in the upper part of the window, and select the file `INSpECT_examples/schema.json`. 
+An example video dataset for testing the ui is available [here](https://drive.google.com/drive/folders/1XJVYgZSXY3PVUDiT1vgqhJmSErdgJGaz?usp=sharing). Download the files in your local copy of INSpECT unzip the file and launch the gui using `uv run main.py`. Then, click on `choose` in the upper part of the window, and select the file `INSpECT_examples/schema.json`. 
 
 After labeling multi-view video segments, a new json file with the labels will be saved in the same directory as the original `schema.json` file.
 
@@ -91,7 +90,7 @@ By default, the software works with different video clips, pre-cut: `end` is ign
 To work with long video files instead, and only play each segment from its `begin` frame until its `end` frame (excluded), use:
 
 ```bash
-$ python main.py --use-frame-range
+$ uv run main.py --use-frame-range
 ```
 
 It can be slower, and going back and forth in a large video largely depends on the video format.
@@ -99,10 +98,11 @@ It can be slower, and going back and forth in a large video largely depends on t
 ## Development
 
 ```bash
-$ pip install -r requirements-dev.txt
-$ python -m pytest
-$ ruff check .
+$ uv run pytest
+$ uv run ruff check .
 ```
+
+To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.
 
 ## License
 

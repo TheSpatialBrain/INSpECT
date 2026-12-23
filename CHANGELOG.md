@@ -28,5 +28,6 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 
 ## Installation
 - PySide2 (discontinued) is replaced by PySide6, and pydantic 1 by pydantic 2. Python 3.10 or later is required.
+- The installation uses uv, with locked versions of the dependencies.
 - Unused dependencies are removed: pyqt5, moviepy, getpass4.
 - Tests, and continuous integration on Linux, Windows and macOS.
