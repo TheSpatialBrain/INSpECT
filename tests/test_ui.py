@@ -3,8 +3,10 @@ from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
 from conftest import N_FRAMES
 from core import crud
+from gui.controls import VideoTab
 from gui.ui import UI
 
 LABELS = {'groups': [{'name': 'move', 'labels': ['walk', 'run']},
@@ -244,3 +246,19 @@ def test_typed_path(ui, qtbot, segment, write_json):
     ui.path_picker.path_le.setText(source)
     qtbot.keyClick(ui.path_picker.path_le, Qt.Key_Return)
     assert ui.c_path == Path(source)
+
+
+@pytest.mark.parametrize('size', [(600, 800), (1200, 500)])
+def test_image_is_not_distorted(qtbot, size):
+    tab = VideoTab()
+    qtbot.addWidget(tab)
+    tab.resize(*size)
+    tab.show()
+    image = QImage(400, 300, QImage.Format_RGB888)
+    image.fill(Qt.red)
+    tab.on_new_image(image)
+    shown = tab.grab().toImage()
+    red = [(x, y) for x in range(shown.width()) for y in range(shown.height())
+           if shown.pixelColor(x, y) == Qt.red]
+    width, height = (max(v) - min(v) + 1 for v in zip(*red, strict=True))
+    assert width / height == pytest.approx(4 / 3, rel=.02)

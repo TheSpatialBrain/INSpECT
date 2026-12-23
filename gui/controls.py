@@ -68,7 +68,7 @@ class CustomGraphicsScene(QtWidgets.QGraphicsScene):
         else:
             # The image with must fit to the display width. So w remains and h must be scaled down
             image_width = display_width
-            image_height = display_height / ratio2
+            image_height = display_width / ratio2
 
         image_pos_x = -1.0 * (image_width / 2.0)
         image_pox_y = -1.0 * (image_height / 2.0)
