@@ -79,7 +79,7 @@ It is a JSON file with the following structure:
   * "files": list of str, paths to the video clips of each camera. Relative paths are searched for from the current directory, `folder`, and the directory of the JSON file.
   * "frames": dict
     * "begin": int, first frame index
-    * "end": int, last frame index
+    * "end": int, index of the frame that follows the last one, i.e. the first frame of the next segment
   * "annotations": list of dicts
     * "user": str, username of the person annotating,
     * "date": str, date of annotations,
@@ -88,7 +88,7 @@ It is a JSON file with the following structure:
 Other fields can be added, they are kept when saving the annotations.
 
 By default, the software works with different video clips, pre-cut: `end` is ignored and the videos are played until their end.
-To work with long video files instead, and only play each segment from its `begin` to its `end` frame, use:
+To work with long video files instead, and only play each segment from its `begin` frame until its `end` frame (excluded), use:
 
 ```bash
 $ python main.py --use-frame-range

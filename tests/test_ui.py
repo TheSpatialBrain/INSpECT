@@ -213,7 +213,7 @@ def test_missing_video(ui, segment, write_json, videos):
     assert ui.video_reader.playing and ui.statusBar().currentMessage() == ''
 
 
-@pytest.mark.parametrize('use_frame_range, end', [(False, N_FRAMES), (True, 21)])
+@pytest.mark.parametrize('use_frame_range, end', [(False, N_FRAMES), (True, 20)])
 def test_frame_range(make_ui, segment, write_json, use_frame_range, end):
     ui = make_ui(use_frame_range=use_frame_range)
     ui.open_file(write_json({'segments': [segment(begin=10, end=20)]}))

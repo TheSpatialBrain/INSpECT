@@ -25,8 +25,8 @@ class UI(QtWidgets.QMainWindow):
     json_path: path
         File with the available labels
     use_frame_range: bool
-        If True, only play each segment between its `begin` and `end` frames. By default,
-        play the videos until their end
+        If True, only play each segment from its `begin` frame until its `end` frame,
+        excluded. By default, play the videos until their end
     """
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None, json_path=DEFAULT_LABELS,
@@ -189,7 +189,7 @@ class UI(QtWidgets.QMainWindow):
                 errors.append(str(e))
         self.video_reader.close()
         self.video_tabs.set_cameras(len(paths))
-        end = seg.frames.end + 1 if self.use_frame_range else None
+        end = seg.frames.end if self.use_frame_range else None
         errors += self.video_reader.open(paths, seg.frames.begin, end)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
@@ -278,8 +278,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('labels', nargs='?', default=DEFAULT_LABELS,
                         help='json file with the available labels (default: %(default)s)')
     parser.add_argument('--use-frame-range', action='store_true',
-                        help='only play each segment from its "begin" to its "end" frame, instead '
-                             'of playing the videos until their end')
+                        help='only play each segment from its "begin" frame until its "end" frame '
+                             '(excluded), instead of playing the videos until their end')
     args = parser.parse_args(argv)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     try:
