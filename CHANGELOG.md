@@ -13,6 +13,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 
 ## Videos
 - Only the displayed camera is decoded, which makes the playback faster.
+- Images are not flattened anymore when the window is narrow.
 - Changing camera while the video is stopped updates the image.
 - Moving the speed slider does not restart a stopped video.
 - Any number of cameras, instead of exactly 5.
