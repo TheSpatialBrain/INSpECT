@@ -1,60 +1,95 @@
-from queue import Queue
-from typing import List, Optional
-from pims import Video
-from PySide2 import QtCore
+from pathlib import Path
+from typing import List, Optional, Sequence, Union
+import numpy as np
+from pims import PyAVReaderTimed
+from PySide6 import QtCore
 
 
 class VideoReader(QtCore.QObject):
-    frames_ready = QtCore.Signal()
+    """
+    Play synchronized videos of the same segment, one per camera.
 
-    def __init__(self, video_files: Optional[List[str]] = None, interval: int = 30) -> None:
+    Only the frames of the active camera are decoded, as it is the only one on display.
+    """
+    # Index of the camera, and its image as an array of shape (height, width, 3)
+    frame_ready = QtCore.Signal(int, object)
+    read_error = QtCore.Signal(str)
+
+    def __init__(self, interval: int = 30) -> None:
         super().__init__()
-        self._video_files = video_files
-        if video_files is not None:
-            self._videos = [Video(vf) for vf in video_files]
-        else:
-            self._videos = None
-        self._n_frames = 0
+        self._videos: List[Optional[PyAVReaderTimed]] = []
         self._c_frame = 0
-        self._playing = False
+        self._camera = 0
         self.begin = 0
-        self.end = 0
-        self.queue = Queue()
-        self._interval = interval
-        self._timer = QtCore.QTimer()
-        self._timer.setSingleShot(False)
+        self.end = 0  # Excluded
+        self._timer = QtCore.QTimer(self)
         self._timer.setInterval(interval)
-        self._timer.timeout.connect(self.get_next_frames)
-        self.c_frame = 0
+        self._timer.timeout.connect(self.next_frame)
+
+    def open(self, video_files: Sequence[Optional[Union[Path, str]]], begin: int = 0,
+             end: Optional[int] = None) -> List[str]:
+        """
+        Open the videos of a segment and show its first frame.
+
+        Parameters
+        ----------
+        video_files: list of path or None
+            One per camera, None for the ones which are not available
+        begin: int
+            First frame. Ignored if the videos are shorter than that
+        end: int, optional
+            Last frame, excluded. Defaults to the end of the videos
+
+        Returns
+        -------
+        errors: list of str
+            One message for each of the videos that could not be opened
+        """
+        self.close()
+        errors = []
+        for vf in video_files:
+            video = None
+            if vf is not None:
+                try:
+                    video = PyAVReaderTimed(str(vf))
+                except Exception as e:  # Depends on what is wrong with the file
+                    errors.append(f'{vf}: {e}')
+            self._videos.append(video)
+        n_frames = self.n_frames
+        self.begin = begin if 0 <= begin < n_frames else 0
+        self.end = n_frames if end is None else min(end, n_frames)
+        if self.end <= self.begin:
+            self.end = n_frames
+        self.c_frame = self.begin
+        return errors
+
+    def close(self):
+        self.stop()
+        for video in self._videos:
+            if video is not None:
+                video.close()
+        self._videos = []
+        self.begin = self.end = self._c_frame = 0
 
     @property
-    def n_frames(self):
-        if self._videos is None:
-            return -1
-        return len(self._videos[0])
+    def n_frames(self) -> int:
+        "Number of frames of the longest video"
+        return max((len(v) for v in self._videos if v is not None), default=0)
 
     @property
-    def video_files(self):
-        return self._video_files
-
-    @video_files.setter
-    def video_files(self, value):
-        was_playing = self._playing
-        if was_playing:
-            self.stop()
-        self.close_all_videos()
-        self._video_files = value
-        self.open_all_videos()
-        if was_playing:
-            self.start()
+    def playing(self) -> bool:
+        return self._timer.isActive()
 
     def start(self):
-        self._timer.start()
-        self._playing = True
+        if self.end > self.begin:
+            self._timer.start()
 
     def stop(self):
         self._timer.stop()
-        self._playing = False
+
+    def change_speed(self, interval: int):
+        "Set the time between two frames, in ms. Does not start the video if it is stopped."
+        self._timer.setInterval(interval)
 
     def prev_frame(self):
         self.c_frame -= 1
@@ -63,63 +98,40 @@ class VideoReader(QtCore.QObject):
         self.c_frame += 1
 
     @property
-    def interval(self):
-        return self._interval
+    def camera(self) -> int:
+        return self._camera
 
-    @interval.setter
-    def interval(self, value):
-        self._interval = value
-        self._timer.stop()
-        self._timer.setInterval(value)
-        self._timer.start()
+    @camera.setter
+    def camera(self, value: int):
+        self._camera = value
+        self.show_frame()
 
     @property
-    def c_frame(self):
+    def c_frame(self) -> int:
         return self._c_frame
 
     @c_frame.setter
-    def c_frame(self, value):
+    def c_frame(self, value: int):
         if value < self.begin:
             value = self.end - 1
-        if value >= self.end:
+        elif value >= self.end:
             value = self.begin
         self._c_frame = value
-        self.get_current_frames()
+        self.show_frame()
 
-    def get_next_frames(self):
-        self.c_frame += 1
-
-    def get_frames(self, frame_ix):
-        if self._videos is None:
-            return None
-        try:
-            frames = [vid[frame_ix].copy() for vid in self._videos]
-        except AttributeError:
-            # We reached the end of the video and can't seek
-            self.close_all_videos()
-            self.open_all_videos()
-            frames = self.get_frames(frame_ix)
-        return frames
-
-    def get_current_frames(self):
-        frames = self.get_frames(self.c_frame)
-        if frames is None:
+    def show_frame(self):
+        "Send the current frame of the active camera"
+        if not 0 <= self._camera < len(self._videos):
             return
-        self.queue.put(frames)
-        # images = [self.np_to_qimage(np_im) for np_im in frames]
-        self.frames_ready.emit()
-
-    def change_speed(self, interval: int):
-        self.interval = interval
-
-    def close_all_videos(self):
-        if self._videos is not None:
-            for vf in self._videos:
-                vf.close()
-        while not self.queue.empty():
-            print('emptying')
-            self.queue.get_nowait()
-
-    def open_all_videos(self):
-        self._videos = [Video(vf) for vf in self.video_files]
-
+        video = self._videos[self._camera]
+        if video is None:
+            return
+        # A camera can be a few frames shorter than the other ones: stay on its last frame
+        ix = min(self._c_frame, len(video) - 1)
+        try:
+            frame = np.ascontiguousarray(video[ix])
+        except Exception as e:  # Depends on what is wrong with the file
+            self.stop()
+            self.read_error.emit(f'Can not read frame {ix} of {video.file}: {e}')
+            return
+        self.frame_ready.emit(self._camera, frame)

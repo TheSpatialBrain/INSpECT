@@ -1,15 +1,12 @@
-import typing
-from queue import Empty, Queue
-from pathlib import Path
-from typing import List
 from functools import partial
-from core.models import Category
-from typing import Optional
-import PySide2
-from PySide2 import QtWidgets, QtCore, QtGui
-from PySide2.QtGui import QImage, QPainter
-from PySide2.QtCore import QRectF, Slot, Signal
+from pathlib import Path
+from typing import Iterable, List, Optional
+import numpy as np
+from PySide6 import QtWidgets, QtCore
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import find_category
+from core.models import Category
 
 
 class VideoTab(QtWidgets.QWidget):
@@ -18,13 +15,11 @@ class VideoTab(QtWidgets.QWidget):
         super().__init__(parent)
         main_lyt = QtWidgets.QVBoxLayout(self)
         self.display = Display(self)
-        # self.display = QtWidgets.QLabel(self)
         main_lyt.addWidget(self.display)
-        self.setMinimumWidth(1024)
+        self.setMinimumWidth(480)
 
     def on_new_image(self, image: QImage):
         self.display.on_image_received(image)
-        # self.display.setPixmap(QPixmap(image))
 
 
 class Display(QtWidgets.QGraphicsView):
@@ -88,57 +83,47 @@ class CustomGraphicsScene(QtWidgets.QGraphicsScene):
 
 
 class MultiVid(QtWidgets.QWidget):
+    """One tab per camera"""
+    camera_changed = Signal(int)
 
-    def __init__(self, parent: Optional[PySide2.QtWidgets.QWidget], queue: Queue,
-                 min_vid: int = 5) -> None:
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
-        self.queue = queue
         lyt = QtWidgets.QHBoxLayout(self)
-        self._min_vid = min_vid
-        self.l_video_tabs = [VideoTab(self) for _ in range(min_vid)]
-        # self.l_video_tabs = [QtWidgets.QLabel(self) for _ in range(min_vid)]
         self.tabs = QtWidgets.QTabWidget(self)
-        for ix, tab in enumerate(self.l_video_tabs):
-            # lyt.addWidget(tab)
-            self.tabs.addTab(tab, f'Camera &{ix+1}')
+        self.tabs.currentChanged.connect(self.camera_changed)
         lyt.addWidget(self.tabs)
-        self._c_tab_ix = 0
-        self.setMinimumSize(1024, 780)
+        self.setMinimumSize(480, 360)
 
-    @property
-    def c_tab_ix(self):
-        return self._c_tab_ix
+    def set_cameras(self, n: int):
+        "Set the number of tabs, and remove the images of the previous segment"
+        while self.tabs.count() > n:
+            tab = self.tabs.widget(self.tabs.count() - 1)
+            self.tabs.removeTab(self.tabs.count() - 1)
+            tab.deleteLater()
+        while self.tabs.count() < n:
+            self.tabs.addTab(VideoTab(self), f'Camera &{self.tabs.count() + 1}')
+        for ix in range(n):
+            self.tabs.widget(ix).on_new_image(QImage())
 
-    @c_tab_ix.setter
-    def c_tab_ix(self, value):
-        value = value % len(self.l_video_tabs)
-        self._c_tab_ix = value
-        self.tabs.setCurrentWidget(self.l_video_tabs[value])
+    def move_tab(self, step: int):
+        if self.tabs.count() > 0:
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % self.tabs.count())
 
     def prev_tab(self):
-        self.c_tab_ix -= 1
+        self.move_tab(-1)
 
     def next_tab(self):
-        self.c_tab_ix += 1
+        self.move_tab(1)
 
     @staticmethod
-    def np_to_qimage(np_img):
+    def np_to_qimage(np_img: np.ndarray) -> QImage:
         height, width, channels = np_img.shape
-        return QtGui.QImage(np_img.copy(), width, height, channels*width,
-                            QtGui.QImage.Format_RGB888)
+        image = QImage(np_img.data, width, height, channels * width, QImage.Format_RGB888)
+        return image.copy()  # The original one does not own its data
 
-    @Slot()
-    def set_frames(self):
-        try:
-            frames = self.queue.get_nowait()
-        except Empty:
-            return
-        ix = self.tabs.currentIndex()
-        qimage = self.np_to_qimage(frames[ix])
-        self.l_video_tabs[ix].on_new_image(qimage.copy())
-        # for np_img, tab in zip(frames, self.l_video_tabs):
-        #     frame = self.np_to_qimage(np_img)
-        #     tab.on_new_image(frame)
+    @Slot(int, object)
+    def set_frame(self, camera: int, frame: np.ndarray):
+        self.tabs.widget(camera).on_new_image(self.np_to_qimage(frame))
 
 
 class Player(QtWidgets.QWidget):
@@ -148,7 +133,7 @@ class Player(QtWidgets.QWidget):
     next = Signal()
     speed_adjusted = Signal(int)
 
-    def __init__(self, parent: Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.play_btn = QtWidgets.QPushButton('&Play')
         self.stop_btn = QtWidgets.QPushButton('&Stop')
@@ -158,6 +143,8 @@ class Player(QtWidgets.QWidget):
         self.speed_sl.setValue(-30)
         self.prev_frame_btn = QtWidgets.QPushButton('&Backward')
         self.next_frame_btn = QtWidgets.QPushButton('&Forward')
+        # Otherwise the slider moves instead of changing segment with the arrow keys
+        self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
         lyt.addWidget(self.play_btn)
         lyt.addWidget(self.stop_btn)
@@ -171,6 +158,11 @@ class Player(QtWidgets.QWidget):
         self.prev_frame_btn.clicked.connect(self.prev_frame)
         self.next_frame_btn.clicked.connect(self.next_frame)
         self.speed_sl.valueChanged.connect(self.speed_adjustment)
+
+    @property
+    def interval(self) -> int:
+        "Time between two frames, in ms"
+        return abs(self.speed_sl.value())
 
     @Slot()
     def play_clicked(self):
@@ -196,77 +188,53 @@ class Player(QtWidgets.QWidget):
 
 
 class LabelGroup(QtWidgets.QWidget):
-    labels_updated = Signal(dict)
+    # Label, and whether it is now checked
+    label_toggled = Signal(str, bool)
 
-    def __init__(self, category: Category,
-                 parent: Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+    def __init__(self, category: Category, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
-        self.category = category
-        self.name = category.name
-        self.labels = category.labels
-        self.states = {lbl: False for lbl in self.labels}
         lyt = QtWidgets.QHBoxLayout(self)
-        cb_grp = QtWidgets.QGroupBox(self.name, self)
+        cb_grp = QtWidgets.QGroupBox(category.name, self)
         grp_lyt = QtWidgets.QVBoxLayout(cb_grp)
-
-        self.all_cb = [QtWidgets.QCheckBox(lbl, self) for lbl in self.labels]
-        for lbl, cb in zip(self.labels, self.all_cb):
-            cb.stateChanged.connect(partial(self.state_changed, label=lbl))
+        self.checkboxes = {lbl: QtWidgets.QCheckBox(lbl, self) for lbl in category.labels}
+        for lbl, cb in self.checkboxes.items():
+            cb.toggled.connect(partial(self.label_toggled.emit, lbl))
             grp_lyt.addWidget(cb)
-        grp_lyt.addSpacerItem(QtWidgets.QSpacerItem(1, 1, QtWidgets.QSizePolicy.Fixed,
-                              QtWidgets.QSizePolicy.Expanding))
+        grp_lyt.addStretch()
         lyt.addWidget(cb_grp)
 
-    @Slot(int)
-    def state_changed(self, state: int, label: str):
-        self.states[label] = state > 0
-        self.labels_updated.emit(self.states)
+    def checked_labels(self) -> List[str]:
+        return [lbl for lbl, cb in self.checkboxes.items() if cb.isChecked()]
 
-    def reset_state(self):
-        for cb in self.all_cb:
-            cb.setChecked(False)
-
-    def check_label(self, label):
-        if label not in self.labels:
-            return
-        ix = self.labels.index(label)
-        self.all_cb[ix].setChecked(True)
+    def set_checked(self, labels: Iterable[str]):
+        "Check these labels and uncheck the other ones, without emitting any signal"
+        for lbl, cb in self.checkboxes.items():
+            cb.blockSignals(True)
+            cb.setChecked(lbl in labels)
+            cb.blockSignals(False)
 
 
 class LabelPanel(QtWidgets.QWidget):
-    new_state = Signal(str, dict)
+    label_toggled = Signal(str, bool)
 
     def __init__(self, categories: List[Category],
-                 parent: Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QGridLayout(self)
         self.groups = {cat.name: LabelGroup(cat, self) for cat in categories}
         for ix, gp in enumerate(self.groups.values()):
-            row = ix // 2
-            col = ix % 2
-            lyt.addWidget(gp, row, col)
-            gp.labels_updated.connect(partial(self.label_clicked, category=gp.name))
+            lyt.addWidget(gp, ix // 2, ix % 2)
+            gp.label_toggled.connect(self.label_toggled)
 
-        self.states = {}
-
-    @Slot(dict)
-    def label_clicked(self, state: dict, category: str):
-        self.states[category] = state
-        self.new_state.emit(category, state)
-
-    def reset_all(self):
+    def set_checked(self, labels: Iterable[str]):
         for gp in self.groups.values():
-            gp.reset_state()
-
-    def check_label(self, category: str, label: str):
-        gp = self.groups[category]
-        gp.check_label(label)
+            gp.set_checked(labels)
 
 
 class PathPicker(QtWidgets.QWidget):
     new_path = QtCore.Signal(str)
 
-    def __init__(self, parent: Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self._path = ""
         self.cwd = Path('~').expanduser().as_posix()
@@ -278,6 +246,13 @@ class PathPicker(QtWidgets.QWidget):
         lyt.addWidget(self.path_le)
         lyt.addWidget(self.btn)
         self.btn.clicked.connect(self.get_path)
+        self.path_le.returnPressed.connect(self.path_typed)
+
+    @Slot()
+    def path_typed(self):
+        path = self.path_le.text().strip()
+        if path != '':
+            self.path = path
 
     @property
     def path(self):
@@ -286,14 +261,13 @@ class PathPicker(QtWidgets.QWidget):
     @path.setter
     def path(self, value):
         self._path = value
+        self.path_le.setText(value)
         self.cwd = Path(value).parent.as_posix()
         self.new_path.emit(value)
 
     def get_path(self):
-        open_dialog = QtWidgets.QFileDialog(self)
-        dpath, _ = open_dialog.getOpenFileName(self, "Choose a Video Base file",
-                                               self.cwd,
-                                               "JSON files (*.json)")
+        dpath, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a Video Base file",
+                                                         self.cwd, "JSON files (*.json)")
         if dpath != '':
             self.path = dpath
 
@@ -302,7 +276,7 @@ class Navigator(QtWidgets.QWidget):
     previous = QtCore.Signal()
     next = QtCore.Signal()
 
-    def __init__(self, parent: Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
         self.prev_btn = QtWidgets.QPushButton('Previous')
@@ -322,7 +296,7 @@ class Navigator(QtWidgets.QWidget):
 
 
 class LabelCreator(QtWidgets.QDialog):
-    def __init__(self, parent: typing.Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Edit or add a label')
         self._categories: List[Category] = []
@@ -358,29 +332,34 @@ class LabelCreator(QtWidgets.QDialog):
 
     def edit_label(self, categories: List[Category]):
         self._categories = categories
-        for cat in categories:
-            self.cat_cb.addItem(cat.name, cat)
-            # self.labels_cb.addItems(cat.labels)
-        if self.exec_():
-            return self.cat_cb.currentText(), self.labels_cb.currentText(), self.label_le.text()
+        self.cat_cb.clear()
+        self.cat_cb.addItems([cat.name for cat in categories])
+        self.label_le.clear()
+        if self.exec():
+            return (self.cat_cb.currentText().strip(), self.labels_cb.currentText(),
+                    self.label_le.text().strip())
 
 
-class Satus(QtWidgets.QWidget):
-    def __init__(self, parent: typing.Optional[PySide2.QtWidgets.QWidget] = None) -> None:
+class Status(QtWidgets.QWidget):
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         h_lyt = QtWidgets.QHBoxLayout(self)
         h_lyt.addWidget(QtWidgets.QLabel('Viewing:'))
         self.c_viewing_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_viewing_lbl)
-        h_lyt.addSpacerItem(QtWidgets.QSpacerItem(50, 1, QtWidgets.QSizePolicy.Fixed,
-                                                  QtWidgets.QSizePolicy.Fixed))
-
+        h_lyt.addSpacing(50)
         h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
-        self.c_labeled_lbl = QtWidgets.QLabel(self)
-        h_lyt.addWidget(self.c_labeled_lbl)
-        h_lyt.addWidget(QtWidgets.QLabel(' / '))
-        self.c_total_lbl = QtWidgets.QLabel(self)
-        h_lyt.addWidget(self.c_total_lbl)
-        h_lyt.addSpacerItem(QtWidgets.QSpacerItem(1, 1, QtWidgets.QSizePolicy.Expanding,
-                                                  QtWidgets.QSizePolicy.Fixed))
+        self.c_count_lbl = QtWidgets.QLabel(self)
+        h_lyt.addWidget(self.c_count_lbl)
+        h_lyt.addSpacing(50)
+        self.c_filter_lbl = QtWidgets.QLabel(self)
+        h_lyt.addWidget(self.c_filter_lbl)
+        h_lyt.addStretch()
 
+    def set_counts(self, n_labeled: int, n_total: int):
+        self.c_count_lbl.setText(f'{n_labeled} / {n_total}')
+
+    def set_filter(self, labels: List[str], n_matching: int):
+        "Number of segments shown first because they have some of the labels"
+        self.c_filter_lbl.setText(f'Shown first: {n_matching} with {", ".join(labels)}'
+                                  if labels else '')

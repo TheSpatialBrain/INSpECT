@@ -1,59 +1,108 @@
-from pydantic import parse_file_as
+import json
+import os
+import tempfile
 from pathlib import Path
 from typing import List, Union, Tuple, Optional
+from pydantic import BaseModel
 from core.models import Category, VideoBase, AllGroups, Segment, Annotation
 import numpy as np
 
 
 def create_order(vb: VideoBase,
                  labels_ticked_all: Optional[List[List[str]]] = None):
-    """Create the order in which videos will be shown."""
-    print(f"Currently ticked labels: \n{labels_ticked_all}")
+    """
+    Create the order in which videos will be shown.
 
-    idx_all = np.arange(len(vb.segments))
-    
-    # Random permutation if the ticked labels were not provided
+    Parameters
+    ----------
+    vb: VideoBase
+    labels_ticked_all: list of [category, label], optional
+        - None: random order
+        - Empty: segments without any annotation first
+        - Otherwise: segments with at least one of these labels first
+
+    Returns
+    -------
+    order: np.ndarray
+        Indexes of the segments, in the order in which they should be shown
+    n_first: int
+        Number of segments in the group that is shown first
+    """
+    n_total = len(vb.segments)
     if labels_ticked_all is None:
-        return np.random.permutation(idx_all), len(vb.segments), 0
-    
-    # If no labels were ticked, put the unlabelled segments first
+        return np.random.permutation(n_total), n_total
+
     if len(labels_ticked_all) == 0:
-        is_not_labelled = ~np.array(vb.segments_have_annotations())
-        n_total_seg = len(is_not_labelled)
-        print(f"Total segments: {n_total_seg}")
-        n_unlabelled = is_not_labelled.sum()
-        print(f"Currently unlabelled: {n_unlabelled}")
-        idx_not_labelled = np.random.permutation(idx_all[is_not_labelled])
-        idx_labelled = np.random.permutation(idx_all[~is_not_labelled])
-        order = np.append(idx_not_labelled, idx_labelled)
-        return order, n_total_seg, n_total_seg - n_unlabelled
-    
-    # If some labels were ticked, put them first
+        first = ~np.array(vb.segments_have_annotations(), dtype=bool)
     else:
-        labels_ticked_all = [l[1] for l in labels_ticked_all]
-        labels_are_ticked = np.vstack([vb.label_in_segments(label) for label in labels_ticked_all])
-        any_label_ticked = np.any(labels_are_ticked, axis=0)
-        n_total_seg = len(any_label_ticked)
-        print(f"Total segments: {n_total_seg}")
-        n_with_ticked = any_label_ticked.sum()
-        print(f"Currently with the ticked labels: {n_with_ticked}")
-        # Create the new order, ticked element first
-        idx_ticked = np.random.permutation(idx_all[any_label_ticked])
-        idx_not_ticked = np.random.permutation(idx_all[~any_label_ticked])
+        first = np.any([vb.label_in_segments(label) for _, label in labels_ticked_all], axis=0)
+        first = first.astype(bool)
 
-        order = np.append(idx_ticked, idx_not_ticked)
-        return order, n_total_seg, n_with_ticked
- 
-
-def load_videobase(json_path: Union[Path, str]):
-    vb = parse_file_as(VideoBase, json_path)
-    return vb
+    order = np.append(np.random.permutation(np.flatnonzero(first)),
+                      np.random.permutation(np.flatnonzero(~first)))
+    return order, int(first.sum())
 
 
-def load_labels(json_path: Union[Path, str]):
-    categories = parse_file_as(AllGroups, json_path)
-    groups = categories.groups
-    return groups
+def load_videobase(json_path: Union[Path, str]) -> VideoBase:
+    return VideoBase.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig'))
+
+
+def load_labels(json_path: Union[Path, str]) -> List[Category]:
+    return AllGroups.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig')).groups
+
+
+def save_json(model: BaseModel, json_path: Union[Path, str]) -> None:
+    """
+    Write a model to a json file.
+
+    The content goes to a temporary file which then replaces the target: if anything goes wrong
+    while writing, the previous version of the file is left untouched.
+    """
+    json_path = Path(json_path).resolve()
+    content = json.dumps(model.model_dump(), indent=2)
+    fd, tmp_path = tempfile.mkstemp(dir=json_path.parent, prefix=f'.{json_path.stem}_',
+                                    suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as jf:
+            jf.write(content)
+            jf.flush()
+            os.fsync(jf.fileno())
+        # mkstemp creates private files, use the permissions a regular file would have
+        if json_path.exists():
+            os.chmod(tmp_path, json_path.stat().st_mode & 0o777)
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            os.chmod(tmp_path, 0o666 & ~umask)
+        os.replace(tmp_path, json_path)
+    except BaseException:
+        Path(tmp_path).unlink(missing_ok=True)
+        raise
+
+
+def annotated_path(source: Union[Path, str], date: str) -> Path:
+    """Path of a new file, next to the source one, in which to save the annotations."""
+    source = Path(source)
+    path = source.parent / f'{source.stem}_{date}.json'
+    n = 2
+    while path.exists():
+        path = source.parent / f'{source.stem}_{date}_{n}.json'
+        n += 1
+    return path
+
+
+def resolve_video_path(file: str, folder: str, json_path: Union[Path, str]) -> Path:
+    """
+    Find a video file. Relative paths are searched for, in this order, from:
+    the current directory, the `folder` of the segment, the directory of the json file, and
+    the `folder` of the segment relative to the directory of the json file.
+    """
+    json_dir = Path(json_path).parent
+    candidates = [Path(file), Path(folder) / file, json_dir / file, json_dir / folder / file]
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise FileNotFoundError(f'Video not found: {file}')
 
 
 def find_category(categories: List[Category], category: str) -> Union[Tuple[int, Category], None]:
@@ -93,6 +142,11 @@ def create_label(categories: List[Category], category: str, label: str) -> List[
     cat: List[Category]
 
     """
+    if label.strip() == '' or category.strip() == '':
+        raise ValueError('The label and its category can not be empty')
+    owner = find_label_category(categories, label)
+    if owner is not None and owner[1].name != category:
+        raise ValueError(f'{label} already exists in the category {owner[1].name}')
     match = find_category(categories, category)
     if match is None:
         categories.append(Category(name=category, labels=[label]))
@@ -104,7 +158,8 @@ def create_label(categories: List[Category], category: str, label: str) -> List[
     return categories
 
 
-def find_label_category(categories: List[Category], label: str) -> Union[None, Tuple[int, Category]]:
+def find_label_category(categories: List[Category],
+                        label: str) -> Union[None, Tuple[int, Category]]:
     """
     Find to which category a label belongs, if any
 
@@ -125,9 +180,10 @@ def find_label_category(categories: List[Category], label: str) -> Union[None, T
     return None
 
 
-def create_annotation(segment: Segment, user: str, date: str, label: str):
+def create_annotation(segment: Segment, user: str, date: str, label: str) -> Segment:
     """
-    Add a label to a given segment. Either to an existing annotation session or to a new one
+    Add a label to a given segment. Either to an existing annotation session or to a new one.
+    Nothing is done if the user already set this label, in this session or in a previous one.
 
     Parameters
     ----------
@@ -141,84 +197,60 @@ def create_annotation(segment: Segment, user: str, date: str, label: str):
     segment: models.Segment
         Updated segment
     """
-    m_an = None
+    if label in segment.user_labels(user):
+        return segment
     for an in segment.annotations:
         if an.user == user and an.date == date:
-            m_an = an
-            break
-    if m_an is None:
-        m_an = Annotation(user=user, date=date, labels=[label])
-        segment.annotations.append(m_an)
-    else:
-        # Plays on the reference to the item
-        if label not in m_an.labels:
-            m_an.labels.append(label)
+            an.labels.append(label)
+            return segment
+    segment.annotations.append(Annotation(user=user, date=date, labels=[label]))
     return segment
 
 
-def remove_annotation(segment: Segment, user: str, label: str):
+def remove_annotation(segment: Segment, user: str, label: str) -> Segment:
     """
-    Remove a label from a segment. Do it in a user specific manner
+    Remove a label from all the annotation sessions of a user. Other users are not affected.
+    Sessions that have no label left are removed, so that the segment counts as unlabelled again.
 
     Parameters
     ----------
-    segment
-    user
-    label
-
-    Returns
-    -------
-
-    """
-    m_an = None
-    for an in segment.annotations:
-        if an.user == user:
-            m_an = an
-            break
-    if m_an is None:
-        # No previous annotation was found, no need to remove anything
-        return segment
-    if label not in m_an.labels:
-        # This label is not present, can not remove it
-        return segment
-    m_an.labels.remove(label)
-    return segment
-
-
-def find_segments_label(vb: VideoBase, label: str) -> List[Segment]:
-    """
-    Find all segments annotate with a given label
-     
-    Parameters
-    ----------
-    vb: VideoBase
+    segment: Segment
+    user: str
     label: str
 
     Returns
     -------
-    matched: List[Segment]
+    segment: models.Segment
+        Updated segment
     """
-    matched: List[Segment] = []
-    if vb is None:
-        return matched
-    # Could be a long list comprehension. Unrolled for now.
-    for seg in vb.segments:
-        for an in seg.annotations:
-            if label in an.labels:
-                matched.append(seg)
-    return matched
+    kept = []
+    for an in segment.annotations:
+        if an.user == user and label in an.labels:
+            an.labels = [lb for lb in an.labels if lb != label]
+            if not an.labels:
+                continue
+        kept.append(an)
+    segment.annotations = kept
+    return segment
 
 
-def rename_label(categories: List[Category], vb: VideoBase,
-                 old_label: str, new_label: str) -> Tuple[List[Category], VideoBase]:
-    ix, cat = find_label_category(categories, old_label)
-    if cat is None:
+def rename_label(categories: List[Category], vb: Optional[VideoBase], old_label: str,
+                 new_label: str) -> Tuple[List[Category], Optional[VideoBase]]:
+    """Rename a label in its category and in all the annotations (of all users) of a VideoBase."""
+    match = find_label_category(categories, old_label)
+    if match is None:
         raise ValueError(f'{old_label} is not a valid label. Can not be renamed')
-    # Replace the label in the category list
-    cat.labels = [lb if lb != old_label else new_label for lb in cat.labels]
-    # Rename in all previously annotated segments
-    segments = find_segments_label(vb, old_label)
-    for seg in segments:
+    if new_label.strip() == '':
+        raise ValueError('The new label can not be empty')
+    if new_label == old_label:
+        return categories, vb
+    if find_label_category(categories, new_label) is not None:
+        # Would merge both labels, with no way to tell them apart afterwards
+        raise ValueError(f'{new_label} already exists')
+    _, cat = match
+    cat.labels = [new_label if lb == old_label else lb for lb in cat.labels]
+    for seg in (vb.segments if vb is not None else []):
         for an in seg.annotations:
-            an.labels = [lb if lb != old_label else new_label for lb in an.labels]
+            renamed = [new_label if lb == old_label else lb for lb in an.labels]
+            an.labels = list(dict.fromkeys(renamed))
     return categories, vb
