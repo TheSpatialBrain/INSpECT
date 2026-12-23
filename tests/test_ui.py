@@ -1,0 +1,246 @@
+import json
+from pathlib import Path
+import pytest
+from PySide6 import QtWidgets
+from PySide6.QtCore import Qt
+from conftest import N_FRAMES
+from core import crud
+from gui.ui import UI
+
+LABELS = {'groups': [{'name': 'move', 'labels': ['walk', 'run']},
+                     {'name': 'other', 'labels': ['groom']}]}
+
+
+@pytest.fixture
+def errors(monkeypatch):
+    "Error messages shown to the user"
+    shown = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: shown.append(args[1:]))
+    return shown
+
+
+@pytest.fixture
+def make_ui(qtbot, write_json, monkeypatch, errors):
+    # Show the segments in the order of the file
+    monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
+
+    def _make(**kwargs):
+        ui = UI(json_path=write_json(LABELS, 'labels.json'), **kwargs)
+        qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
+        ui.user_le.setText('me')
+        return ui
+    return _make
+
+
+@pytest.fixture
+def ui(make_ui):
+    return make_ui()
+
+
+def click(ui, label):
+    next(g.checkboxes[label] for g in ui.panel.groups.values() if label in g.checkboxes).click()
+
+
+def ticked(ui):
+    return [label for _, label in ui.get_labels_ticked()]
+
+
+def annotations(ui, ix=0):
+    return [(a.user, 'new' if a.date == ui._now else a.date, a.labels)
+            for a in ui._vb.segments[ix].annotations]
+
+
+def saved(ui, ix=0):
+    content = json.loads(ui.save_path.read_text())
+    return [(a['user'], a['labels']) for a in content['segments'][ix]['annotations']]
+
+
+def edit(ui, monkeypatch, *values):
+    monkeypatch.setattr(ui.label_add, 'edit_label', lambda categories: values)
+    ui.edit_labels()
+
+
+def test_annotations_are_saved_when_clicking(ui, segment, write_json):
+    source = write_json({'segments': [segment()]})
+    before = Path(source).read_text()
+    ui.open_file(source)
+    assert not ui.save_path.exists()  # Nothing to save yet
+    click(ui, 'walk')
+    click(ui, 'groom')
+    assert saved(ui) == [('me', ['walk', 'groom'])]
+    click(ui, 'walk')
+    assert saved(ui) == [('me', ['groom'])]
+    assert Path(source).read_text() == before
+
+
+def test_previous_sessions_are_preserved(ui, segment, write_json):
+    old = [('me', 'd1', ['walk']), ('me', 'd2', ['groom'])]
+    ui.open_file(write_json({'segments': [segment(annotations=old)]}))
+    assert ticked(ui) == ['walk', 'groom']
+    click(ui, 'run')
+    assert annotations(ui) == [*old, ('me', 'new', ['run'])]
+
+
+def test_adding_a_label_keeps_the_annotations(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
+    edit(ui, monkeypatch, 'move', '', 'jump')
+    assert ticked(ui) == ['walk']
+    click(ui, 'jump')
+    assert annotations(ui) == [('me', 'd1', ['walk']), ('me', 'new', ['jump'])]
+    assert crud.load_labels(ui.json_path)[0].labels == ['walk', 'run', 'jump']
+
+
+def test_renaming_a_label(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
+    edit(ui, monkeypatch, 'move', 'walk', 'stroll')
+    assert ticked(ui) == ['stroll']
+    assert saved(ui) == [('me', ['stroll'])]
+
+
+def test_invalid_label(ui, monkeypatch, errors):
+    edit(ui, monkeypatch, 'move', '', '')
+    assert len(errors) == 1
+    assert crud.load_labels(ui.json_path)[0].labels == ['walk', 'run']
+
+
+def test_label_dialog_is_reset(ui, monkeypatch):
+    monkeypatch.setattr(ui.label_add, 'exec', lambda: ui.label_add.label_le.setText('x'))
+    for _ in range(2):
+        ui.label_add.edit_label(ui.categories)
+        assert ui.label_add.cat_cb.count() == 2
+    assert ui.label_add.labels_cb.count() == 3  # Empty, walk, run
+
+
+def test_changing_user(ui, segment, write_json):
+    ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
+    ui.user_le.setText('you')
+    assert ticked(ui) == []
+    click(ui, 'run')
+    assert annotations(ui) == [('me', 'd1', ['walk']), ('you', 'new', ['run'])]
+    ui.user_le.setText('')
+    assert not ui.panel.isEnabled()
+    ui.user_le.setText('me')
+    assert ui.panel.isEnabled() and ticked(ui) == ['walk']
+
+
+def test_opening_the_same_file_again_does_not_overwrite(ui, segment, write_json):
+    source = write_json({'segments': [segment()]})
+    ui.open_file(source)
+    click(ui, 'walk')
+    first = ui.save_path
+    ui.open_file(source)
+    click(ui, 'walk')  # Ticked in the filter only, not in this segment
+    assert ui.save_path != first
+    assert first.exists() and ui.save_path.exists()
+
+
+def test_failed_save(ui, segment, write_json, monkeypatch, errors):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    save = crud.save_json
+
+    def fail(*args):
+        raise OSError('Disk full')
+    monkeypatch.setattr(crud, 'save_json', fail)
+    click(ui, 'walk')
+    assert len(errors) == 1
+    # Can not leave without confirming
+    monkeypatch.setattr(ui, 'confirm_close', lambda: False)
+    assert not ui.close()
+    ui.open_file(write_json({'segments': [segment('c')]}, 'other.json'))
+    assert ui.c_seg.uid == 'a'
+    # Saved as soon as it is possible again
+    monkeypatch.setattr(crud, 'save_json', save)
+    ui.next_seg()
+    assert saved(ui) == [('me', ['walk'])]
+
+
+def test_navigation(ui, qtbot, segment, write_json):
+    ui.open_file(write_json({'segments': [
+        segment('a', [('me', 'd', ['walk'])]), segment('b'), segment('c')]}))
+    seen = []
+    for step in [None, ui.prev_seg, ui.next_seg, ui.next_seg, ui.next_seg, ui.prev_seg]:
+        if step is not None:
+            step()
+        seen.append((ui.c_seg.uid, ticked(ui)))
+    # Unlabeled segments first
+    assert seen == [('b', []), ('b', []), ('c', []), ('a', ['walk']), ('a', ['walk']), ('c', [])]
+
+
+def test_filter_and_counts(ui, segment, write_json):
+    click(ui, 'groom')
+    ui.open_file(write_json({'segments': [
+        segment('a'), segment('b', [('me', 'd', ['walk'])]),
+        segment('c', [('me', 'd', ['groom'])])]}))
+    assert ui.c_seg.uid == 'c'
+    assert ui.stats.c_filter_lbl.text() == 'Shown first: 1 with groom'
+    assert ui.stats.c_count_lbl.text() == '2 / 3'
+    click(ui, 'groom')
+    assert ui.stats.c_count_lbl.text() == '1 / 3'
+
+
+@pytest.mark.parametrize('content', [{'segments': []}, {'wrong': 1}])
+def test_invalid_file(ui, segment, write_json, errors, content):
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    ui.open_file(write_json(content, 'invalid.json'))
+    assert len(errors) == 1
+    click(ui, 'walk')
+    assert annotations(ui) == [('me', 'new', ['walk'])]
+
+
+def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b', files=videos[:1])]}))
+    tabs = ui.video_tabs.tabs
+    assert tabs.count() == 3
+    tabs.setCurrentIndex(1)
+    ui.video_tabs.next_tab()  # From the tab which is displayed
+    assert tabs.currentIndex() == ui.video_reader.camera == 2
+    ui.next_seg()
+    assert tabs.count() == 1 and ui.video_reader.camera == 0
+    ui.prev_seg()
+    assert tabs.count() == 3
+
+
+def test_missing_video(ui, segment, write_json, videos):
+    ui.open_file(write_json({'segments': [
+        segment('a', files=[videos[0], 'missing.avi']), segment('b', files=['missing.avi']),
+        segment('c')]}))
+    assert 'missing.avi' in ui.statusBar().currentMessage()
+    assert ui.video_reader.playing
+    ui.next_seg()
+    assert not ui.video_reader.playing
+    click(ui, 'walk')
+    ui.next_seg()
+    assert ui.video_reader.playing and ui.statusBar().currentMessage() == ''
+
+
+@pytest.mark.parametrize('use_frame_range, end', [(False, N_FRAMES), (True, 21)])
+def test_frame_range(make_ui, segment, write_json, use_frame_range, end):
+    ui = make_ui(use_frame_range=use_frame_range)
+    ui.open_file(write_json({'segments': [segment(begin=10, end=20)]}))
+    assert (ui.video_reader.begin, ui.video_reader.end) == (10, end)
+
+
+def test_keyboard_and_player(ui, qtbot, segment, write_json):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    ui.setFocus()
+    qtbot.keyClick(ui, Qt.Key_Right)
+    assert ui.c_seg.uid == 'b'
+    qtbot.keyClick(ui, Qt.Key_PageDown)
+    assert ui.video_reader.camera == 1
+    ui.player.next_frame_btn.click()
+    frame = ui.video_reader.c_frame
+    ui.player.speed_sl.setValue(-200)
+    assert not ui.video_reader.playing
+    ui.player.next_frame_btn.click()
+    assert ui.video_reader.c_frame == frame + 1
+    ui.player.play_btn.click()
+    assert ui.video_reader.playing
+
+
+def test_typed_path(ui, qtbot, segment, write_json):
+    source = write_json({'segments': [segment('a')]})
+    ui.path_picker.path_le.setText(source)
+    qtbot.keyClick(ui.path_picker.path_le, Qt.Key_Return)
+    assert ui.c_path == Path(source)
