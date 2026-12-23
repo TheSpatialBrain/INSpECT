@@ -103,3 +103,7 @@ $ pip install -r requirements-dev.txt
 $ python -m pytest
 $ ruff check .
 ```
+
+## License
+
+[MIT](LICENSE)
