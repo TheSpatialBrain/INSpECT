@@ -8,22 +8,55 @@ Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the art
 This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
 ## Installation
-The installation uses [uv](https://docs.astral.sh/uv/getting-started/installation/), which has to be installed first. Then, download the repository:
+### 1. Install uv
+
+[uv](https://docs.astral.sh/uv/) installs the dependencies of the application, and Python if needed. In a terminal:
+
+* macOS and Linux:
+
+  ```bash
+  $ curl -LsSf https://astral.sh/uv/install.sh | sh
+  ```
+
+* Windows (PowerShell):
+
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+
+Then, open a new terminal and check that `uv --version` displays a version number. Other ways to install uv, e.g. with Homebrew or WinGet, are listed in [its documentation](https://docs.astral.sh/uv/getting-started/installation/).
+
+### 2. Linux only: install the Qt system library
+
+On Debian / Ubuntu:
+
+```bash
+$ sudo apt install libxcb-cursor0
+```
+
+Without it, the application stops when it is launched, with this error:
+
+```
+qt.qpa.plugin: From 6.5.0, xcb-cursor0 or libxcb-cursor0 is needed to load the Qt xcb platform plugin.
+qt.qpa.plugin: Could not load the Qt platform plugin "xcb" in "" even though it was found.
+```
+
+### 3. Download the repository
 
 ```bash
 $ git clone https://github.com/TheSpatialBrain/INSpECT.git
 $ cd INSpECT
 ```
 
-There is nothing else to install: the first launch downloads the dependencies, and Python if needed, in a `.venv` folder inside the repository. The versions are the ones of the `uv.lock` file.
-
-On Linux, Qt also needs a system library: `sudo apt install libxcb-cursor0` on Debian / Ubuntu.
+### 4. Launch the application
 
 From the INSpECT folder you can then launch the gui by running:
 
 ```bash
 $ uv run main.py
 ```
+
+The first launch takes longer and needs an internet connection: it downloads the dependencies in a `.venv` folder inside the repository. The versions are the ones of the `uv.lock` file.
 
 By default the `labels.json` file in your local copy of the repository will be used to list available labels. Alternatively, you can provide the path to another label file as follows:
 
