@@ -17,7 +17,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Moving the speed slider does not restart a stopped video.
 - Any number of cameras, instead of exactly 5.
 - Missing or corrupted videos are reported, and other segments can still be annotated.
-- `--use-frame-range` plays the segments between their `begin` and `end` frames. By default, `end` is still ignored.
+- `--use-frame-range` plays the segments from their `begin` frame until their `end` frame, which is excluded. By default, `end` is still ignored.
 - Relative paths can be relative to the JSON file.
 
 ## Interface
