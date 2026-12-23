@@ -1,3 +1,24 @@
+[project]
+name = "inspect-annotator"
+version = "0.1.0"
+description = "Interface for Navigating Spates of video Excerpts and Categorizing Them"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.6",
+    "pims>=0.7",
+    "av>=12,<20",
+    "pydantic>=2.7",
+    "numpy>=1.26",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-qt", "ruff"]
+
+[tool.uv]
+package = false  # Run from the repository, not installed
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
