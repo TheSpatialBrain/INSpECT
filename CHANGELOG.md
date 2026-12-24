@@ -20,7 +20,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Images are not flattened anymore when the window is narrow.
 - Changing camera while the video is stopped updates the image.
 - Moving the speed slider does not restart a stopped video.
-- Any number of cameras, instead of exactly 5.
+- Any number of cameras, instead of exactly 5. The tabs have the name of the cameras, from the names of the videos.
 - Missing or corrupted videos are reported, and other snippets can still be annotated.
 - Videos are always played entirely: `begin` and `end` are not used.
 - Relative paths are relative to the annotation file first.
