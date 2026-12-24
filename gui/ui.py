@@ -119,12 +119,12 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
-        nav = ctrl.Navigator(self)
-        nav.previous.connect(self.prev_seg)
-        nav.next.connect(self.next_seg)
+        self.nav = ctrl.Navigator(self)
+        self.nav.previous.connect(self.prev_seg)
+        self.nav.next.connect(self.next_seg)
         right_lyt.addWidget(self.no_labels, 1)
         right_lyt.addWidget(self._panel_area, 1)
-        right_lyt.addWidget(nav)
+        right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
         splitter.setStretchFactor(0, 1)
         self.set_categories([])
@@ -191,7 +191,7 @@ class UI(QtWidgets.QMainWindow):
         self.about_action = add(menu, '&About INSpECT', None, self.show_about)
         return menu_bar
 
-    def update_menu(self):
+    def update_controls(self):
         "Gray out the functions that can not be used yet"
         has_labels, has_file = len(self.categories) > 0, self._vb is not None
         self.new_action.setEnabled(has_labels)
@@ -202,6 +202,8 @@ class UI(QtWidgets.QMainWindow):
         self.shortcuts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.restore_action.setEnabled(has_file)
+        self.player.setEnabled(has_file)
+        self.nav.setEnabled(has_file)
 
     @staticmethod
     def open_help():
@@ -218,7 +220,9 @@ class UI(QtWidgets.QMainWindow):
             f'<b>Authors:</b> {about.get_authors()}<br>'
             '<b>License:</b> MIT<br>'
             f'<b>Website:</b> <a href="{about.REPOSITORY}">{about.REPOSITORY}</a></p>'
-            '<p>If you use INSpECT in a scientific publication, please cite '
+            # On a single line, which also makes the window wider
+            '<p style="white-space: nowrap">If you use INSpECT in a scientific publication, '
+            'please cite '
             f'Fayat et al., 2025, DOI: <a href="https://doi.org/{about.ARTICLE_DOI}">'
             f'{about.ARTICLE_DOI}</a>.</p>'
             f'<p><small>Python {platform.python_version()}, Qt {QtCore.qVersion()}, '
@@ -686,7 +690,7 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area.setMinimumWidth(self.panel.sizeHint().width() + 20)
         self._panel_area.setVisible(len(categories) > 0)
         self.no_labels.setVisible(len(categories) == 0)
-        self.update_menu()
+        self.update_controls()
         self.show_annotations()
         self.set_shortcuts()
 

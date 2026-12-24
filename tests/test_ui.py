@@ -495,6 +495,24 @@ def test_keyboard_and_player(ui, qtbot, segment, write_json):
     assert ui.video_reader.playing
 
 
+def test_controls_are_grayed_out_without_a_file(ui, import_labels, segment, write_json):
+    player = ui.player
+    controls = [player.play_btn, player.stop_btn, player.prev_frame_btn, player.next_frame_btn,
+                player.speed_sl, ui.nav.prev_btn, ui.nav.next_btn]
+
+    def enabled():
+        return {control.isEnabled() for control in controls}
+    assert enabled() == {False} and not player.normal_speed_btn.isEnabled()
+    import_labels()
+    assert enabled() == {False}
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    assert enabled() == {True} and not player.normal_speed_btn.isEnabled()  # Already normal
+    player.speed_sl.setValue(0)
+    assert player.normal_speed_btn.isEnabled()
+    ui.close_file()
+    assert enabled() == {False} and not player.normal_speed_btn.isEnabled()
+
+
 def test_top_bar(ui, segment, write_json):
     assert ui.path_le.isReadOnly() and ui.path_le.text() == ''
     source = write_json({'segments': [segment('a')]})
