@@ -15,7 +15,7 @@ from core.label_import import DOCUMENT_SUFFIXES, read_labels
 from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets,
                            default_annotation_path, describe, guess_snippets, read_snippets,
                            update_from_snippets, write_annotation_file)
-from core.models import Category, Segment, VideoBase
+from core.models import Category, Segment, VideoBase, normalize_user
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 
@@ -53,6 +53,7 @@ class UI(QtWidgets.QMainWindow):
         self._filter: Optional[crud.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
+        self._cwd = Path.home().as_posix()  # Folder in which the dialogs open
         self._signature = None  # Of the file as it was last read or saved
         self._has_version = False  # Previous version saved in the history, for this session
         self._unsaved = False
@@ -66,18 +67,25 @@ class UI(QtWidgets.QMainWindow):
         left_wdg = QtWidgets.QWidget()
         left_lyt = QtWidgets.QVBoxLayout(left_wdg)
         top_bar_lyt = QtWidgets.QHBoxLayout()
-        self.path_picker = ctrl.PathPicker(self)
-        self.path_picker.new_path.connect(self.open_file)
+        self.path_le = QtWidgets.QLineEdit(self)
+        self.path_le.setReadOnly(True)  # The text can still be selected and copied
+        self.path_le.setPlaceholderText('No annotation file is open')
         self.user_le = QtWidgets.QLineEdit(self)
         self.user_le.setPlaceholderText('User name')
-        self.user_le.setText(getuser())
+        self.user_le.setText(normalize_user(getuser()))
         self.user_le.textChanged.connect(self.change_user)
+        self._last_user = self.user
+        # Display the name as it is saved
+        self.user_le.editingFinished.connect(lambda: self.user_le.setText(self.user))
         self.label_editor = ctrl.LabelEditor(self)
         self.connect_label_editor()
         self.menu_btn = ctrl.MenuButton(self)
         self.create_menu()
         top_bar_lyt.addWidget(self.menu_btn)
-        top_bar_lyt.addWidget(self.path_picker, 3)
+        top_bar_lyt.addWidget(QtWidgets.QLabel('Working on:'))
+        top_bar_lyt.addWidget(self.path_le, 3)
+        top_bar_lyt.addSpacing(15)
+        top_bar_lyt.addWidget(QtWidgets.QLabel('Current user:'))
         top_bar_lyt.addWidget(self.user_le, 1)
         self.video_tabs = ctrl.MultiVid(self)
         self.player = ctrl.Player(self)
@@ -127,6 +135,10 @@ class UI(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageDown), self, self.video_tabs.next_tab)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageUp), self, self.video_tabs.prev_tab)
+        # Qt only changes tab with these keys when the tabs have the focus. On macOS, "Meta" is Ctrl
+        ctrl_key = 'Meta' if sys.platform == 'darwin' else 'Ctrl'
+        QtGui.QShortcut(QtGui.QKeySequence(f'{ctrl_key}+Tab'), self, self.video_tabs.next_tab)
+        QtGui.QShortcut(QtGui.QKeySequence(f'{ctrl_key}+Shift+Tab'), self, self.video_tabs.prev_tab)
         for n in range(9):
             QtGui.QShortcut(QtGui.QKeySequence(f'Alt+{n + 1}'), self,
                             partial(self.video_tabs.tabs.setCurrentIndex, n))
@@ -150,7 +162,7 @@ class UI(QtWidgets.QMainWindow):
                                         self.import_labels)
         self.new_action = add('&New annotation file from a snippets folder...', 'Ctrl+N',
                               self.new_file)
-        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
+        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.choose_file)
         menu.addSeparator()
         self.filter_action = add('&Filter the snippets by labels...', 'Ctrl+F', self.choose_filter)
         self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
@@ -225,6 +237,13 @@ class UI(QtWidgets.QMainWindow):
     def next_seg(self):
         self.seg_ix += 1
 
+    @Slot()
+    def choose_file(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, 'Choose an annotation file', self._cwd, 'JSON files (*.json)')
+        if path != '':
+            self.open_file(path)
+
     @Slot(str)
     def open_file(self, new_path: str):
         # Annotations of the previous file
@@ -251,6 +270,8 @@ class UI(QtWidgets.QMainWindow):
         self._filter = None
         self._c_seg_ix = 0
         self.c_path = Path(new_path)
+        self._cwd = self.c_path.parent.as_posix()
+        self.path_le.setText(str(self.c_path))
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
         self._has_version = False
@@ -261,6 +282,9 @@ class UI(QtWidgets.QMainWindow):
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
         self.seg_ix = 0
+        # Start with the first camera, ready to be changed with the keyboard
+        self.video_tabs.tabs.setCurrentIndex(0)
+        self.video_tabs.tabs.tabBar().setFocus()
 
     def close_file(self) -> bool:
         "Go back to an empty window. Return False if the annotations could not be saved."
@@ -273,7 +297,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         self.video_reader.close()
         self.video_tabs.set_cameras([])
-        self.path_picker.path_le.clear()
+        self.path_le.clear()
         self.stats.clear()
         self.statusBar().clearMessage()
         self.set_categories([])
@@ -305,7 +329,7 @@ class UI(QtWidgets.QMainWindow):
         Return the folder and its content, or None if it is not valid or cancelled.
         """
         folder = QtWidgets.QFileDialog.getExistingDirectory(
-            self, 'Choose a snippets folder', self.path_picker.cwd)
+            self, 'Choose a snippets folder', self._cwd)
         if folder == '':
             return None
         try:
@@ -379,7 +403,7 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
-        self.path_picker.path = str(path)
+        self.open_file(str(path))
 
     @Slot()
     def update_file(self):
@@ -463,7 +487,7 @@ class UI(QtWidgets.QMainWindow):
         dialog.deleteLater()
 
     def matching_segments(self, label_filter: crud.LabelFilter) -> List[int]:
-        return crud.filter_segments(self._vb, self.categories, self.user_le.text(), label_filter)
+        return crud.filter_segments(self._vb, self.categories, self.user, label_filter)
 
     def apply_filter(self, label_filter: crud.LabelFilter):
         "Only show the snippets that match the filter. Nothing changes if there are none"
@@ -501,8 +525,16 @@ class UI(QtWidgets.QMainWindow):
                                   f'{self._filter.describe()}')
 
     # Annotations
+    @property
+    def user(self) -> str:
+        "Name of the current user, as it is saved in the annotations"
+        return normalize_user(self.user_le.text())
+
     @Slot()
     def change_user(self):
+        if self.user == self._last_user:  # Only the case has changed
+            return
+        self._last_user = self.user
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
 
@@ -510,10 +542,10 @@ class UI(QtWidgets.QMainWindow):
     def show_annotations(self):
         "Tick the labels that the current user gave to the current segment"
         # Annotations need a snippet and a user
-        self.panel.setEnabled(self.c_seg is not None and self.user_le.text().strip() != '')
+        self.panel.setEnabled(self.c_seg is not None and self.user != '')
         if self.c_seg is not None:
             full = crud.missing_categories(self.categories)
-            labels = self.c_seg.user_labels(self.user_le.text())
+            labels = self.c_seg.user_labels(self.user)
             self.panel.set_checked([full.get(label, label) for label in labels])
 
     @Slot(str, bool)
@@ -521,11 +553,10 @@ class UI(QtWidgets.QMainWindow):
         if self.c_seg is None:
             return
         crud.add_categories(self._vb, self.categories)
-        user = self.user_le.text()
         if checked:
-            crud.create_annotation(self.c_seg, user, self._now, label)
+            crud.create_annotation(self.c_seg, self.user, self._now, label)
         else:
-            crud.remove_annotation(self.c_seg, user, label)
+            crud.remove_annotation(self.c_seg, self.user, label)
         self._unsaved = True
         self.save_annotations()
         self.update_counts()
@@ -547,7 +578,7 @@ class UI(QtWidgets.QMainWindow):
                 crud.save_json(self._vb, path)
                 self.c_path = path
                 self._has_version = True  # This file only contains the current session
-                self.path_picker.show_path(str(path))
+                self.path_le.setText(str(path))
                 self.show_error('Annotations saved in another file',
                                 f'{other.name} was modified by another program or user since you '
                                 f'opened it. To keep both, your annotations are now saved in '
@@ -589,7 +620,7 @@ class UI(QtWidgets.QMainWindow):
         "Let the user choose a document, and use its labels"
         patterns = ' '.join(f'*{suffix}' for suffix in DOCUMENT_SUFFIXES)
         source, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, 'Choose the document with your labels', self.path_picker.cwd,
+            self, 'Choose the document with your labels', self._cwd,
             f'Documents ({patterns})')
         if source == '':
             return
@@ -604,7 +635,7 @@ class UI(QtWidgets.QMainWindow):
                 return
         n_labels = sum(len(cat.labels) for cat in categories)
         log.info(f'Labels imported from {source}: {n_labels} labels, {len(categories)} categories')
-        self.path_picker.cwd = Path(source).parent.as_posix()
+        self._cwd = Path(source).parent.as_posix()
         if self._vb is None:
             self.set_categories(categories)
             log.info('Next step: "New annotation file from a snippets folder", in the menu')

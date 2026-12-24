@@ -1,6 +1,5 @@
 import logging
 from functools import partial
-from pathlib import Path
 from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
@@ -286,51 +285,6 @@ class Console(QtWidgets.QPlainTextEdit):
         self._logger.removeHandler(self._handler)
 
 
-class PathPicker(QtWidgets.QWidget):
-    new_path = QtCore.Signal(str)
-
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
-        super().__init__(parent)
-        self._path = ""
-        self.cwd = Path('~').expanduser().as_posix()
-        lyt = QtWidgets.QHBoxLayout(self)
-        self.path_le = QtWidgets.QLineEdit(parent=parent)
-        self.path_le.setText("")
-        self.path_le.setPlaceholderText('Choose an annotation file')
-        self.btn = QtWidgets.QPushButton('Choose...')
-        lyt.addWidget(self.path_le)
-        lyt.addWidget(self.btn)
-        self.btn.clicked.connect(self.get_path)
-        self.path_le.returnPressed.connect(self.path_typed)
-
-    @Slot()
-    def path_typed(self):
-        path = self.path_le.text().strip()
-        if path != '':
-            self.path = path
-
-    @property
-    def path(self):
-        return self._path
-
-    @path.setter
-    def path(self, value):
-        self.show_path(value)
-        self.new_path.emit(value)
-
-    def show_path(self, value: str):
-        "Display a path, without opening it"
-        self._path = value
-        self.path_le.setText(value)
-        self.cwd = Path(value).parent.as_posix()
-
-    def get_path(self):
-        dpath, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose an annotation file",
-                                                         self.cwd, "JSON files (*.json)")
-        if dpath != '':
-            self.path = dpath
-
-
 class Navigator(QtWidgets.QWidget):
     previous = QtCore.Signal()
     next = QtCore.Signal()
@@ -366,8 +320,8 @@ class NoLabels(QtWidgets.QWidget):
             '<p><b>To start a project</b>, import your labels from a text, Word or Writer '
             'document. You can then create an annotation file from your snippets folder, with the '
             'menu at the top left.</p>'
-            '<p><b>To continue a project</b>, open its annotation file, which contains the '
-            'labels.</p>')
+            '<p><b>To continue a project</b>, open its annotation file with the menu. It contains '
+            'the labels.</p>')
         text.setWordWrap(True)
         self.import_btn = QtWidgets.QPushButton('Import labels from a document...')
         self.import_btn.clicked.connect(self.import_clicked)
