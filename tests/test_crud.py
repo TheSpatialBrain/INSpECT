@@ -67,11 +67,31 @@ def test_failed_save_keeps_the_previous_file(make_vb, tmp_path, monkeypatch):
     assert os.listdir(tmp_path) == ['out.json']
 
 
-def test_annotated_path_never_exists(tmp_path):
-    first = crud.annotated_path(tmp_path / 'base.json', 'date')
+def test_dated_path_never_exists(tmp_path):
+    first = crud.dated_path(tmp_path / 'base.json', 'date')
     assert first == tmp_path / 'base_date.json'
     first.touch()
-    assert crud.annotated_path(tmp_path / 'base.json', 'date') == tmp_path / 'base_date_2.json'
+    assert crud.dated_path(tmp_path / 'base.json', 'date') == tmp_path / 'base_date_2.json'
+
+
+def test_versions(tmp_path):
+    path = tmp_path / 'my [base].json'
+    # Not versions of this file
+    others = ['.my [base]_2026.json', '.my [base]_x_2026_01_01-00_00_00.json',
+              'my [base]_2026_01_01-00_00_00.json']
+    for name in others:
+        (tmp_path / name).touch()
+    assert crud.list_versions(path) == []
+    dates = [f'2026_01_{day:02}-10_00_00' for day in (1, 2, 3, 4, 5, 5)]
+    for n, date in enumerate(dates):
+        path.write_text(str(n))
+        version = crud.save_version(path, date, max_versions=3)
+        assert crud.is_version(version) and version.read_text() == str(n)
+    # The first one, and the last three
+    assert [v.read_text() for v in crud.list_versions(path)] == ['0', '3', '4', '5']
+    assert crud.list_versions(path)[-1].name == '.my [base]_2026_01_05-10_00_00_2.json'
+    assert all((tmp_path / name).exists() for name in others)
+    assert not crud.is_version(path) and not crud.is_version(tmp_path / others[-1])
 
 
 @pytest.mark.parametrize('location, folder', [
