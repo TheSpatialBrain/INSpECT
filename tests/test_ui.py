@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES, make_video
 from core import crud
+from core.log import log
 from gui.controls import VideoTab
 from gui.ui import UI
 
@@ -17,7 +18,6 @@ LABELS = {'groups': [{'name': 'move', 'labels': ['walk', 'run']},
 def errors(monkeypatch):
     "Error messages shown to the user"
     shown = []
-    monkeypatch.setattr(QtWidgets.QMessageBox, 'information', lambda *args: None)
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: shown.append(args[1:]))
     return shown
 
@@ -459,6 +459,9 @@ def test_update_from_a_folder(ui, tmp_path, monkeypatch, errors):
     click(ui, 'walk')
     choose_folder(ui, monkeypatch, folder, None)
     assert len(crud.list_versions(ui.c_path)) == 1  # Nothing new
+    text = ui.console.toPlainText()
+    assert text.count('Number of cameras guessed from the names: 2') == 2  # Once per function
+    assert 'New snippets: 0' in text
     for snippet in 'bc':
         for camera in range(2):
             make_video(folder / f'{snippet}-cam_{camera}.avi', camera)
@@ -488,7 +491,7 @@ def test_restore(ui, segment, write_json, monkeypatch, errors):
     ui.next_seg()
     source = ui.c_path
     ui.restore_action.trigger()
-    assert proposed == []  # No previous version
+    assert proposed == [] and 'has no previous version' in ui.console.toPlainText()
     click(ui, 'walk')
     click(ui, 'run')
     ui.restore_action.trigger()
@@ -522,3 +525,19 @@ def test_folder_with_a_single_camera(ui, tmp_path, monkeypatch, errors):
     monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     assert [s.uid for s in ui._vb.segments] == ['ab', 'cd', 'x'] and errors == []
+
+
+def test_console(ui, qtbot, tmp_path, errors):
+    assert ui.console.isReadOnly()
+    log.info('first\nsecond')
+    log.warning('third')
+    ui.open_file(str(tmp_path / 'missing.json'))
+    lines = ui.console.toPlainText().splitlines()
+    assert lines[0][8:] == '  first' and lines[1] == ' ' * 10 + 'second'
+    assert lines[2][8:] == '  WARNING: third'
+    assert lines[3][8:] == '  ERROR: Can not open this file' and len(errors) == 1
+    # Not used anymore once closed
+    n_handlers = len(log.handlers)
+    ui.setAttribute(Qt.WA_DeleteOnClose, False)
+    ui.close()
+    assert len(log.handlers) == n_handlers - 1

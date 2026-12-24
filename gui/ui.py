@@ -9,9 +9,10 @@ import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
+from core.log import log
 from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
-from core.snippets import (InconsistentNames, describe, generate_annotation_file, guess_snippets,
-                           n_cameras_of, read_snippets, update_from_snippets)
+from core.snippets import (InconsistentNames, Snippets, choose_snippets, describe, guess_snippets,
+                           read_snippets, update_from_snippets, write_annotation_file)
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -82,7 +83,14 @@ class UI(QtWidgets.QMainWindow):
         left_lyt.addWidget(self.video_tabs, 1)
         left_lyt.addWidget(self.player)
         left_lyt.addWidget(self.stats)
-        splitter.addWidget(left_wdg)
+        # Videos above, messages below
+        self.left_splitter = QtWidgets.QSplitter(Qt.Vertical)
+        self.left_splitter.setChildrenCollapsible(False)
+        self.console = ctrl.Console(log)
+        self.left_splitter.addWidget(left_wdg)
+        self.left_splitter.addWidget(self.console)
+        self.left_splitter.setStretchFactor(0, 1)
+        splitter.addWidget(self.left_splitter)
         # Right
         right_wdg = QtWidgets.QWidget(self)
         right_lyt = QtWidgets.QVBoxLayout(right_wdg)
@@ -116,6 +124,7 @@ class UI(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageUp), self, self.video_tabs.prev_tab)
         # Open main window, making sure that it fits in the screen
         self.resize(QtCore.QSize(1500, 1000).boundedTo(self.screen().availableSize()))
+        self.left_splitter.setSizes([self.height() - 120, 120])
         self.show()
 
     def create_menu(self):
@@ -153,6 +162,7 @@ class UI(QtWidgets.QMainWindow):
             event.ignore()
             return
         self.video_reader.close()
+        self.console.disconnect_logger()
         super().closeEvent(event)
 
     def confirm_close(self) -> bool:
@@ -162,6 +172,7 @@ class UI(QtWidgets.QMainWindow):
         return answer == QtWidgets.QMessageBox.Yes
 
     def show_error(self, title: str, error) -> None:
+        log.error(f'{title}\n{error}')
         QtWidgets.QMessageBox.critical(self, title, str(error))
 
     # Segments
@@ -228,6 +239,7 @@ class UI(QtWidgets.QMainWindow):
         self.restore_action.setEnabled(True)
         self.stats.set_filter(labels_ticked, n_first)
         self.update_counts()
+        log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
         self.seg_ix = 0
 
     def display_segment(self):
@@ -250,10 +262,10 @@ class UI(QtWidgets.QMainWindow):
     def change_camera(self, camera: int):
         self.video_reader.camera = camera
 
-    def choose_snippets(self) -> Optional[Tuple[Path, int]]:
+    def choose_snippets(self) -> Optional[Tuple[Path, Snippets]]:
         """
         Let the user choose a snippets folder, and confirm how the names of the videos are read.
-        Return the folder and the number of cameras, or None if it is not valid or cancelled.
+        Return the folder and its content, or None if it is not valid or cancelled.
         """
         folder = QtWidgets.QFileDialog.getExistingDirectory(
             self, 'Choose a snippets folder', self.path_picker.cwd)
@@ -263,12 +275,15 @@ class UI(QtWidgets.QMainWindow):
             with wait_cursor():
                 guesses = guess_snippets(folder)
         except InconsistentNames as e:
+            log.warning(e)
             answer = QtWidgets.QMessageBox.question(
                 self, 'Inconsistent names',
                 f'{e}\n\nDo all the videos come from a single camera? In this case, each video is '
                 'a snippet, and the folder can be used.',
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
-            return (Path(folder), 1) if answer == QtWidgets.QMessageBox.Yes else None
+            if answer == QtWidgets.QMessageBox.Yes:
+                return Path(folder), choose_snippets(Path(folder), n_cameras=1)
+            return None
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return None
@@ -279,7 +294,7 @@ class UI(QtWidgets.QMainWindow):
             f'First snippet: {next(iter(guesses[0]))}', choices, 0, False)
         if not accepted:
             return None
-        return Path(folder), n_cameras_of(guesses[choices.index(choice)])
+        return Path(folder), guesses[choices.index(choice)]
 
     @Slot()
     def new_file(self):
@@ -289,10 +304,10 @@ class UI(QtWidgets.QMainWindow):
         chosen = self.choose_snippets()
         if chosen is None:
             return
-        folder, n_cameras = chosen
+        folder, names = chosen
         try:
             with wait_cursor():
-                read_snippets(folder, folder, n_cameras)  # Before asking where to save the file
+                snippets = read_snippets(folder, snippets=names)
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return
@@ -304,9 +319,8 @@ class UI(QtWidgets.QMainWindow):
         # The dialog asks before replacing a file, but only knows about the name as typed
         has_suffix = target.lower().endswith('.json')
         try:
-            with wait_cursor():
-                path = generate_annotation_file(
-                    folder, target if has_suffix else f'{target}.json', has_suffix, n_cameras)
+            path = write_annotation_file(
+                snippets, target if has_suffix else f'{target}.json', has_suffix)
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
@@ -320,12 +334,12 @@ class UI(QtWidgets.QMainWindow):
         chosen = self.choose_snippets()
         if chosen is None:
             return
-        folder, n_cameras = chosen
+        folder, names = chosen
         n_before = len(self._vb.segments)
         try:
             with wait_cursor():
-                snippets = read_snippets(folder, self.c_path.parent, n_cameras)
-                update = update_from_snippets(self._vb, snippets)
+                snippets = read_snippets(folder, snippets=names)
+                update = update_from_snippets(self._vb, snippets, self.c_path.parent)
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return
@@ -339,11 +353,6 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
         if update.moved:
             self.display_segment()
-        QtWidgets.QMessageBox.information(
-            self, 'Update from a snippets folder',
-            f'New snippets: {update.added}\n'
-            f'Snippets whose videos were moved or changed: {update.moved}\n'
-            f'Snippets that are not in this folder, and are kept: {update.missing}')
 
     @Slot()
     def restore_file(self):
@@ -362,8 +371,7 @@ class UI(QtWidgets.QMainWindow):
                 text += ' '
             choices[text] = version
         if not choices:
-            QtWidgets.QMessageBox.information(
-                self, 'Restore a previous version', 'This file has no previous version.')
+            log.info(f'{self.c_path.name} has no previous version')
             return
         choice, accepted = QtWidgets.QInputDialog.getItem(
             self, 'Restore a previous version',
@@ -377,6 +385,7 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not restore this version', e)
             return
+        log.info(f'Version restored. {choice}')
         uid = self.c_seg.uid
         self.open_file(str(self.c_path))
         # Stay on the same snippet
@@ -432,7 +441,8 @@ class UI(QtWidgets.QMainWindow):
                                 f'{path.name}, in the same folder.')
             else:
                 if not self._has_version and signature is not None:
-                    crud.save_version(self.c_path)
+                    version = crud.save_version(self.c_path)
+                    log.info(f'Previous version saved in the history: {version.name}')
                     self._has_version = True
                 crud.save_json(self._vb, self.c_path)
             self._signature = crud.file_signature(self.c_path)
@@ -499,6 +509,7 @@ class UI(QtWidgets.QMainWindow):
         self.json_path = Path(path).resolve()
         self.reset_panel()
         self.show_annotations()
+        log.info(f'Labels file loaded: {self.json_path} ({len(categories)} categories)')
 
     @Slot()
     def edit_labels(self):

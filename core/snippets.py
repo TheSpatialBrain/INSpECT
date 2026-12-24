@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple, Union
 import av
 from core.crud import save_json, save_version
+from core.log import log
 from core.models import Frames, Segment, VideoBase
 
 VIDEO_SUFFIXES = ('.avi', '.mp4', '.mov', '.mkv', '.m4v', '.mpg', '.mpeg', '.wmv', '.webm')
@@ -60,25 +61,33 @@ def generate_annotation_file(folder: Union[Path, str], json_path: Union[Path, st
     FileExistsError
         The json file already exists, and overwrite is False
     """
+    return write_annotation_file(read_snippets(folder, n_cameras), json_path, overwrite)
+
+
+def write_annotation_file(snippets: List[Segment], json_path: Union[Path, str],
+                          overwrite: bool = False) -> Path:
+    "Second step of generate_annotation_file, once the snippets have been read"
     json_path = Path(json_path)
-    content = VideoBase(segments=read_snippets(folder, json_path.parent, n_cameras))
     if json_path.exists():
         if not overwrite:
             raise FileExistsError(f'{json_path} already exists')
         save_version(json_path)
-    save_json(content, json_path)
+    save_json(VideoBase(segments=with_relative_paths(snippets, json_path.parent)), json_path)
+    log.info(f'Annotation file created: {json_path}')
     return json_path
 
 
-def read_snippets(folder: Union[Path, str], json_dir: Union[Path, str],
-                  n_cameras: Optional[int] = None) -> List[Segment]:
+def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
+                  snippets: Optional[Snippets] = None) -> List[Segment]:
     """
     List the snippets of a folder and of its subfolders, after checking that they are consistent.
-    The paths of the videos are relative to json_dir, so that both can be moved together.
+    They are guessed from the names, unless one of the results of guess_snippets is given.
     """
     folder = Path(folder).resolve()
     paths = find_videos(folder)
-    snippets = choose_snippets(folder, n_cameras)
+    if snippets is None:
+        snippets = choose_snippets(folder, n_cameras)
+    log.info(f'Checking {len(paths)} videos: {describe(snippets)}')
     segments = []
     problems = []
     for uid, videos in sorted(snippets.items()):
@@ -97,11 +106,19 @@ def read_snippets(folder: Union[Path, str], json_dir: Union[Path, str],
             **read_details(uid),
             uid=uid,
             folder='.',
-            files=[relative_path(paths[name], json_dir) for name in videos.values()],
+            files=[str(paths[name]) for name in videos.values()],
             frames=Frames(begin=0, end=next(iter(n_frames.values()))),
             annotations=[]))
     raise_problems(folder, problems)
+    log.info('All the videos are valid')
     return segments
+
+
+def with_relative_paths(snippets: List[Segment], json_dir: Union[Path, str]) -> List[Segment]:
+    "The videos are located from the annotation file, so that both can be moved together."
+    return [snippet.model_copy(update={
+        'files': [relative_path(Path(file), json_dir) for file in snippet.files]})
+        for snippet in snippets]
 
 
 class Update(NamedTuple):
@@ -111,13 +128,17 @@ class Update(NamedTuple):
     missing: int  # Not in the folder. They are kept, with their annotations
 
 
-def update_from_snippets(vb: VideoBase, snippets: List[Segment]) -> Update:
+def update_from_snippets(vb: VideoBase, snippets: List[Segment],
+                         json_dir: Union[Path, str]) -> Update:
     """
     Add the new snippets of a folder to the content of an annotation file, and update the location
     of the videos of the other ones. Annotations are not modified, and nothing is removed.
 
     Snippets are recognized by the names of their videos, or by their own name.
+    json_dir is the folder of the annotation file.
     """
+    snippets = with_relative_paths(snippets, json_dir)
+
     def video_names(segment: Segment) -> Set[str]:
         # Also with Windows paths
         return {re.split(r'[/\\]', file)[-1].rpartition('.')[0] for file in segment.files}
@@ -150,7 +171,11 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment]) -> Update:
             vb.segments[ix].files = snippet.files
             vb.segments[ix].frames = snippet.frames
             moved += 1
-    return Update(len(snippets) - len(known), moved, n_before - len(known))
+    update = Update(len(snippets) - len(known), moved, n_before - len(known))
+    log.info(f'New snippets: {update.added}')
+    log.info(f'Snippets whose videos were moved or changed: {update.moved}')
+    log.info(f'Snippets that are not in this folder, and are kept: {update.missing}')
+    return update
 
 
 def read_details(uid: str) -> Dict[str, str]:
@@ -195,6 +220,7 @@ def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:
     folder = Path(folder).resolve()
     videos = find_videos(folder)
     names = sorted(videos)
+    log.info(f'Videos found in {folder}: {len(names)}')
     guesses = []
     best: Tuple[Set[str], Ends] = set(), ()  # In case some names are not consistent
     for n_cameras in range(2, min(len(names) // 2, MAX_CAMERAS) + 1):
@@ -217,7 +243,12 @@ def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:
     if not guesses and len(names) > 1:
         raise InconsistentNames(invalid_folder(folder, [
             'the names do not have a common pattern, with the same cameras for each snippet']))
-    return [*guesses, {name: {'': name} for name in names}]
+    guesses.append({name: {'': name} for name in names})
+    log.info(f'Number of cameras guessed from the names: {n_cameras_of(guesses[0])}')
+    log.info(f'Guess: {describe(guesses[0])}')
+    for guess in guesses[1:]:
+        log.info(f'Other possibility: {describe(guess)}')
+    return guesses
 
 
 def make_snippets(starts: List[str], ends: Ends) -> Snippets:
