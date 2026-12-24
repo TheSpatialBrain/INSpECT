@@ -42,6 +42,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - The users of the annotation file are listed. The user name is empty at launch, and is needed to create an annotation file and to annotate.
 - Videos that are not found are listed when opening a file.
 - The size of the videos can be changed.
+- The number of labeled snippets, and the order in which snippets are shown, depend on the current user.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
