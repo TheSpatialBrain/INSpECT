@@ -37,7 +37,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - An annotation file can not be created before the labels are defined.
 - A different number of frames between the cameras of a snippet is reported.
 - Labels can have keyboard shortcuts, which are different for each user and are saved in the annotation file.
-- The users of the annotation file are listed. A user name is needed to create an annotation file.
+- The users of the annotation file are listed. The user name is empty at launch, and is needed to create an annotation file and to annotate.
 - Videos that are not found are listed when opening a file.
 - The size of the videos can be changed.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.

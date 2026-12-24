@@ -106,7 +106,7 @@ The first launch takes longer and needs an internet connection: it downloads the
 
 The repository includes 10 example snippets, in `data/snippets`. To try INSpECT with them, or with your own [snippets](#snippets):
 
-1. Launch INSpECT: `uv run main.py`. There are no labels yet, on the right of the window
+1. Launch INSpECT: `uv run main.py`. Enter your name in `Current user`, at the top of the window. There are no labels yet, on the right
 2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
 3. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
 4. Check the boxes that describe it. There is nothing to save: this is done at each click
@@ -116,7 +116,7 @@ To continue later, open the same annotation file with `Open an annotation file`,
 
 ## GUI use
 
-1. Check the `Current user`, at the top of the window. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently. A user name is needed to create an annotation file
+1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...

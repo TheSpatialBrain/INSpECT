@@ -1121,6 +1121,25 @@ def test_list_of_users(ui, qtbot, segment, write_json):
     assert users(ui) == [] and ui.user == 'mari'
 
 
+def test_the_user_is_empty_at_launch(qtbot, segment, write_json, errors):
+    ui = UI()
+    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
+
+    def highlighted():
+        return ui.user_cb.lineEdit().styleSheet() != ''
+    assert ui.user == '' and highlighted()
+    source = write_json({'segments': [segment('a', [('marie', 'd', ['move - walk'])])]})
+    ui.open_file(source)
+    # The snippets can be viewed, but not annotated
+    assert ui.video_reader.playing and not ui.panel.isEnabled()
+    assert 'Choose or enter your user name' in ui.console.toPlainText()
+    for n, action in enumerate([ui.filter_action, ui.shortcuts_action], start=1):
+        action.trigger()
+        assert len(errors) == n and errors[-1][0] == 'No user name'
+    ui.user_cb.setCurrentIndex(0)
+    assert ui.panel.isEnabled() and ticked(ui) == ['move - walk'] and not highlighted()
+
+
 def test_the_wheel_does_not_change_the_user(ui, segment, write_json):
     ui.open_file(write_json({'segments': [
         segment('a', [('a', 'd', ['x']), ('b', 'd', ['x'])])]}))
