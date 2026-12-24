@@ -1,6 +1,6 @@
 from functools import partial
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Iterable, List, NamedTuple, Optional
 import numpy as np
 from PySide6 import QtWidgets, QtCore
 from PySide6.QtGui import QImage, QPainter
@@ -297,21 +297,40 @@ class Navigator(QtWidgets.QWidget):
         self.next.emit()
 
 
+class LabelEdit(NamedTuple):
+    category: str
+    label: Optional[str]  # Label to rename, empty to add a new one, None to rename the category
+    new_name: str
+
+
 class LabelCreator(QtWidgets.QDialog):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle('Edit or add a label')
+        self.setWindowTitle('Edit labels')
         self._categories: List[Category] = []
         main_lyt = QtWidgets.QVBoxLayout(self)
-        form_lyt = QtWidgets.QFormLayout()
+        self.tabs = QtWidgets.QTabWidget(self)
+        self.tabs.setUsesScrollButtons(False)  # Wide enough to display all the tabs
+        # Add or rename a label
+        label_wdg = QtWidgets.QWidget()
+        label_lyt = QtWidgets.QFormLayout(label_wdg)
         self.cat_cb = QtWidgets.QComboBox(self)
         self.labels_cb = QtWidgets.QComboBox(self)
         self.label_le = QtWidgets.QLineEdit(self)
         self.cat_cb.currentTextChanged.connect(self.category_changed)
         self.cat_cb.setEditable(True)
-        form_lyt.addRow('Category', self.cat_cb)
-        form_lyt.addRow('Old label', self.labels_cb)
-        form_lyt.addRow('Label', self.label_le)
+        label_lyt.addRow('Category', self.cat_cb)
+        label_lyt.addRow('Old label', self.labels_cb)
+        label_lyt.addRow('Label', self.label_le)
+        self.tabs.addTab(label_wdg, 'Add or rename a label')
+        # Rename a category
+        category_wdg = QtWidgets.QWidget()
+        category_lyt = QtWidgets.QFormLayout(category_wdg)
+        self.old_cat_cb = QtWidgets.QComboBox(self)
+        self.new_cat_le = QtWidgets.QLineEdit(self)
+        category_lyt.addRow('Category', self.old_cat_cb)
+        category_lyt.addRow('New name', self.new_cat_le)
+        self.tabs.addTab(category_wdg, 'Rename a category')
         btn_lyt = QtWidgets.QHBoxLayout()
         self.cancel_btn = QtWidgets.QPushButton('&Cancel')
         self.ok_btn = QtWidgets.QPushButton('&Apply')
@@ -320,7 +339,7 @@ class LabelCreator(QtWidgets.QDialog):
         self.ok_btn.clicked.connect(self.accept)
         btn_lyt.addWidget(self.cancel_btn)
         btn_lyt.addWidget(self.ok_btn)
-        main_lyt.addLayout(form_lyt)
+        main_lyt.addWidget(self.tabs)
         main_lyt.addLayout(btn_lyt)
 
     def category_changed(self, cat_name):
@@ -332,14 +351,21 @@ class LabelCreator(QtWidgets.QDialog):
         _, cat = r
         self.labels_cb.addItems(cat.labels)
 
-    def edit_label(self, categories: List[Category]):
+    def edit_label(self, categories: List[Category]) -> Optional[LabelEdit]:
+        "Return the edition to make, or None if the user cancels"
         self._categories = categories
-        self.cat_cb.clear()
-        self.cat_cb.addItems([cat.name for cat in categories])
+        self.tabs.setCurrentIndex(0)
+        for cb in (self.cat_cb, self.old_cat_cb):
+            cb.clear()
+            cb.addItems([cat.name for cat in categories])
         self.label_le.clear()
-        if self.exec():
-            return (self.cat_cb.currentText().strip(), self.labels_cb.currentText(),
-                    self.label_le.text().strip())
+        self.new_cat_le.clear()
+        if not self.exec():
+            return None
+        if self.tabs.currentIndex() == 1:
+            return LabelEdit(self.old_cat_cb.currentText(), None, self.new_cat_le.text().strip())
+        return LabelEdit(self.cat_cb.currentText().strip(), self.labels_cb.currentText(),
+                         self.label_le.text().strip())
 
 
 class Status(QtWidgets.QWidget):

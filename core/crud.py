@@ -299,3 +299,39 @@ def rename_label(categories: List[Category], vb: Optional[VideoBase], category: 
             renamed = [new_full if lb == old_full else lb for lb in an.labels]
             an.labels = list(dict.fromkeys(renamed))
     return categories, vb
+
+
+def rename_category(categories: List[Category], vb: Optional[VideoBase], old_name: str,
+                    new_name: str) -> Tuple[List[Category], Optional[VideoBase]]:
+    """
+    Rename a category, and in all the annotations (of all users) of a VideoBase. This includes the
+    annotations whose label is not in the category anymore.
+    """
+    match = find_category(categories, old_name)
+    if match is None:
+        raise ValueError(f'{old_name} is not a valid category. Can not be renamed')
+    if new_name.strip() == '':
+        raise ValueError('The new name can not be empty')
+    if new_name == old_name:
+        return categories, vb
+    ix, cat = match
+    renamed = cat.model_copy(update={'name': new_name})
+    problems = category_problems([*categories[:ix], renamed, *categories[ix + 1:]])
+    if problems:
+        raise ValueError('\n'.join(problems))
+
+    # A category can start with the name of another one: "a" and "a - b"
+    longer = tuple(c.full_label('') for c in categories
+                   if c.name.startswith(cat.full_label('')))
+
+    def new_label(label: str) -> str:
+        if label in own or (label.startswith(cat.full_label('')) and not label.startswith(longer)):
+            return renamed.full_label(label[len(cat.full_label('')):])
+        return label
+
+    own = set(cat.full_labels())
+    for seg in (vb.segments if vb is not None else []):
+        for an in seg.annotations:
+            an.labels = list(dict.fromkeys(new_label(lb) for lb in an.labels))
+    categories[ix] = renamed
+    return categories, vb

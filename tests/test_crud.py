@@ -181,3 +181,32 @@ def test_add_categories_to_previous_annotations(categories, make_vb):
     assert content(vb.segments[0]) == [
         ('me', 'd', ['move - walk', 'run', 'unknown', 'other - groom'])]
     assert not crud.add_categories(vb, categories)
+
+
+def test_rename_category(categories, make_vb):
+    vb = make_vb([('me', 'd', ['move - walk', 'other - groom', 'move - removed', 'unknown'])],
+                 [('you', 'd', ['move - run'])])
+    crud.rename_category(categories, vb, 'move', 'Locomotion')
+    assert [(c.name, c.labels) for c in categories] == [
+        ('Locomotion', ['walk', 'run']), ('other', ['groom'])]
+    assert [content(s)[0][2] for s in vb.segments] == [
+        ['Locomotion - walk', 'other - groom', 'Locomotion - removed', 'unknown'],
+        ['Locomotion - run']]
+    crud.rename_category(categories, None, 'Locomotion', 'move')
+    assert categories[0].name == 'move'
+
+
+def test_rename_category_with_a_similar_name(make_vb):
+    categories = [Category(name='a', labels=['x']), Category(name='a - b', labels=['y'])]
+    vb = make_vb([('me', 'd', ['a - x', 'a - b - y', 'a - b - removed'])])
+    crud.rename_category(categories, vb, 'a', 'c')
+    assert content(vb.segments[0])[0][2] == ['c - x', 'a - b - y', 'a - b - removed']
+
+
+@pytest.mark.parametrize('old, new', [('unknown', 'x'), ('move', ''), ('move', 'other')])
+def test_invalid_rename_category(categories, make_vb, old, new):
+    vb = make_vb([('me', 'd', ['move - walk'])])
+    with pytest.raises(ValueError):
+        crud.rename_category(categories, vb, old, new)
+    assert [c.name for c in categories] == ['move', 'other']
+    assert content(vb.segments[0]) == [('me', 'd', ['move - walk'])]
