@@ -6,7 +6,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Union, Tuple, Optional
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 from pydantic import BaseModel
 from core.models import Category, VideoBase, Segment, Annotation
 import numpy as np
@@ -263,6 +263,16 @@ def create_label(categories: List[Category], category: str, label: str) -> List[
     return categories
 
 
+def create_category(categories: List[Category], name: str) -> List[Category]:
+    """Add an empty category."""
+    if name.strip() == '':
+        raise ValueError('The name of the category can not be empty')
+    if find_category(categories, name) is not None:
+        raise ValueError(f'The category "{name}" already exists')
+    categories.append(Category(name=name, labels=[]))
+    return categories
+
+
 def check_available(categories: List[Category], full_label: str) -> None:
     if any(full_label in cat.full_labels() for cat in categories):
         raise ValueError(f'"{full_label}" already exists')
@@ -380,3 +390,56 @@ def rename_category(categories: List[Category], vb: Optional[VideoBase], old_nam
             an.labels = list(dict.fromkeys(new_label(lb) for lb in an.labels))
     categories[ix] = renamed
     return categories, vb
+
+
+def delete_label(categories: List[Category], vb: Optional[VideoBase], category: str,
+                 label: str) -> Tuple[List[Category], Optional[VideoBase]]:
+    """Delete a label of a category, and remove it from the annotations of all the users."""
+    match = find_category(categories, category)
+    if match is None or label not in match[1].labels:
+        raise ValueError(f'{label} is not a label of {category}. Can not be deleted')
+    cat = match[1]
+    remove_from_annotations(vb, {cat.full_label(label)})
+    cat.labels = [lb for lb in cat.labels if lb != label]
+    return categories, vb
+
+
+def delete_category(categories: List[Category], vb: Optional[VideoBase],
+                    category: str) -> Tuple[List[Category], Optional[VideoBase]]:
+    """Delete a category and its labels, and remove them from the annotations of all the users."""
+    match = find_category(categories, category)
+    if match is None:
+        raise ValueError(f'{category} is not a valid category. Can not be deleted')
+    ix, cat = match
+    remove_from_annotations(vb, set(cat.full_labels()))
+    del categories[ix]
+    return categories, vb
+
+
+def remove_from_annotations(vb: Optional[VideoBase], full_labels: Set[str]) -> None:
+    for seg in (vb.segments if vb is not None else []):
+        for user in {an.user for an in seg.annotations}:
+            for label in full_labels:
+                remove_annotation(seg, user, label)
+
+
+def count_snippets(vb: Optional[VideoBase], full_labels: Iterable[str]) -> int:
+    """Number of snippets to which any user gave at least one of these labels."""
+    full_labels = set(full_labels)
+    return sum(any(full_labels.intersection(an.labels) for an in seg.annotations)
+               for seg in (vb.segments if vb is not None else []))
+
+
+def filter_segments(vb: VideoBase, categories: List[Category], user: str,
+                    full_labels: Iterable[str], match_all: bool) -> List[int]:
+    """
+    Indexes of the segments to which a user gave all of these labels, or at least one of them.
+    """
+    full = missing_categories(categories)
+    wanted = set(full_labels)
+    matching = []
+    for ix, seg in enumerate(vb.segments):
+        found = wanted.intersection(full.get(lb, lb) for lb in seg.user_labels(user))
+        if found == wanted if match_all else found:
+            matching.append(ix)
+    return matching

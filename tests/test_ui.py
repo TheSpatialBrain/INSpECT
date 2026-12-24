@@ -7,7 +7,7 @@ from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES, make_video
 from core import crud
 from core.log import log
-from gui.controls import VideoTab
+from gui.controls import FilterDialog, VideoTab
 from gui.ui import UI
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -75,9 +75,12 @@ def file_labels(ui):
     return json.loads(ui.c_path.read_text())['labels']
 
 
-def edit(ui, monkeypatch, *values):
-    monkeypatch.setattr(ui.label_add, 'edit_label', lambda categories: values)
-    ui.edit_labels()
+def edit(ui, monkeypatch, category, label, new_name):
+    "Add (empty label), or rename a label, as done by the label editor"
+    if label == '':
+        ui.label_editor.add_label.emit(category, new_name)
+    else:
+        ui.label_editor.rename_label.emit(category, label, new_name)
 
 
 def test_annotations_are_saved_when_clicking(ui, segment, write_json):
@@ -127,13 +130,170 @@ def test_invalid_label(ui, import_labels, monkeypatch, errors):
     assert list(ui.panel.groups['move'].checkboxes) == ['walk', 'run']
 
 
-def test_label_dialog_is_reset(ui, import_labels, monkeypatch):
-    import_labels()
-    monkeypatch.setattr(ui.label_add, 'exec', lambda: ui.label_add.label_le.setText('x'))
-    for _ in range(2):
-        ui.label_add.edit_label(ui.categories)
-        assert ui.label_add.cat_cb.count() == 2
-    assert ui.label_add.labels_cb.count() == 3  # Empty, walk, run
+def use_editor(ui, monkeypatch, *select, names=(), confirm=True):
+    "Select a category, or a category and a label, in the label editor"
+    ui.label_editor.show_categories(ui.categories, (*select, '')[:2])
+    names = list(names)
+    monkeypatch.setattr(QtWidgets.QInputDialog, 'getText',
+                        lambda *args: (names.pop(0), True) if names else ('', False))
+    Box = QtWidgets.QMessageBox
+    asked = []
+    monkeypatch.setattr(Box, 'question', lambda *args: asked.append(args[2]) or (
+        Box.Yes if confirm else Box.No))
+    return ui.label_editor, asked
+
+
+def test_label_editor(ui, segment, write_json, monkeypatch, errors):
+    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])])]}))
+    opened = []
+    monkeypatch.setattr(ui.label_editor, 'exec', lambda: opened.append(ui.label_editor.selected()))
+    ui.edit_labels_action.trigger()
+    editor = ui.label_editor
+    assert opened == [('', '')] and not editor.rename_btn.isEnabled()
+    assert not editor.delete_btn.isEnabled() and not editor.add_label_btn.isEnabled()
+
+    use_editor(ui, monkeypatch, names=[' new '])
+    editor.add_category_btn.click()
+    assert file_labels(ui) == {**LABELS, 'new': []} and editor.selected() == ('new', '')
+    use_editor(ui, monkeypatch, 'new', names=['jump'])
+    editor.add_label_btn.click()
+    assert file_labels(ui)['new'] == ['jump'] and editor.selected() == ('new', 'jump')
+    use_editor(ui, monkeypatch, 'move', 'walk', names=['stroll'])
+    editor.rename_btn.click()
+    assert file_labels(ui)['move'] == ['stroll', 'run'] and saved(ui) == [('me', ['move - stroll'])]
+    use_editor(ui, monkeypatch, 'move', names=['Locomotion'])
+    editor.rename_btn.click()
+    assert list(file_labels(ui)) == ['Locomotion', 'other', 'new']
+    assert ticked(ui) == ['Locomotion - stroll'] and errors == []
+    # Cancelled, or impossible
+    before = ui.c_path.read_text()
+    use_editor(ui, monkeypatch, 'other')
+    for btn in [editor.add_category_btn, editor.add_label_btn, editor.rename_btn]:
+        btn.click()
+    use_editor(ui, monkeypatch, 'other', names=['new'])
+    editor.rename_btn.click()
+    assert len(errors) == 1 and ui.c_path.read_text() == before
+
+
+def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
+    ui.open_file(write_json({'segments': [
+        segment('a', [('me', 'd', ['walk', 'move - run']), ('you', 'd', ['move - walk'])]),
+        segment('b', [('you', 'd', ['move - walk'])]),
+        segment('c', [('you', 'd', ['other - groom'])])]}))
+    editor, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
+    editor.delete_btn.click()
+    assert '"move - walk"' in asked[0] and 'annotations of 2 snippets' in asked[0]
+    assert ticked(ui) == ['move - walk', 'move - run'] and crud.list_versions(ui.c_path) == []
+    use_editor(ui, monkeypatch, 'move', 'walk')
+    editor.delete_btn.click()
+    assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
+    assert [saved(ui, ix) for ix in range(3)] == [
+        [('me', ['move - run'])], [], [('you', ['other - groom'])]]
+    assert ui.stats.c_count_lbl.text() == '2 / 3' and editor.selected() == ('move', '')
+    # Including the changes made just before, in the same session
+    click(ui, 'groom')
+    editor, asked = use_editor(ui, monkeypatch, 'other')
+    editor.delete_btn.click()
+    assert 'the category "other" and its 1 labels' in asked[0] and '2 snippets' in asked[0]
+    assert file_labels(ui) == {'move': ['run']} and list(ui.panel.groups) == ['move']
+    version = json.loads(crud.list_versions(ui.c_path)[-1].read_text())
+    assert version['segments'][0]['annotations'][-1]['labels'] == ['other - groom']
+    # Without any labels left
+    use_editor(ui, monkeypatch, 'move')
+    editor.delete_btn.click()
+    assert file_labels(ui) is None and ui.no_labels.isVisible() and errors == []
+
+
+def use_filter(ui, monkeypatch, *labels, match_all=True):
+    "Return the text of the dialog, and whether the filter could be applied"
+    result = []
+
+    def fill(dialog):
+        (dialog.all_btn if match_all else dialog.any_btn).click()
+        dialog.panel.set_checked(labels[1:])
+        for gp in dialog.panel.groups.values():
+            for label, cb in gp.checkboxes.items():
+                if labels and f'{gp.findChild(QtWidgets.QGroupBox).title()} - {label}' == labels[0]:
+                    cb.click()
+        result.extend([dialog.result_lbl.text(), dialog.apply_btn.isEnabled()])
+        return dialog.apply_btn.isEnabled()
+    monkeypatch.setattr(FilterDialog, 'exec', fill)
+    ui.filter_action.trigger()
+    return result
+
+
+def scroll(ui):
+    "Names of the snippets that can be displayed"
+    ui.seg_ix = 0
+    seen = [ui.c_seg.uid]
+    for _ in range(10):
+        ui.next_seg()
+        if ui.c_seg.uid != seen[-1]:
+            seen.append(ui.c_seg.uid)
+    return ''.join(seen)
+
+
+def test_filter(ui, segment, write_json, monkeypatch, errors):
+    assert not ui.filter_action.isEnabled()
+    ui.open_file(write_json({'segments': [
+        segment('a', [('me', 'd', ['walk'])]),  # From a previous version
+        segment('b', [('me', 'd1', ['move - walk']), ('me', 'd2', ['other - groom'])]),
+        segment('c', [('me', 'd', ['other - groom']), ('you', 'd', ['move - walk'])]),
+        segment('d')]}))
+    walk, run, groom = 'move - walk', 'move - run', 'other - groom'
+    assert scroll(ui) == 'dabc'
+    # Nothing to apply
+    assert use_filter(ui, monkeypatch) == ['Check at least one label', False]
+    assert use_filter(ui, monkeypatch, run) == ['<b>No snippet matches</b>', False]
+    assert use_filter(ui, monkeypatch, walk, run)[1] is False
+    assert scroll(ui) == 'dabc' and not ui.stats.filter_btn.isVisible()
+    # Another snippet is displayed if the current one does not match
+    assert use_filter(ui, monkeypatch, walk, groom) == ['1 snippet matches', True]
+    assert ui.c_seg.uid == 'b' and scroll(ui) == 'b'
+    assert ui.stats.filter_lbl.text() == f'Filter: 1 / 1 with all of {walk}, {groom}'
+    # Filters are applied to all the snippets, not to the previous filter
+    assert use_filter(ui, monkeypatch, walk, groom, match_all=False) == ['3 snippets match', True]
+    assert ui.c_seg.uid == 'b' and ui.stats.filter_lbl.text().startswith('Filter: 2 / 3 with any')
+    assert scroll(ui) == 'abc'
+    use_filter(ui, monkeypatch, walk)
+    assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2 with {walk}'
+    # The snippet does not disappear while it is edited
+    ui.seg_ix = 0
+    click(ui, 'walk')
+    assert ui.c_seg.uid == 'a' and scroll(ui) == 'ab'
+    ui.stats.filter_btn.click()
+    assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
+    assert ui.stats.c_count_lbl.text() == '2 / 4' and errors == []
+
+
+def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])]),
+                                          segment('b')]}))
+
+    def filtered():
+        return ui.stats.filter_btn.isVisible() and scroll(ui) == 'a'
+    use_filter(ui, monkeypatch, 'move - walk')
+    edit(ui, monkeypatch, 'move', '', 'jump')
+    assert filtered()
+    edit(ui, monkeypatch, 'move', 'walk', 'stroll')
+    assert not filtered() and scroll(ui) == 'ba'
+    use_filter(ui, monkeypatch, 'move - stroll')
+    assert filtered()
+    ui.user_le.setText('you')
+    assert not filtered() and scroll(ui) == 'ba'
+    ui.user_le.setText('me')
+    use_filter(ui, monkeypatch, 'move - stroll')
+    ui.open_file(str(ui.c_path))
+    assert not filtered() and scroll(ui) == 'ba'
+
+
+def test_filter_dialog_remembers_the_filter(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])])]}))
+    use_filter(ui, monkeypatch, 'move - walk', match_all=False)
+    current = []
+    monkeypatch.setattr(FilterDialog, 'exec', lambda dialog: current.append(dialog.filter()))
+    ui.filter_action.trigger()
+    assert current == [(['move - walk'], False)]
 
 
 def test_changing_user(ui, segment, write_json):
@@ -361,40 +521,32 @@ def test_importing_labels_before_opening_a_previous_file(ui, import_labels, segm
 
 
 def test_importing_labels_with_an_open_file(ui, import_labels, segment, write_json, monkeypatch):
-    source = write_json({'segments': [segment(annotations=[('me', 'd', ['walk', 'move - run'])])]})
+    source = write_json({'segments': [segment(annotations=[('me', 'd', ['move - walk'])])]})
     before = Path(source).read_text()
     ui.open_file(source)
-    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: None)  # Cancel
-    import_labels({'move': ['walk'], 'new': ['x']})
-    assert list(ui.panel.groups) == ['move', 'other']
-    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: True)
-    import_labels({'move': ['walk'], 'new': ['x']})
-    assert file_labels(ui) == {'move': ['walk'], 'new': ['x']}
-    # Annotations are kept, with a warning for the ones that are not displayed anymore
-    assert saved(ui) == [('me', ['move - walk', 'move - run'])] and ticked(ui) == ['move - walk']
-    assert ui.console.toPlainText().endswith('not defined in this project: move - run')
-    assert [v.read_text() for v in crud.list_versions(source)] == [before]
-    after = Path(source).read_text()
-    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: False)  # New project
-    import_labels()
+    monkeypatch.setattr(ui, 'confirm_new_project', lambda: False)
+    import_labels({'new': ['x']})
+    assert list(ui.panel.groups) == ['move', 'other'] and ui.c_path == Path(source)
+    monkeypatch.setattr(ui, 'confirm_new_project', lambda: True)
+    import_labels({'new': ['x']})
     assert ui.c_seg is None and ui.c_path is None and ui.path_picker.path_le.text() == ''
     assert ui.video_tabs.tabs.count() == 0 and ui.stats.c_count_lbl.text() == ''
-    assert list(ui.panel.groups) == ['move', 'other'] and not ui.panel.isEnabled()
+    assert list(ui.panel.groups) == ['new'] and not ui.panel.isEnabled()
     assert ui.new_action.isEnabled() and not ui.restore_action.isEnabled()
     ui.next_seg()
-    assert Path(source).read_text() == after
+    # The file is never modified
+    assert Path(source).read_text() == before
 
 
-@pytest.mark.parametrize('button, expected', [
-    ('Start a new project', False), ('Replace the labels of base.json', True), ('Cancel', None)])
-def test_ask_replace_labels(ui, segment, write_json, monkeypatch, button, expected):
+@pytest.mark.parametrize('button, expected', [('Start a new project', True), ('Cancel', False)])
+def test_confirm_new_project(ui, segment, write_json, monkeypatch, button, expected):
     ui.open_file(write_json({'segments': [segment()]}))
 
     def press():
         box = QtWidgets.QApplication.activeModalWidget()
         next(b for b in box.buttons() if b.text().replace('&', '') == button).click()
     QTimer.singleShot(100, press)
-    assert ui.ask_replace_labels() is expected
+    assert ui.confirm_new_project() is expected
 
 
 def test_importing_invalid_labels(ui, import_labels, errors):
@@ -451,20 +603,11 @@ def test_previous_annotations_before_a_label_becomes_ambiguous(ui, segment, writ
     assert saved(ui) == [('me', ['move - walk'])]
 
 
-def test_renaming_a_category(ui, segment, write_json, monkeypatch):
+def test_renaming_a_category(ui, segment, write_json):
     # Including annotations of previous versions, and the ones of other segments
     ui.open_file(write_json({'segments': [
         segment('a', [('me', 'd1', ['walk'])]), segment('b', [('you', 'd1', ['move - run'])])]}))
-
-    def fill():
-        dialog = ui.label_add
-        dialog.tabs.setCurrentIndex(1)
-        dialog.old_cat_cb.setCurrentText('move')
-        dialog.new_cat_le.setText(' Locomotion ')
-        return True
-    monkeypatch.setattr(ui.label_add, 'exec', fill)
-    ui.edit_labels_action.trigger()
-    assert list(ui.panel.groups) == ['Locomotion', 'other']
+    ui.label_editor.rename_category.emit('move', 'Locomotion')
     assert ticked(ui) == ['Locomotion - walk']
     assert saved(ui) == [('me', ['Locomotion - walk'])]
     assert saved(ui, 1) == [('you', ['Locomotion - run'])]
@@ -474,7 +617,7 @@ def test_renaming_a_category(ui, segment, write_json, monkeypatch):
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 8
+    assert len(set(shortcuts)) == len(actions) == 9
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
