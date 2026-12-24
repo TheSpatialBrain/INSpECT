@@ -2,7 +2,7 @@ from functools import partial
 from pathlib import Path
 from typing import Iterable, List, NamedTuple, Optional
 import numpy as np
-from PySide6 import QtWidgets, QtCore
+from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import find_category
@@ -231,6 +231,31 @@ class LabelPanel(QtWidgets.QWidget):
     def set_checked(self, labels: Iterable[str]):
         for gp in self.groups.values():
             gp.set_checked(labels)
+
+
+class MenuButton(QtWidgets.QToolButton):
+    """Button with three lines, which opens a menu"""
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setToolTip('Menu')
+        self.setAccessibleName('Menu')
+        self.setIcon(self.create_icon())
+        self.setAutoRaise(True)
+        self.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.setStyleSheet('QToolButton::menu-indicator { image: none; }')
+        self.setMenu(QtWidgets.QMenu(self))
+
+    def create_icon(self) -> QtGui.QIcon:
+        "Drawn with the color of the text, to be visible with light and dark themes"
+        size = 64
+        pixmap = QtGui.QPixmap(size, size)
+        pixmap.fill(QtCore.Qt.transparent)
+        painter = QPainter(pixmap)
+        for y in (14, 30, 46):
+            painter.fillRect(8, y, size - 16, 5, self.palette().buttonText())
+        painter.end()
+        return QtGui.QIcon(pixmap)
 
 
 class PathPicker(QtWidgets.QWidget):
