@@ -1,8 +1,9 @@
 # Changes since the original repository
 
-Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/37a4183). Existing annotation files (previously called _VideoBase_) and labels files can be used as they are.
+Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/37a4183). Existing annotation files (previously called _VideoBase_) can be used, after importing the labels.
 
 ## Format of the annotations
+- **The labels are saved in the annotation file.** There is no `labels.json` file anymore: the labels of a new project are imported from a text file, a Word document or a Writer document.
 - **Annotations are saved with their category**, e.g. `"Locomotion - Walking"` instead of `"Walking"`. The same label can be used in different categories. Existing files can still be opened: categories are added when an annotation is modified.
 - **Annotations are saved in the file that is open**, instead of a new file for each session. Previous versions are kept in a history.
 - If the file was modified by someone else in the meantime, annotations are saved in another file.
@@ -31,9 +32,10 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Previous versions of an annotation file can be restored.
 - The functions about labels are in a menu, with keyboard shortcuts.
 - Categories can be renamed from the interface.
-- Another labels file can be loaded from the interface, from any folder.
-- Labels files can be generated from a text file, a Word document or a Writer document.
-- Labels files with empty names, or with the same label twice in a category, are refused.
+- There are no labels when INSpECT is launched. They come from the annotation file, or from the document that was imported.
+- An annotation file can not be created before the labels are defined.
+- A different number of frames between the cameras of a snippet is reported.
+- Segments with some given labels can not be shown first anymore: the ones without annotations always are.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
 - The window fits in smaller screens.

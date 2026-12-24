@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, model_validator
 
 
@@ -24,10 +24,6 @@ class Annotation(_Model):
     date: str
     labels: List[str]
 
-    def label_in_annotation(self, label: str) -> bool:
-        "Return True if the input label is in the annotations."
-        return label in self.labels
-
 
 class Segment(_Model):
     subject: str
@@ -43,28 +39,10 @@ class Segment(_Model):
         "Return True the segment has annotations."
         return len(self.annotations) > 0
 
-    def label_in_segment(self, label: str) -> bool:
-        "Return True if any of the annotations has the input label."
-        return any(a.label_in_annotation(label) for a in self.annotations)
-
     def user_labels(self, user: str) -> List[str]:
         "Return the labels set by a user, over all of their annotation sessions."
         labels = [lb for an in self.annotations if an.user == user for lb in an.labels]
         return list(dict.fromkeys(labels))
-
-
-class VideoBase(_Model):
-    "Content of an annotation file: list of the snippets (segments), and their annotations"
-    segments: List[Segment]
-    notes: Optional[str] = None
-
-    def segments_have_annotations(self) -> List[bool]:
-        "Return a list of bool indicating if the segments are annotated."
-        return [s.has_annotations() for s in self.segments]
-
-    def label_in_segments(self, label: str) -> List[bool]:
-        "Return a list of bool indicating if each segment has an input label."
-        return [s.label_in_segment(label) for s in self.segments]
 
 
 class Category(_Model):
@@ -79,5 +57,21 @@ class Category(_Model):
         return [self.full_label(label) for label in self.labels]
 
 
-class AllGroups(_Model):
-    groups: List[Category]
+class VideoBase(_Model):
+    """
+    Content of an annotation file: labels that can be used, by category, and list of the snippets
+    (segments) with their annotations.
+    """
+    labels: Optional[Dict[str, List[str]]] = None  # None in files from previous versions
+    segments: List[Segment]
+    notes: Optional[str] = None
+
+    def get_categories(self) -> List[Category]:
+        return [Category(name=name, labels=labels) for name, labels in (self.labels or {}).items()]
+
+    def set_categories(self, categories: List[Category]) -> None:
+        self.labels = {cat.name: list(cat.labels) for cat in categories} or None
+
+    def segments_have_annotations(self) -> List[bool]:
+        "Return a list of bool indicating if the segments are annotated."
+        return [s.has_annotations() for s in self.segments]

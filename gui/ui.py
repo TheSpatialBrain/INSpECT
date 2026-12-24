@@ -11,16 +11,15 @@ from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
 from core.log import log
-from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
-from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets, describe,
-                           guess_snippets, read_snippets, update_from_snippets,
-                           write_annotation_file)
-from core.models import AllGroups, Segment, VideoBase
+from core.label_import import DOCUMENT_SUFFIXES, read_labels
+from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets,
+                           default_annotation_path, describe, guess_snippets, read_snippets,
+                           update_from_snippets, write_annotation_file)
+from core.models import Category, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 
 GUI_DIR = Path(__file__).resolve().parent
-DEFAULT_LABELS = GUI_DIR.parent / 'labels.json'
 HELP_URL = 'https://github.com/TheSpatialBrain/INSpECT#gui-use'
 
 
@@ -37,16 +36,14 @@ class UI(QtWidgets.QMainWindow):
     """
     Main window.
 
-    Parameters
-    ----------
-    json_path: path
-        File with the available labels
+    A project starts with the labels, imported from a document. An annotation file, which contains
+    these labels, can then be created from a snippets folder. When an existing annotation file is
+    opened, its own labels are used.
     """
 
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None, json_path=DEFAULT_LABELS):
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
-        self.json_path = Path(json_path).resolve()
-        self.categories = crud.load_labels(self.json_path)
+        self.categories: List[Category] = []
         # Annotations
         self._vb: Optional[VideoBase] = None
         self._order: np.ndarray = np.array([], dtype=int)
@@ -96,19 +93,20 @@ class UI(QtWidgets.QMainWindow):
         # Right
         right_wdg = QtWidgets.QWidget(self)
         right_lyt = QtWidgets.QVBoxLayout(right_wdg)
-        self.labels_file_lbl = QtWidgets.QLabel()
+        self.no_labels = ctrl.NoLabels(self)
+        self.no_labels.import_clicked.connect(self.import_labels)
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         nav = ctrl.Navigator(self)
         nav.previous.connect(self.prev_seg)
         nav.next.connect(self.next_seg)
-        right_lyt.addWidget(self.labels_file_lbl)
-        right_lyt.addWidget(self._panel_area)
+        right_lyt.addWidget(self.no_labels, 1)
+        right_lyt.addWidget(self._panel_area, 1)
         right_lyt.addWidget(nav)
         splitter.addWidget(right_wdg)
         splitter.setStretchFactor(0, 1)
-        self.reset_panel()
+        self.set_categories([])
         # Videos
         self.video_reader = VideoReader(self.player.interval)
         self.video_reader.frame_ready.connect(self.video_tabs.set_frame)
@@ -142,21 +140,29 @@ class UI(QtWidgets.QMainWindow):
             self.addAction(action)  # The shortcut is also available when the menu is closed
             return action
         menu = self.menu_btn.menu()
-        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
+        # In the order in which they are used
+        self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
+                                        self.import_labels)
         self.new_action = add('&New annotation file from a snippets folder...', 'Ctrl+N',
                               self.new_file)
-        self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
-        self.update_action.setEnabled(False)  # Until a file is open
-        self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
-        self.restore_action.setEnabled(False)
+        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
         menu.addSeparator()
-        self.load_labels_action = add('&Load labels...', 'Ctrl+L', self.choose_labels)
-        self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
-                                        self.choose_document)
         self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
+        self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
+        self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
         menu.addSeparator()
         self.help_action = add('&Help', 'F1', self.open_help)
         self.quit_action = add('&Quit', 'Ctrl+Q', self.close)
+
+    def update_menu(self):
+        "Gray out the functions that can not be used yet"
+        has_labels, has_file = len(self.categories) > 0, self._vb is not None
+        self.new_action.setEnabled(has_labels)
+        self.new_action.setText('&New annotation file from a snippets folder...' if has_labels else
+                                '&New annotation file (import labels first)')
+        self.edit_labels_action.setEnabled(has_labels)
+        self.update_action.setEnabled(has_file)
+        self.restore_action.setEnabled(has_file)
 
     @staticmethod
     def open_help():
@@ -227,25 +233,41 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not open this file', f'{new_path}\n\n{e}')
             return
-        # The labels which are ticked when opening the first file are the ones to show first.
-        # Afterwards, they are the annotations of the current snippet
-        labels_ticked = self.get_labels_ticked() if self._vb is None else []
+        categories = vb.get_categories()
+        if not categories and self._vb is None:
+            # File from a previous version: use the labels that were just imported, if any. They
+            # are added to the file when it is saved
+            categories = self.categories
         self._vb = vb
-        # Annotations of previous versions have no category. They are only completed when the
-        # user edits the annotations, as the right labels file may not be loaded yet
-        vb_full = vb.model_copy(deep=True)
-        crud.add_categories(vb_full, self.categories)
-        self._order, n_first = crud.create_order(vb_full, labels_ticked)
+        self._order = crud.create_order(vb)
+        self._c_seg_ix = 0
         self.c_path = Path(new_path)
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
         self._has_version = False
-        self.update_action.setEnabled(True)
-        self.restore_action.setEnabled(True)
-        self.stats.set_filter(labels_ticked, n_first)
         self.update_counts()
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
+        self.set_categories(categories)
+        if not categories:
+            log.warning('This file has no labels. Import them from a document to annotate it')
+        self.warn_undefined_labels()
         self.seg_ix = 0
+
+    def close_file(self) -> bool:
+        "Go back to an empty window. Return False if the annotations could not be saved."
+        if not self.save_annotations():
+            return False
+        self._vb = None
+        self.c_path = None
+        self._order = np.array([], dtype=int)
+        self._c_seg_ix = 0
+        self.video_reader.close()
+        self.video_tabs.set_cameras([])
+        self.path_picker.path_le.clear()
+        self.stats.clear()
+        self.statusBar().clearMessage()
+        self.set_categories([])
+        return True
 
     def display_segment(self):
         seg = self.c_seg
@@ -301,31 +323,49 @@ class UI(QtWidgets.QMainWindow):
             return None
         return Path(folder), guesses[choices.index(choice)]
 
+    def read_folder(self, folder: Path, names: Snippets) -> Optional[List[Segment]]:
+        "Read the snippets of a folder. Return None if they are not valid or if the user cancels."
+        warnings: List[str] = []
+        try:
+            with wait_cursor():
+                snippets = read_snippets(folder, snippets=names, warnings=warnings)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not use this folder', e)
+            return None
+        return snippets if not warnings or self.confirm_warnings(warnings) else None
+
+    def confirm_warnings(self, warnings: List[str]) -> bool:
+        Box = QtWidgets.QMessageBox
+        message = '\n\n'.join(warnings) + '\n\nUse this folder anyway?'
+        return Box.warning(self, 'Different numbers of frames', message,
+                           Box.Yes | Box.No, Box.No) == Box.Yes
+
     @Slot()
     def new_file(self):
         "Create an annotation file from a snippets folder and open it"
+        if not self.categories:
+            self.show_error('No labels', 'The labels have to be defined first. Import them from a '
+                                         'text, Word or Writer document.')
+            return
         if not self.save_annotations():
             return
         chosen = self.choose_snippets()
         if chosen is None:
             return
         folder, names = chosen
-        try:
-            with wait_cursor():
-                snippets = read_snippets(folder, snippets=names)
-        except (OSError, ValueError) as e:
-            self.show_error('Can not use this folder', e)
+        snippets = self.read_folder(folder, names)
+        if snippets is None:
             return
         target, _ = QtWidgets.QFileDialog.getSaveFileName(
             self, 'Save the annotation file as',
-            str(folder.parent / f'{folder.name}_annotations.json'), 'JSON files (*.json)')
+            str(default_annotation_path(folder)), 'JSON files (*.json)')
         if target == '':
             return
         # The dialog asks before replacing a file, but only knows about the name as typed
         has_suffix = target.lower().endswith('.json')
         try:
             path = write_annotation_file(
-                snippets, target if has_suffix else f'{target}.json', has_suffix)
+                snippets, self.categories, target if has_suffix else f'{target}.json', has_suffix)
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
@@ -341,11 +381,12 @@ class UI(QtWidgets.QMainWindow):
             return
         folder, names = chosen
         n_before = len(self._vb.segments)
+        snippets = self.read_folder(folder, names)
+        if snippets is None:
+            return
         try:
-            with wait_cursor():
-                snippets = read_snippets(folder, snippets=names)
-                update = update_from_snippets(self._vb, snippets, self.c_path.parent)
-        except (OSError, ValueError) as e:
+            update = update_from_snippets(self._vb, snippets, self.c_path.parent)
+        except ValueError as e:
             self.show_error('Can not use this folder', e)
             return
         if update.added or update.moved:
@@ -402,8 +443,8 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def show_annotations(self):
         "Tick the labels that the current user gave to the current segment"
-        # Annotations need a user
-        self.panel.setEnabled(self.user_le.text().strip() != '')
+        # Annotations need a snippet and a user
+        self.panel.setEnabled(self.c_seg is not None and self.user_le.text().strip() != '')
         if self.c_seg is not None:
             full = crud.missing_categories(self.categories)
             labels = self.c_seg.user_labels(self.user_le.text())
@@ -430,6 +471,7 @@ class UI(QtWidgets.QMainWindow):
         "Save the annotations if needed. Return False if it was not possible."
         if not self._unsaved:
             return True
+        self._vb.set_categories(self.categories)
         try:
             signature = crud.file_signature(self.c_path)
             if signature is not None and signature != self._signature:
@@ -458,63 +500,74 @@ class UI(QtWidgets.QMainWindow):
         return True
 
     # Labels
-    def reset_panel(self):
-        self.labels_file_lbl.setText(f'Labels file: {self.json_path.name}')
-        self.labels_file_lbl.setToolTip(str(self.json_path))
-        self.panel = ctrl.LabelPanel(self.categories)
+    def set_categories(self, categories: List[Category]):
+        "Display these labels"
+        self.categories = categories
+        self.panel = ctrl.LabelPanel(categories)
         self.panel.label_toggled.connect(self.new_annotation)
         self._panel_area.setWidget(self.panel)  # Deletes the previous one
         self._panel_area.setMinimumWidth(self.panel.sizeHint().width() + 20)
+        self._panel_area.setVisible(len(categories) > 0)
+        self.no_labels.setVisible(len(categories) == 0)
+        self.update_menu()
+        self.show_annotations()
+
+    def warn_undefined_labels(self):
+        undefined = crud.undefined_labels(self._vb, self.categories)
+        if undefined:
+            log.warning('Some annotations are not displayed, because their labels are not defined '
+                        f'in this project: {", ".join(undefined)}')
 
     @Slot()
-    def choose_labels(self):
-        "Let the user choose another labels file"
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, 'Choose a labels file', str(self.json_path.parent), 'JSON files (*.json)')
-        if path != '':
-            self.load_labels(path)
-
-    @Slot()
-    def choose_document(self):
-        "Let the user choose a document, generate a labels file from it and use it"
+    def import_labels(self):
+        "Let the user choose a document, and use its labels"
         patterns = ' '.join(f'*{suffix}' for suffix in DOCUMENT_SUFFIXES)
         source, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, 'Choose a document', str(self.json_path.parent), f'Documents ({patterns})')
+            self, 'Choose the document with your labels', self.path_picker.cwd,
+            f'Documents ({patterns})')
         if source == '':
             return
-        path = self.import_labels(source)
-        if path is not None:
-            self.load_labels(path)
-
-    def import_labels(self, source: str) -> Optional[Path]:
-        "Generate a labels file from a document. Return None if it was not possible or cancelled."
         try:
-            read_labels(source)  # Before asking where to save the labels
-            target, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, 'Save the labels as', str(Path(source).with_name('labels.json')),
-                'JSON files (*.json)')
-            if target == '':
-                return None
-            # The dialog asks before replacing a file, but only knows about the name as typed
-            has_suffix = target.lower().endswith('.json')
-            return generate_labels_from_file(source, target if has_suffix else f'{target}.json',
-                                             overwrite=has_suffix)
+            categories = read_labels(source)
         except (OSError, ValueError) as e:
-            self.show_error('Can not generate the labels', e)
-            return None
-
-    def load_labels(self, path):
-        "Use another labels file. Annotations are not modified."
-        try:
-            categories = crud.load_labels(path)
-        except (OSError, ValueError) as e:
-            self.show_error('Can not use this labels file', f'{path}\n\n{e}')
+            self.show_error('Can not import the labels', e)
             return
-        self.categories = categories
-        self.json_path = Path(path).resolve()
-        self.reset_panel()
-        self.show_annotations()
-        log.info(f'Labels file loaded: {self.json_path} ({len(categories)} categories)')
+        if self._vb is not None and self.categories:
+            replace = self.ask_replace_labels()
+            if replace is None or (not replace and not self.close_file()):
+                return
+        n_labels = sum(len(cat.labels) for cat in categories)
+        log.info(f'Labels imported from {source}: {n_labels} labels, {len(categories)} categories')
+        self.path_picker.cwd = Path(source).parent.as_posix()
+        if self._vb is None:
+            self.set_categories(categories)
+            log.info('Next step: "New annotation file from a snippets folder", in the menu')
+            return
+        # Annotations of previous versions, with the labels used until now
+        crud.add_categories(self._vb, self.categories)
+        self.set_categories(categories)
+        self._unsaved = True
+        self._has_version = False  # To be able to go back to the previous labels
+        self.save_annotations()
+        self.warn_undefined_labels()
+
+    def ask_replace_labels(self) -> Optional[bool]:
+        "What to do with the open file. True: replace its labels, False: new project, None: cancel"
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle('Import labels')
+        box.setText('What are these labels for?\n\n'
+                    f'If you replace the labels of {self.c_path.name}, '
+                    'its annotations are kept, but the ones whose label is not in the document '
+                    'are not displayed anymore.')
+        new = box.addButton('Start a new project', QtWidgets.QMessageBox.AcceptRole)
+        replace = box.addButton(f'Replace the labels of {self.c_path.name}',
+                                QtWidgets.QMessageBox.DestructiveRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(new)
+        box.exec()
+        if box.clickedButton() == replace:
+            return True
+        return False if box.clickedButton() == new else None
 
     @Slot()
     def edit_labels(self):
@@ -533,17 +586,13 @@ class UI(QtWidgets.QMainWindow):
                     crud.rename_category(self.categories, self._vb, cat, new_name)
                 else:
                     crud.rename_label(self.categories, self._vb, cat, old_label, new_name)
-                self._unsaved = self._vb is not None
         except ValueError as e:
             self.show_error('Can not make this change', e)
             return
-        try:
-            crud.save_json(AllGroups(groups=self.categories), self.json_path)
-        except OSError as e:
-            self.show_error('Labels not saved', e)
-        self.save_annotations()
-        self.reset_panel()
-        self.show_annotations()
+        self.set_categories(self.categories)
+        if self._vb is not None:
+            self._unsaved = True
+            self.save_annotations()
 
     def get_labels_ticked(self) -> List[str]:
         """Return the full labels ("category - label") that are currently ticked."""
@@ -554,14 +603,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog='INSpECT',
         description='Interface for Navigating Spates of video Excerpts and Categorizing Them')
-    parser.add_argument('labels', nargs='?', default=DEFAULT_LABELS,
-                        help='json file with the available labels (default: %(default)s)')
-    args = parser.parse_args(argv)
+    parser.parse_args(argv)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
-    try:
-        w = UI(json_path=args.labels)  # noqa: F841
-    except (OSError, ValueError) as e:
-        parser.error(f'can not load the labels from {args.labels}: {e}')
+    w = UI()  # noqa: F841
     return app.exec()
 
 

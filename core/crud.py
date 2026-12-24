@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Union, Tuple, Optional
 from pydantic import BaseModel
-from core.models import Category, VideoBase, AllGroups, Segment, Annotation
+from core.models import Category, VideoBase, Segment, Annotation
 import numpy as np
 
 # Number of versions of an annotation file that are kept, in addition to the first one
@@ -17,43 +17,19 @@ DATE_FORMAT = '%Y_%m_%d-%H_%M_%S'
 VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
 
 
-def create_order(vb: VideoBase,
-                 labels_ticked_all: Optional[List[str]] = None):
-    """
-    Create the order in which videos will be shown.
-
-    Parameters
-    ----------
-    vb: VideoBase
-    labels_ticked_all: list of full labels ("category - label"), optional
-        - None: random order
-        - Empty: segments without any annotation first
-        - Otherwise: segments with at least one of these labels first
-
-    Returns
-    -------
-    order: np.ndarray
-        Indexes of the segments, in the order in which they should be shown
-    n_first: int
-        Number of segments in the group that is shown first
-    """
-    n_total = len(vb.segments)
-    if labels_ticked_all is None:
-        return np.random.permutation(n_total), n_total
-
-    if len(labels_ticked_all) == 0:
-        first = ~np.array(vb.segments_have_annotations(), dtype=bool)
-    else:
-        first = np.any([vb.label_in_segments(label) for label in labels_ticked_all], axis=0)
-        first = first.astype(bool)
-
-    order = np.append(np.random.permutation(np.flatnonzero(first)),
-                      np.random.permutation(np.flatnonzero(~first)))
-    return order, int(first.sum())
+def create_order(vb: VideoBase) -> np.ndarray:
+    """Random order in which to show the segments: the ones without annotations come first."""
+    annotated = np.array(vb.segments_have_annotations(), dtype=bool)
+    return np.append(np.random.permutation(np.flatnonzero(~annotated)),
+                     np.random.permutation(np.flatnonzero(annotated)))
 
 
 def load_videobase(json_path: Union[Path, str]) -> VideoBase:
-    return VideoBase.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig'))
+    vb = VideoBase.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig'))
+    problems = category_problems(vb.get_categories())
+    if problems:
+        raise ValueError('The labels are not valid:\n' + '\n'.join(f'- {p}' for p in problems))
+    return vb
 
 
 def category_problems(categories: List[Category]) -> List[str]:
@@ -82,15 +58,6 @@ def category_problems(categories: List[Category]) -> List[str]:
                                 f'and "{cat.name}"')
             owners.setdefault(full, cat.name)
     return problems
-
-
-def load_labels(json_path: Union[Path, str]) -> List[Category]:
-    text = Path(json_path).read_text(encoding='utf-8-sig')
-    categories = AllGroups.model_validate_json(text).groups
-    problems = category_problems(categories)
-    if problems:
-        raise ValueError('\n'.join(f'- {p}' for p in problems))
-    return categories
 
 
 def save_json(model: BaseModel, json_path: Union[Path, str]) -> None:
@@ -150,6 +117,14 @@ def add_categories(vb: VideoBase, categories: List[Category]) -> bool:
                 an.labels = list(dict.fromkeys(full.get(lb, lb) for lb in an.labels))
                 changed = True
     return changed
+
+
+def undefined_labels(vb: VideoBase, categories: List[Category]) -> List[str]:
+    """Labels that are used in the annotations, but that can not be displayed."""
+    defined = {full for cat in categories for full in cat.full_labels()}
+    defined.update(missing_categories(categories))
+    used = {lb for seg in vb.segments for an in seg.annotations for lb in an.labels}
+    return sorted(used - defined)
 
 
 def dated_path(source: Union[Path, str], date: str, prefix: str = '') -> Path:
