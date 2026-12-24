@@ -9,14 +9,14 @@ import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple, Union
 import av
 from core.crud import save_json, save_version
 from core.models import Frames, Segment, VideoBase
 
 VIDEO_SUFFIXES = ('.avi', '.mp4', '.mov', '.mkv', '.m4v', '.mpg', '.mpeg', '.wmv', '.webm')
-SEPARATORS = '-_. '
-# Optional: only used to fill the subject, date and session, if the name of the snippet is like
+MAX_CAMERAS = 20
+# Optional: only used to fill the subject, date and session, if the name of the snippet starts like
 # 20211213_AM-RF012-00-0275967-0276543
 DETAILS_REGEX = re.compile(
     r'(?P<session>(?P<date>\d{8})_[^-]+-(?P<subject>[^-]+)-\d+)-\d+-\d+', re.ASCII)
@@ -24,6 +24,12 @@ MAX_PROBLEMS = 10
 
 # Name of each video, without extension, by snippet and by camera
 Snippets = Dict[str, Dict[str, str]]
+# End of the names, which is specific to each camera
+Ends = Tuple[str, ...]
+
+
+class InconsistentNames(ValueError):
+    "The names have no common pattern, unless there is a single camera"
 
 
 def generate_annotation_file(folder: Union[Path, str], json_path: Union[Path, str],
@@ -40,7 +46,7 @@ def generate_annotation_file(folder: Union[Path, str], json_path: Union[Path, st
     overwrite: bool
         Replace the json file if it already exists, after saving it in the history
     n_cameras: int, optional
-        Number of videos per snippet. Guessed from the names by default
+        Number of videos per snippet. Guessed from the names by default, unless there is only one
 
     Returns
     -------
@@ -72,7 +78,7 @@ def read_snippets(folder: Union[Path, str], json_dir: Union[Path, str],
     """
     folder = Path(folder).resolve()
     paths = find_videos(folder)
-    snippets = choose_snippets(folder, guess_snippets(folder), n_cameras)
+    snippets = choose_snippets(folder, n_cameras)
     segments = []
     problems = []
     for uid, videos in sorted(snippets.items()):
@@ -148,7 +154,7 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment]) -> Update:
 
 
 def read_details(uid: str) -> Dict[str, str]:
-    match = DETAILS_REGEX.fullmatch(uid)
+    match = DETAILS_REGEX.match(uid)
     try:
         date = datetime.strptime(match['date'], '%Y%m%d').strftime('%d/%m/%Y')
     except (TypeError, ValueError):  # Another pattern
@@ -175,117 +181,65 @@ def find_videos(folder: Path) -> Dict[str, Path]:
     return videos
 
 
-# Guess of the snippets and cameras
 def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:
     """
     Guess which part of the names is the snippet, and which one is the camera.
 
-    The names must be all the combinations of some snippets and some cameras. There can be several
-    ways to split them: all of them are returned, starting with the most likely one. The last one
-    is always a single camera, in which case each video is a snippet.
+    Once sorted, the videos of a snippet are next to each other. The number of cameras is the size
+    of the groups for which the names end in the same way in all the groups, after what the names
+    of each group have in common.
+
+    Several sizes can be possible: all of them are returned, starting with the smallest one. The
+    last one is always a single camera, in which case each video is a snippet.
     """
     folder = Path(folder).resolve()
     videos = find_videos(folder)
-    names = set(videos)
-    guesses: List[Snippets] = []
-    partial: Tuple[int, Set[str], FrozenSet[str]] = (0, set(), frozenset())
-    # Between separators if possible: "cam_12" and "cam_13" should not become "cam_1" + "2" or "3"
-    for only_separators in (True, False):
-        complete: Dict[int, Tuple[Set[str], FrozenSet[str]]] = {}
-        for snippets, cameras in combinations(names, only_separators):
-            covered = len(snippets) * len(cameras)
-            if covered == len(names):
-                # Same snippets with a different limit: "x-cam" + "_1" and "x" + "-cam_1"
-                other = complete.get(len(cameras))
-                if other is None or sum(map(len, cameras)) > sum(map(len, other[1])):
-                    complete[len(cameras)] = snippets, cameras
-            elif (covered, sum(map(len, cameras))) > (partial[0], sum(map(len, partial[2]))):
-                partial = covered, snippets, cameras
-        # The camera is the last part that varies: the fewer cameras, the longer the snippet name
-        guesses = [make_snippets(*complete[n]) for n in sorted(complete)]
-        if guesses:
-            break
-    if not guesses and partial[0] >= len(names) / 2:
-        raise_problems(folder, naming_problems(folder, videos, *partial[1:]))
-    # Can be a coincidence: only between separators if there is a better guess
-    start = common_start(names, only_separators=len(guesses) > 0)
-    if start is not None:
-        guesses.append(make_snippets({start}, frozenset(n[len(start):] for n in names)))
-    if len(names) > 1 or not guesses:
-        guesses.append({name: {'': name} for name in sorted(names)})
-    return guesses
+    names = sorted(videos)
+    guesses = []
+    best: Tuple[Set[str], Ends] = set(), ()  # In case some names are not consistent
+    for n_cameras in range(2, min(len(names) // 2, MAX_CAMERAS) + 1):
+        snippets: Dict[Ends, List[str]] = defaultdict(list)
+        for group in zip(*(names[n:] for n in range(n_cameras)), strict=False):
+            start = os.path.commonprefix([group[0], group[-1]])
+            if start:
+                snippets[tuple(name[len(start):] for name in group)].append(start)
+        for ends, starts in snippets.items():
+            known = {start + end for start in starts for end in ends}
+            if len(known) == len(names) == len(starts) * n_cameras:
+                guesses.append(make_snippets(starts, ends))
+            elif len(starts) > 1 and len(known) > len(best[0]):
+                best = known, ends
+    if not guesses and len(best[0]) >= len(names) / 2:
+        raise InconsistentNames(invalid_folder(folder, naming_problems(folder, videos, *best)))
+    start = os.path.commonprefix(names)
+    if start and 1 < len(names) <= MAX_CAMERAS:
+        guesses.append(make_snippets([start], tuple(name[len(start):] for name in names)))
+    if not guesses and len(names) > 1:
+        raise InconsistentNames(invalid_folder(folder, [
+            'the names do not have a common pattern, with the same cameras for each snippet']))
+    return [*guesses, {name: {'': name} for name in names}]
 
 
-def combinations(names: Set[str],
-                 only_separators: bool) -> Iterator[Tuple[Set[str], FrozenSet[str]]]:
-    """
-    Sets of at least two beginnings and two ends of names, such that all their combinations exist.
-    """
-    ends = defaultdict(set)
-    beginnings = defaultdict(set)
-    for name in names:
-        for n in range(1, len(name) + 1):
-            if n == len(name) or not only_separators or name[n] in SEPARATORS:
-                ends[name[:n]].add(name[n:])
-                beginnings[name[n:]].add(name[:n])
-    for cameras in {frozenset(e) for e in ends.values() if len(e) > 1}:
-        by_size = sorted((beginnings[end] for end in cameras), key=len)
-        if len(by_size[0]) < 2:
-            continue
-        snippets = set.intersection(*by_size)
-        if len(snippets) < 2:
-            continue
-        # Each name must be a single combination
-        if len({s + c for s in snippets for c in cameras}) == len(snippets) * len(cameras):
-            yield snippets, cameras
-
-
-def common_start(names: Set[str], only_separators: bool) -> Optional[str]:
-    "Name of the snippet if there is only one, or None if the names have nothing in common"
-    if len(names) < 2:
-        return None
-    common = os.path.commonprefix(sorted(names))
-    limits = [n for n in range(1, len(common) + 1)
-              if all(n == len(name) or name[n] in SEPARATORS for name in names)]
-    if only_separators and not limits:
-        return None
-    start = common[:limits[-1]] if limits else common
-    # "x-cam_1" and "x-cam_2" are the cameras "cam_1" and "cam_2" of "x"
-    start = re.sub(rf'(?<=.)[{re.escape(SEPARATORS)}]+(cam|camera|view)$', '', start, flags=re.I)
-    return start or None
-
-
-def camera_name(end: str) -> str:
-    return end.strip(SEPARATORS) or end or 'main'
-
-
-def make_snippets(snippets: Set[str], cameras: FrozenSet[str]) -> Snippets:
-    ends = {camera_name(end): end for end in cameras}
-    if len(ends) < len(cameras):  # Only differ by their separators
-        ends = {end or 'main': end for end in cameras}
+def make_snippets(starts: List[str], ends: Ends) -> Snippets:
     # The plot of the IMU signal goes after the cameras
-    order = sorted(ends, key=lambda c: (re.split(f'[{re.escape(SEPARATORS)}]', c.lower())[-1]
-                                        == 'imu', c))
-    return {snippet: {camera: snippet + ends[camera] for camera in order}
-            for snippet in sorted(snippets)}
+    order = sorted(ends, key=lambda end: (end.lower().endswith('imu'), end))
+    return {start: {end: start + end for end in order} for start in starts}
 
 
-def naming_problems(folder: Path, videos: Dict[str, Path], snippets: Set[str],
-                    cameras: FrozenSet[str]) -> List[str]:
-    "Explain why some names do not match, when most of them do"
-    known = {s + c for s in snippets for c in cameras}
+def naming_problems(folder: Path, videos: Dict[str, Path], known: Set[str],
+                    ends: Ends) -> List[str]:
+    "Explain which names do not match, when most of them do"
+    problems = []
     incomplete = defaultdict(set)
-    unknown = []
     for name in sorted(set(videos) - known):
-        end = max((c for c in cameras if c and name.endswith(c) and name != c), key=len, default='')
+        end = max((end for end in ends if name.endswith(end)), key=len, default='')
         if end:
             incomplete[name[:-len(end)]].add(end)
         else:
-            unknown.append(f'{videos[name].relative_to(folder)}: the name is not like the other '
-                           f'ones, e.g. {min(known)}')
-    return unknown + [
-        f'{snippet}: no video for {", ".join(sorted(map(camera_name, cameras - ends)))}'
-        for snippet, ends in incomplete.items()]
+            problems.append(f'{videos[name].relative_to(folder)}: the name is not like the other '
+                            f'ones, e.g. {min(known)}')
+    return problems + [f'{start}: no video for {", ".join(sorted(set(ends) - found))}'
+                       for start, found in incomplete.items()]
 
 
 def n_cameras_of(snippets: Snippets) -> int:
@@ -302,22 +256,25 @@ def describe(snippets: Snippets) -> str:
     return text + f'{len(cameras)} cameras: {names}'
 
 
-def choose_snippets(folder: Path, guesses: List[Snippets], n_cameras: Optional[int]) -> Snippets:
+def choose_snippets(folder: Path, n_cameras: Optional[int]) -> Snippets:
+    if n_cameras == 1:
+        return {name: {'': name} for name in sorted(find_videos(folder))}
+    guesses = guess_snippets(folder)
     if n_cameras is None:
-        if n_cameras_of(guesses[0]) == 1 and len(guesses[0]) > 1:
-            raise_problems(folder, ['the names do not have a common pattern, with the same cameras '
-                                    'for each snippet. If there is only one camera, it has to be '
-                                    'specified'])
         return guesses[0]
     for guess in guesses:
         if n_cameras_of(guess) == n_cameras:
             return guess
-    raise_problems(folder, [f'the names do not match {n_cameras} cameras per snippet'])
+    raise ValueError(f'The names do not match {n_cameras} cameras per snippet')
+
+
+def invalid_folder(folder: Path, problems: List[str]) -> str:
+    return f'The content of {folder} is not valid:\n{list_problems(problems)}'
 
 
 def raise_problems(folder: Path, problems: List[str]) -> None:
     if problems:
-        raise ValueError(f'The content of {folder} is not valid:\n{list_problems(problems)}')
+        raise ValueError(invalid_folder(folder, problems))
 
 
 def list_problems(problems: List[str]) -> str:

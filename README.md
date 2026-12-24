@@ -142,21 +142,19 @@ You can use any names, as long as they are made of **the name of the snippet, fo
 20211214_PM-RF010-00-0148266-0148874-cam_45810316.avi
 ```
 
-contains two snippets, `20211213_AM-RF012-00-0275967-0276543` and `20211214_PM-RF010-00-0148266-0148874`, and two cameras, `cam_02020172` and `cam_45810316`. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
+contains two snippets and two cameras. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
 
-INSpECT guesses which part is the snippet and which part is the camera, by comparing all the names of the folder. We recommend to:
-* Separate them with `-`, `_`, `.` or a space
-* Use exactly the same camera names for all the snippets
+INSpECT guesses which part is the snippet and which part is the camera: it searches for the part that is different for each camera, and is the same for all the snippets. The camera names must therefore be **exactly the same for all the snippets**.
 
-If a camera name is `imu`, or ends with it (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
+If the end of a name is `imu` (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
 
-If the names of the snippets are like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty.
+If the names start like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty.
 
 Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
 
 ### <a name="new_annotation_file"></a> Creating an annotation file
 
-`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: cam_02020172, ...`. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
+`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
 
 The following is also checked:
 
@@ -164,7 +162,9 @@ The following is also checked:
 * Two videos do not have the same name, even in different subfolders
 * All the videos can be read, and the ones of the same snippet have the same number of frames
 
-**If a single video is not valid, the folder is refused** and the problems are listed. Files which are not videos, and hidden files, are ignored.
+If the names do not match, INSpECT asks if there is only one camera, in which case each video is a snippet.
+
+Otherwise, **if a single video is not valid, the folder is refused** and the problems are listed. Files which are not videos, and hidden files, are ignored.
 
 The annotation file contains the location of the videos relative to itself. You can move or copy both to another place or computer, as long as you move them together.
 
@@ -285,7 +285,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
       "subject": "RF012",
       "date": "13/12/2021",
       "session": "20211213_AM-RF012-00",
-      "uid": "20211213_AM-RF012-00-0275967-0276543",
+      "uid": "20211213_AM-RF012-00-0275967-0276543-cam_",
       "folder": ".",
       "files": [
         "snippets/20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi",
@@ -306,7 +306,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 ```
 
 * `subject`, `date`, `session`: animal, date and identifier of the recording
-* `uid`: unique name of the snippet
+* `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
 * `frames`: `end` is the number of frames. Not used by INSpECT, which always plays the entire videos
 * `annotations`: one element per user and session of work, `date` being the time at which the annotation file was opened
