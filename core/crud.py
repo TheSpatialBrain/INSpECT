@@ -47,8 +47,38 @@ def load_videobase(json_path: Union[Path, str]) -> VideoBase:
     return VideoBase.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig'))
 
 
+def category_problems(categories: List[Category]) -> List[str]:
+    """
+    List the empty or duplicated names. Labels must be unique over all the categories, as the
+    category is not saved in the annotations.
+    """
+    problems = []
+    names = set()
+    owners = {}
+    for cat in categories:
+        if cat.name.strip() == '':
+            problems.append('a category has no name')
+        elif cat.name in names:
+            problems.append(f'category "{cat.name}" appears several times')
+        names.add(cat.name)
+        for label in cat.labels:
+            if label.strip() == '':
+                problems.append(f'empty label in "{cat.name}"')
+            elif label in owners:
+                where = (f'twice in "{cat.name}"' if owners[label] == cat.name
+                         else f'in both "{owners[label]}" and "{cat.name}"')
+                problems.append(f'label "{label}" is {where}')
+            owners.setdefault(label, cat.name)
+    return problems
+
+
 def load_labels(json_path: Union[Path, str]) -> List[Category]:
-    return AllGroups.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig')).groups
+    text = Path(json_path).read_text(encoding='utf-8-sig')
+    categories = AllGroups.model_validate_json(text).groups
+    problems = category_problems(categories)
+    if problems:
+        raise ValueError('\n'.join(f'- {p}' for p in problems))
+    return categories
 
 
 def save_json(model: BaseModel, json_path: Union[Path, str]) -> None:

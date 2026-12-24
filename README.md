@@ -73,7 +73,7 @@ $ uv run main.py path/to/other_labels.json
 5. Videos can be viewed frame by frame using the `Backward` and `Forward` buttons
 6. One can scroll through clips using the `Previous` and `Next` buttons, or the left and right arrow keys. `Page Up` and `Page Down` change the camera
 7. Checking / Unchecking the labels checkboxes will update the labels of the currently viewed video
-8. Labels are stored in the `labels.json` file. They can be [edited](#label_edit) using the `Edit labels` button
+8. The name of the label file in use is displayed above the labels. Use the `Load labels` button to [use another one](#label_files), from any folder. Labels can be [edited](#label_edit) using the `Edit labels` button
 
 Annotations are saved each time a label is checked or unchecked, in a new file next to the _VideoBase_ file: `<name>_<date>.json`. The original file is never modified. To resume the annotation, open the last saved file.
 
@@ -86,6 +86,46 @@ After labeling multi-view video segments, a new json file with the labels will b
 ![UI example](INSpECT_ui.gif)
 
 
+
+## <a name="label_files"></a> Label files
+
+The `Load labels` button accepts a label file (`.json`) located anywhere, or a document from which a new label file is generated: text file (`.txt`), Word document (`.docx`), or OpenOffice / LibreOffice Writer document (`.odt`). For a document, you are asked where to save the label file, which is then loaded.
+
+Changing the label file does not modify the annotations. Labels which are not in the file in use are kept, but they are not displayed.
+
+### Mandatory structure of the documents
+
+In a **text file**, each category is on its own line, followed by its labels. Each label is on its own line and starts with a hyphen:
+
+```
+Category 1
+- label 1
+- label 2
+Category 2
+- label 3
+- label 4
+```
+
+In a **Word or Writer document**, use a list with two levels, with bullets or numbers: categories are the items of the main list, and labels are the items of the sublists (press `Tab` at the beginning of an item to move it to a sublist). The document must not contain anything else, such as a title.
+
+In all cases:
+* A category must have at least one label, and a label must belong to a category
+* The name of a label must be unique in the whole file, even in different categories, because the category is not saved in the annotations
+* The name of a category must be unique
+* Empty lines are ignored
+
+If the structure is not valid, nothing is generated and the problems are listed with their location. The [examples](examples) folder contains a valid file in each format, which can be used as a template.
+
+Label files can also be generated from Python, from the INSpECT folder (`uv run python`):
+
+```python
+from core.label_import import generate_labels_from_file
+
+generate_labels_from_file('path/to/labels.docx')  # Creates path/to/labels.json
+generate_labels_from_file('path/to/labels.docx', 'other/folder/my_labels.json')
+```
+
+An existing file is only replaced with `overwrite=True`.
 
 ##  <a name="label_edit"></a> Editing labels
 
