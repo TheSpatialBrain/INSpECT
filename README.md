@@ -92,7 +92,7 @@ $ uv run main.py path/to/other_labels.json
 The repository includes 10 example snippets, in `data/snippets`. To try INSpECT with them, or with your own [snippets](#snippets):
 
 1. Launch INSpECT: `uv run main.py`
-2. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. Select the folder `data/snippets`, then choose where to save the annotation file. The first snippet is displayed
+2. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
 3. Check the boxes that describe it. There is nothing to save: this is done at each click
 4. Go to the next snippet with the `Next` button or the right arrow key
 
@@ -101,7 +101,7 @@ To continue later, open the same annotation file with the `Choose...` button.
 ## GUI use
 
 1. Set your user name, at the top of the window, if the automatic one is not right. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) with the `Choose...` button, or create one from the [menu](#menu). Snippets are shown in a random order, starting with the ones without annotations. To start with the snippets that have some given labels instead, check these labels before opening the file
+2. Open an [annotation file](#annotation_file) with the `Choose...` button, or create one from the [menu](#menu). Snippets are shown in a random order, starting with the ones without annotations. To start with the snippets that have some given labels instead, check these labels before opening the first file
 3. Videos are played automatically, in a loop. Adjust the playback speed with the slider, or use the `Backward` and `Forward` buttons to view them frame by frame
 4. Each tab is a camera. Change it by clicking on a tab, or with `Page Up` and `Page Down`
 5. Check or uncheck labels to annotate the snippet. The name of the [labels file](#labels_file) in use is displayed above them
@@ -117,6 +117,8 @@ The menu opens with the ☰ button, at the top left of the window:
 |---|---|---|
 | Open an annotation file | `Ctrl+O` | Same as the `Choose...` button |
 | New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file) |
+| Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
+| Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
 | Load labels | `Ctrl+L` | [Use another labels file](#labels_file) |
 | Import labels from a document | `Ctrl+I` | [Create a labels file](#labels_file) from a text, Word or Writer document |
 | Edit labels | `Ctrl+E` | [Add or rename labels, rename categories](#label_edit) |
@@ -129,36 +131,37 @@ On macOS, use `Cmd` instead of `Ctrl`.
 
 Snippets are videos that are already cut, and are always played entirely. All the videos must be in the same folder. They can be organized in subfolders, in any way.
 
-### Mandatory names
+### Names of the videos
 
-The name of each video must follow this format:
+You can use any names, as long as they are made of **the name of the snippet, followed by something specific to each camera**. For example:
 
 ```
-YYYYMMDD_AM-SUBJECT-NN-START-END-cam_CAMERA
+20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi
+20211213_AM-RF012-00-0275967-0276543-cam_45810316.avi
+20211214_PM-RF010-00-0148266-0148874-cam_02020172.avi
+20211214_PM-RF010-00-0148266-0148874-cam_45810316.avi
 ```
 
-For example, `20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi`:
+contains two snippets, `20211213_AM-RF012-00-0275967-0276543` and `20211214_PM-RF010-00-0148266-0148874`, and two cameras, `cam_02020172` and `cam_45810316`. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
 
-| Part | Example | |
-|---|---|---|
-| `YYYYMMDD_AM` | `20211213_AM` | Date of the recording, and `AM` or `PM` |
-| `SUBJECT` | `RF012` | Name of the animal, without spaces or hyphens |
-| `NN` | `00` | Number of the recording |
-| `START` | `0275967` | Number of the first sample of the snippet, in the original recording |
-| `END` | `0276543` | Number of the last sample |
-| `CAMERA` | `02020172` | Name of the camera, without spaces or hyphens |
+INSpECT guesses which part is the snippet and which part is the camera, by comparing all the names of the folder. We recommend to:
+* Separate them with `-`, `_`, `.` or a space
+* Use exactly the same camera names for all the snippets
 
-The videos of the same snippet have the same name, except for the camera. A video named `cam_imu` can be added to display a plot of the IMU signal: it is the last tab.
+If a camera name is `imu`, or ends with it (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
+
+If the names of the snippets are like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty.
 
 Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
 
 ### <a name="new_annotation_file"></a> Creating an annotation file
 
-`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. The following is checked first:
+`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: cam_02020172, ...`. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
 
-* All the videos follow the mandatory format, with a valid date, and `START` smaller than `END`
+The following is also checked:
+
 * All the snippets have the same cameras
-* There is only one video for each snippet and camera, over all the subfolders
+* Two videos do not have the same name, even in different subfolders
 * All the videos can be read, and the ones of the same snippet have the same number of frames
 
 **If a single video is not valid, the folder is refused** and the problems are listed. Files which are not videos, and hidden files, are ignored.
@@ -172,6 +175,17 @@ from core.snippets import generate_annotation_file
 
 generate_annotation_file('my_project/snippets', 'my_project/rearing_annotations.json')
 ```
+
+If the guess is not the right one, or if there is only one camera, specify the number of videos per snippet, e.g. `n_cameras=1`.
+
+### <a name="update"></a> Updating an annotation file
+
+`Update from a snippets folder`, in the [menu](#menu), compares a folder with the annotation file which is open. The checks are the same as when creating a file. Use it when:
+
+* **You added snippets to the folder**: they are added to the annotation file, and are the next ones to be displayed
+* **You moved the snippets**, or renamed their folder: their new location is saved
+
+Existing annotations are not modified. Snippets that are not in the folder anymore are kept in the annotation file, with their annotations. INSpECT recognizes the snippets by the names of their videos, so do not rename the videos once you have started to annotate them.
 
 ## <a name="labels_file"></a> Labels file
 
@@ -247,14 +261,14 @@ rearing_annotations.json                          Current annotations
 .rearing_annotations_2026_12_23-17_30_12.json     Before the changes made from 17:30 on December 23
 ```
 
-INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
+A copy is also made before an update from a folder, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
-Files starting with a dot are hidden. To see them:
+To go back to a previous version, use `Restore a previous version` in the [menu](#menu). The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
+
+Files starting with a dot are hidden. You do not need to see them, but if you want to:
 * Windows: in the File Explorer, `View` > `Show` > `Hidden items`
 * macOS: in the Finder, press `Cmd+Shift+.`
 * Linux: in most file managers, press `Ctrl+H`
-
-To go back to a previous version, make a copy of it in the same folder, with a name that does not start with a dot, and open this copy.
 
 ### Several users
 

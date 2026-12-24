@@ -230,3 +230,37 @@ def test_invalid_rename_category(categories, make_vb, old, new):
         crud.rename_category(categories, vb, old, new)
     assert [c.name for c in categories] == ['move', 'other']
     assert content(vb.segments[0]) == [('me', 'd', ['move - walk'])]
+
+
+def test_restore_version(make_vb, tmp_path):
+    path = tmp_path / 'base.json'
+    for n in range(4):
+        crud.save_json(make_vb([('me', 'd', [str(n)])]), path)
+        if n < 3:
+            crud.save_version(path, f'2026_01_0{n + 1}-10_00_00')
+    versions = crud.list_versions(path)
+    assert crud.version_date(versions[1]).day == 2
+
+    def current():
+        return content(crud.load_videobase(path).segments[0])[0][2]
+    crud.restore_version(path, versions[1])
+    assert current() == ['1']
+    # Cancel
+    assert len(crud.list_versions(path)) == 4
+    crud.restore_version(path, crud.list_versions(path)[-1])
+    assert current() == ['3']
+    # Nothing changes if the version is damaged
+    versions[0].write_text('{')
+    with pytest.raises(ValueError):
+        crud.restore_version(path, versions[0])
+    assert current() == ['3'] and len(crud.list_versions(path)) == 5
+
+
+def test_restore_a_version_about_to_be_deleted(make_vb, tmp_path):
+    path = tmp_path / 'base.json'
+    for n in range(crud.MAX_VERSIONS + 1):
+        crud.save_json(make_vb([('me', 'd', [str(n)])]), path)
+        crud.save_version(path, f'2026_01_{n + 1:02}-10_00_00')
+    crud.restore_version(path, crud.list_versions(path)[1])
+    assert content(crud.load_videobase(path).segments[0])[0][2] == ['1']
+    assert len(crud.list_versions(path)) == crud.MAX_VERSIONS + 1
