@@ -1,0 +1,222 @@
+{
+  "labels": {
+    "Category 1": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ],
+    "Category 2": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ],
+    "Category 3": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ]
+  },
+  "segments": [
+    {
+      "subject": "RF012",
+      "date": "13/12/2021",
+      "session": "20211213_AM-RF012-00",
+      "uid": "20211213_AM-RF012-00-0275967-0276543-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi",
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_02020176.avi",
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_45810316.avi",
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_49020380.avi",
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_49020382.avi",
+        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 62
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF010-01",
+      "uid": "20211214_AM-RF010-01-0056567-0057209-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_02020172.avi",
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_02020176.avi",
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_45810316.avi",
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_49020380.avi",
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_49020382.avi",
+        "snippets/20211214_AM-RF010-01-0056567-0057209-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 69
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF010-01",
+      "uid": "20211214_AM-RF010-01-0159052-0159823-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_02020172.avi",
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_02020176.avi",
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_45810316.avi",
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_49020380.avi",
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_49020382.avi",
+        "snippets/20211214_AM-RF010-01-0159052-0159823-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 81
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF010-01",
+      "uid": "20211214_AM-RF010-01-0160553-0161520-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_02020172.avi",
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_02020176.avi",
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_45810316.avi",
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_49020380.avi",
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_49020382.avi",
+        "snippets/20211214_AM-RF010-01-0160553-0161520-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 102
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF011",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF011-00",
+      "uid": "20211214_AM-RF011-00-0167742-0168447-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_02020172.avi",
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_02020176.avi",
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_45810316.avi",
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_49020380.avi",
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_49020382.avi",
+        "snippets/20211214_AM-RF011-00-0167742-0168447-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 75
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF011",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF011-00",
+      "uid": "20211214_AM-RF011-00-0238828-0239414-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_02020172.avi",
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_02020176.avi",
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_45810316.avi",
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_49020380.avi",
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_49020382.avi",
+        "snippets/20211214_AM-RF011-00-0238828-0239414-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 63
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF011",
+      "date": "14/12/2021",
+      "session": "20211214_AM-RF011-00",
+      "uid": "20211214_AM-RF011-00-0306659-0307259-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_02020172.avi",
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_02020176.avi",
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_45810316.avi",
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_49020380.avi",
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_49020382.avi",
+        "snippets/20211214_AM-RF011-00-0306659-0307259-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 64
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_PM-RF010-00",
+      "uid": "20211214_PM-RF010-00-0148266-0148874-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_02020172.avi",
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_02020176.avi",
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_45810316.avi",
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_49020380.avi",
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_49020382.avi",
+        "snippets/20211214_PM-RF010-00-0148266-0148874-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 65
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_PM-RF010-00",
+      "uid": "20211214_PM-RF010-00-0272424-0272925-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_02020172.avi",
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_02020176.avi",
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_45810316.avi",
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_49020380.avi",
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_49020382.avi",
+        "snippets/20211214_PM-RF010-00-0272424-0272925-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 53
+      },
+      "annotations": []
+    },
+    {
+      "subject": "RF010",
+      "date": "14/12/2021",
+      "session": "20211214_PM-RF010-00",
+      "uid": "20211214_PM-RF010-00-0283549-0284204-cam_",
+      "folder": ".",
+      "files": [
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_02020172.avi",
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_02020176.avi",
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_45810316.avi",
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_49020380.avi",
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_49020382.avi",
+        "snippets/20211214_PM-RF010-00-0283549-0284204-cam_imu.avi"
+      ],
+      "frames": {
+        "begin": 0,
+        "end": 70
+      },
+      "annotations": []
+    }
+  ],
+  "notes": null
+}

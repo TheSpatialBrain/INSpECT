@@ -1,4 +1,24 @@
 {
+  "labels": {
+    "Category 1": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ],
+    "Category 2": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ],
+    "Category 3": [
+      "Label 1",
+      "Label 2",
+      "Label 3"
+    ]
+  },
+  "shortcuts": {
+    "Category 1 - Label 1": "Q"
+  },
   "segments": [
     {
       "subject": "RF012",
@@ -98,7 +118,16 @@
         "begin": 0,
         "end": 75
       },
-      "annotations": []
+      "annotations": [
+        {
+          "user": "guillaume",
+          "date": "2026_12_24-15_27_52",
+          "labels": [
+            "Category 1 - Label 1",
+            "Category 1 - Label 2"
+          ]
+        }
+      ]
     },
     {
       "subject": "RF011",
@@ -178,7 +207,15 @@
         "begin": 0,
         "end": 53
       },
-      "annotations": []
+      "annotations": [
+        {
+          "user": "guillaume",
+          "date": "2026_12_24-14_59_45",
+          "labels": [
+            "Category 1 - Label 1"
+          ]
+        }
+      ]
     },
     {
       "subject": "RF010",
