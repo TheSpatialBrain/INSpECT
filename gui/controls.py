@@ -470,6 +470,20 @@ class UserBox(QtWidgets.QComboBox):
         event.ignore()  # The user must not change by accident
 
 
+class Separator(QtWidgets.QWidget):
+    """Vertical line between widgets of the same row"""
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setFixedWidth(21)
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setPen(self.palette().mid().color())
+        x = self.width() // 2
+        painter.drawLine(x, 2, x, self.height() - 3)
+
+
 class Console(QtWidgets.QPlainTextEdit):
     """Displays the messages of a logger. Any function can write to it, see core/log.py"""
 
