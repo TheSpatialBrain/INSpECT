@@ -306,18 +306,21 @@ class UI(QtWidgets.QMainWindow):
         r = self.label_add.edit_label(self.categories)
         if r is None:
             return
-        cat, old_label, new_label = r
+        cat, old_label, new_name = r
         # Before the edition, which could make some of them ambiguous
         if self._vb is not None and crud.add_categories(self._vb, self.categories):
             self._unsaved = True
         try:
             if old_label == '':
-                crud.create_label(self.categories, cat, new_label)
+                crud.create_label(self.categories, cat, new_name)
             else:
-                crud.rename_label(self.categories, self._vb, cat, old_label, new_label)
+                if old_label is None:
+                    crud.rename_category(self.categories, self._vb, cat, new_name)
+                else:
+                    crud.rename_label(self.categories, self._vb, cat, old_label, new_name)
                 self._unsaved = self._vb is not None
         except ValueError as e:
-            self.show_error('Can not edit this label', e)
+            self.show_error('Can not make this change', e)
             return
         try:
             crud.save_json(AllGroups(groups=self.categories), self.json_path)

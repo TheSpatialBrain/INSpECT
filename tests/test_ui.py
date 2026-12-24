@@ -347,3 +347,23 @@ def test_filter_with_annotations_of_previous_versions(ui, segment, write_json):
     click(ui, 'groom')
     ui.open_file(write_json({'segments': [segment('a'), segment('b', [('me', 'd', ['groom'])])]}))
     assert ui.c_seg.uid == 'b'
+
+
+def test_renaming_a_category(ui, segment, write_json, monkeypatch):
+    # Including annotations of previous versions, and the ones of other segments
+    ui.open_file(write_json({'segments': [
+        segment('a', [('me', 'd1', ['walk'])]), segment('b', [('you', 'd1', ['move - run'])])]}))
+
+    def fill():
+        dialog = ui.label_add
+        dialog.tabs.setCurrentIndex(1)
+        dialog.old_cat_cb.setCurrentText('move')
+        dialog.new_cat_le.setText(' Locomotion ')
+        return True
+    monkeypatch.setattr(ui.label_add, 'exec', fill)
+    ui.label_add_btn.click()
+    assert list(ui.panel.groups) == ['Locomotion', 'other']
+    assert ticked(ui) == ['Locomotion - walk']
+    assert saved(ui) == [('me', ['Locomotion - walk'])]
+    assert saved(ui, 1) == [('you', ['Locomotion - run'])]
+    assert crud.load_labels(ui.json_path)[0].name == 'Locomotion'

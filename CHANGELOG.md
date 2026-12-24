@@ -25,6 +25,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Relative paths can be relative to the JSON file.
 
 ## Interface
+- Categories can be renamed from the interface.
 - Another label file can be loaded from the interface, from any folder.
 - Label files can be generated from a text file, a Word document or a Writer document.
 - Label files with empty names, or with the same label twice in a category, are refused.
