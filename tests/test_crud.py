@@ -308,15 +308,17 @@ WALK, RUN, GROOM = 'move - walk', 'move - run', 'other - groom'
 
 
 @pytest.mark.parametrize('conditions, expected, description', [
-    ({'all_of': [WALK]}, [0, 1], WALK),
-    ({'all_of': [WALK, GROOM]}, [1], f'{WALK} AND {GROOM}'),
-    ({'any_of': [WALK, GROOM]}, [0, 1, 2], f'{WALK} OR {GROOM}'),
-    ({'none_of': [WALK]}, [2, 3], f'NOT {WALK}'),
-    ({'none_of': [WALK, GROOM]}, [3], f'NOT {WALK} AND NOT {GROOM}'),
-    ({'all_of': [WALK], 'none_of': [GROOM]}, [0], f'{WALK} AND NOT {GROOM}'),
-    ({'any_of': [WALK, RUN], 'none_of': [GROOM]}, [0], f'({WALK} OR {RUN}) AND NOT {GROOM}'),
-    ({'all_of': [GROOM], 'any_of': [WALK, RUN]}, [1], f'{GROOM} AND ({WALK} OR {RUN})'),
-    ({'all_of': [RUN]}, [], RUN),
+    ({'all_of': [WALK]}, [0, 1], f'must have {WALK}'),
+    ({'all_of': [WALK, GROOM]}, [1], f'must have {WALK}, {GROOM}'),
+    ({'any_of': [WALK, GROOM]}, [0, 1, 2], f'must have at least one of {WALK}, {GROOM}'),
+    ({'none_of': [WALK]}, [2, 3], f'must not have {WALK}'),
+    ({'none_of': [WALK, GROOM]}, [3], f'must not have {WALK}, {GROOM}'),
+    ({'all_of': [WALK], 'none_of': [GROOM]}, [0], f'must have {WALK}; must not have {GROOM}'),
+    ({'any_of': [WALK, RUN], 'none_of': [GROOM]}, [0],
+     f'must have at least one of {WALK}, {RUN}; must not have {GROOM}'),
+    ({'all_of': [GROOM], 'any_of': [WALK, RUN]}, [1],
+     f'must have {GROOM}; must have at least one of {WALK}, {RUN}'),
+    ({'all_of': [RUN]}, [], f'must have {RUN}'),
     ({'not_annotated': True}, [3], 'not annotated yet')])
 def test_filter_segments(categories, make_vb, conditions, expected, description):
     vb = make_vb([('me', 'd', ['walk'])],

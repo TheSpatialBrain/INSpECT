@@ -9,7 +9,7 @@ from core import crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
-from gui.controls import FilterDialog, VideoTab
+from gui.controls import AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, VideoTab
 from gui.ui import UI
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -212,7 +212,8 @@ def use_filter(ui, monkeypatch, all_of=(), any_of=(), none_of=(), not_annotated=
 
     def fill(dialog):
         dialog.clear_btn.click()
-        for condition, labels in {'AND': all_of, 'OR': any_of, 'NOT': none_of}.items():
+        for condition, labels in {MUST_HAVE: all_of, AT_LEAST_ONE: any_of,
+                                  MUST_NOT_HAVE: none_of}.items():
             dialog.condition_btns[condition].click()
             for label in labels:
                 dialog.labels[label].click()
@@ -253,11 +254,12 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     # Another snippet is displayed if the current one does not match
     assert use_filter(ui, monkeypatch, [walk, groom]) == ['1 snippet matches', True]
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'b'
-    assert ui.stats.filter_lbl.text() == f'Filter: 1 / 1, {walk} AND {groom}'
+    assert ui.stats.filter_lbl.text() == f'Filter: 1 / 1, must have {walk}, {groom}'
     # Filters are applied to all the snippets, not to the previous filter
     assert use_filter(ui, monkeypatch, any_of=[walk, groom]) == ['3 snippets match', True]
     assert ui.c_seg.uid == 'b'
-    assert ui.stats.filter_lbl.text() == f'Filter: 2 / 3, {walk} OR {groom}'
+    assert ui.stats.filter_lbl.text() == (
+        f'Filter: 2 / 3, must have at least one of {walk}, {groom}')
     assert scroll(ui) == 'abc'
     use_filter(ui, monkeypatch, none_of=[walk])
     assert scroll(ui) == 'dc'
@@ -266,7 +268,7 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     use_filter(ui, monkeypatch, not_annotated=True)
     assert scroll(ui) == 'd'
     use_filter(ui, monkeypatch, [walk])
-    assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2, {walk}'
+    assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2, must have {walk}'
     # The snippet does not disappear while it is edited
     ui.seg_ix = 0
     click(ui, 'walk')
@@ -310,16 +312,16 @@ def test_filter_dialog(qtbot):
         image = dialog.labels[label].grab().toImage()
         return image.pixelColor(image.width() - 8, image.height() // 2).name()
     assert (color(walk), color(groom)) == ('#a5d6a7', '#ef9a9a')
-    assert dialog.labels[walk].text() == 'AND  walk' and dialog.labels[run].text() == 'run'
-    # AND is selected first. A label has a single condition
+    assert dialog.labels[walk].text() == '✓  walk' and dialog.labels[run].text() == 'run'
+    # The first condition is selected by default. A label has a single condition
     dialog.labels[groom].click()
     assert dialog.filter() == LabelFilter(all_of=(walk, groom)) and color(groom) == '#a5d6a7'
-    dialog.condition_btns['NOT'].click()
+    dialog.condition_btns[MUST_NOT_HAVE].click()
     dialog.labels[walk].click()
     dialog.labels[run].click()
     dialog.labels[run].click()  # Cancel
     assert dialog.filter() == LabelFilter(all_of=(groom,), none_of=(walk,))
-    assert dialog.description_lbl.text() == f'{groom} AND NOT {walk}'
+    assert dialog.description_lbl.text() == f'must have {groom}; must not have {walk}'
     dialog.not_annotated_cb.click()
     assert dialog.filter() == LabelFilter(not_annotated=True) and not dialog.area.isEnabled()
     dialog.clear_btn.click()

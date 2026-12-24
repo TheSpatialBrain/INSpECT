@@ -127,13 +127,13 @@ To continue later, open the same annotation file with the `Choose...` button. It
 
 To review some of the snippets, use `Filter the snippets by labels` in the [menu](#menu). Select one of the three buttons at the top, then click on labels:
 
-| Button | Color | The snippets |
-|---|---|---|
-| `AND` | Green | Must have this label |
-| `OR` | Blue | Must have at least one of the blue labels |
-| `NOT` | Red | Must not have this label |
+| Button | Color |
+|---|---|
+| ✓ Must have this label | Green |
+| ◆ Must have at least one of these labels | Blue |
+| ✕ Must not have this label | Red |
 
-They can be combined. For example, with `Rearing_up` in green and `Sniffing_while_rearing` in red, you get the snippets with `Rearing_up`, but without `Sniffing_while_rearing`. Click again on a label to remove it from the filter. You can also choose the snippets that are not annotated yet.
+A snippet is displayed if it meets all of these conditions. For example, with `Rearing_up` in green and `Sniffing_while_rearing` in red, you get the snippets with `Rearing_up`, but without `Sniffing_while_rearing`. Click again on a label to remove it from the filter. You can also choose the snippets that are not annotated yet.
 
 The number of matching snippets is displayed while you choose. If there are none, the filter can not be applied. Then, click on `Apply filter`:
 
