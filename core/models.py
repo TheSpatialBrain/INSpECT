@@ -72,9 +72,39 @@ class VideoBase(_Model):
     (segments) with their annotations.
     """
     labels: Optional[Dict[str, List[str]]] = None  # None in files from previous versions
-    shortcuts: Optional[Dict[str, str]] = None  # Key of each full label, e.g. "W" or "Shift+W"
+    # For each user, key of the full labels that have one, e.g. "W" or "Shift+W"
+    shortcuts: Optional[Dict[str, Dict[str, str]]] = None
     segments: List[Segment]
     notes: Optional[str] = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def shortcuts_by_user(cls, content):
+        "Shortcuts were first shared by all the users: give them to each user of the file"
+        shortcuts = content.get('shortcuts') if isinstance(content, dict) else None
+        if isinstance(shortcuts, dict) and any(isinstance(k, str) for k in shortcuts.values()):
+            users = {an['user'] for seg in content.get('segments', [])
+                     for an in seg.get('annotations', [])}
+            content = {**content, 'shortcuts': {user: dict(shortcuts) for user in users} or None}
+        return content
+
+    @field_validator('shortcuts')
+    @classmethod
+    def normalize_shortcut_users(cls, shortcuts):
+        return shortcuts and {normalize_user(user): keys for user, keys in shortcuts.items()}
+
+    def get_users(self) -> List[str]:
+        "Users who have annotations or shortcuts in this file"
+        users = {an.user for seg in self.segments for an in seg.annotations}
+        return sorted(users.union(self.shortcuts or {}))
+
+    def user_shortcuts(self, user: str) -> Dict[str, str]:
+        return dict((self.shortcuts or {}).get(normalize_user(user), {}))
+
+    def set_user_shortcuts(self, user: str, keys: Dict[str, str]) -> None:
+        "Replace the shortcuts of a user. Other users are not affected"
+        shortcuts = {**(self.shortcuts or {}), normalize_user(user): dict(keys)}
+        self.shortcuts = {user: keys for user, keys in shortcuts.items() if keys} or None
 
     def get_categories(self) -> List[Category]:
         return [Category(name=name, labels=labels) for name, labels in (self.labels or {}).items()]
