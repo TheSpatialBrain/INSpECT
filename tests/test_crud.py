@@ -250,6 +250,7 @@ def test_restore_version(make_vb, tmp_path):
     crud.restore_version(path, crud.list_versions(path)[-1])
     assert current() == ['3']
     # Nothing changes if the version is damaged
+    versions[0].unlink()  # Hidden files can not be overwritten on Windows
     versions[0].write_text('{')
     with pytest.raises(ValueError):
         crud.restore_version(path, versions[0])
