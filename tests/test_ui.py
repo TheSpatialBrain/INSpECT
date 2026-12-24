@@ -262,3 +262,49 @@ def test_image_is_not_distorted(qtbot, size):
            if shown.pixelColor(x, y) == Qt.red]
     width, height = (max(v) - min(v) + 1 for v in zip(*red, strict=True))
     assert width / height == pytest.approx(4 / 3, rel=.02)
+
+
+def choose(ui, monkeypatch, path, save_as=''):
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
+    ui.label_load_btn.click()
+
+
+def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypatch):
+    old = [('me', 'd1', ['walk', 'jump'])]
+    ui.open_file(write_json({'segments': [segment(annotations=old)]}))
+    default = ui.json_path
+    before = default.read_text()
+    (tmp_path / 'elsewhere').mkdir()
+    other = write_json({'groups': [{'name': 'new', 'labels': ['jump', 'sniff']}]},
+                       'elsewhere/other.json')
+    choose(ui, monkeypatch, other)
+    assert ui.labels_file_lbl.text() == 'Label file: other.json'
+    assert ticked(ui) == ['jump']
+    click(ui, 'sniff')
+    assert annotations(ui) == [*old, ('me', 'new', ['sniff'])]
+    # Edited labels go to the file in use
+    edit(ui, monkeypatch, 'new', '', 'rest')
+    assert crud.load_labels(other)[0].labels == ['jump', 'sniff', 'rest']
+    assert default.read_text() == before
+
+
+@pytest.mark.parametrize('typed', ['mine.json', 'mine'])
+def test_loading_labels_from_a_document(ui, tmp_path, monkeypatch, errors, typed):
+    source = tmp_path / 'doc.txt'
+    source.write_text('new\n- jump\n')
+    choose(ui, monkeypatch, source)  # Cancelled when asking where to save
+    assert ui.json_path.name == 'labels.json'
+    choose(ui, monkeypatch, source, tmp_path / typed)
+    assert ui.json_path == (tmp_path / 'mine.json').resolve() and list(ui.panel.groups) == ['new']
+    assert errors == []
+
+
+@pytest.mark.parametrize('name, content', [
+    ('bad.txt', '- jump'), ('bad.json', '{"segments": []}'),
+    ('bad.json', '{"groups": [{"name": "a", "labels": ["x", "x"]}]}')])
+def test_loading_invalid_labels(ui, tmp_path, monkeypatch, errors, name, content):
+    (tmp_path / name).write_text(content)
+    choose(ui, monkeypatch, tmp_path / name, tmp_path / 'out.json')
+    assert len(errors) == 1
+    assert list(ui.panel.groups) == ['move', 'other'] and not (tmp_path / 'out.json').exists()

@@ -8,6 +8,7 @@ import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
+from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -60,10 +61,14 @@ class UI(QtWidgets.QMainWindow):
         self.user_le.setText(getuser())
         self.user_le.textChanged.connect(self.show_annotations)
         self.label_add = ctrl.LabelCreator(self)
+        self.label_load_btn = QtWidgets.QPushButton('Load labels')
+        self.label_load_btn.setToolTip('Use another label file, or generate one from a document')
+        self.label_load_btn.clicked.connect(self.choose_labels)
         self.label_add_btn = QtWidgets.QPushButton('Edit labels')
         self.label_add_btn.clicked.connect(self.edit_labels)
         top_bar_lyt.addWidget(self.path_picker, 3)
         top_bar_lyt.addWidget(self.user_le, 1)
+        top_bar_lyt.addWidget(self.label_load_btn)
         top_bar_lyt.addWidget(self.label_add_btn)
         self.video_tabs = ctrl.MultiVid(self)
         self.player = ctrl.Player(self)
@@ -76,12 +81,14 @@ class UI(QtWidgets.QMainWindow):
         # Right
         right_wdg = QtWidgets.QWidget(self)
         right_lyt = QtWidgets.QVBoxLayout(right_wdg)
+        self.labels_file_lbl = QtWidgets.QLabel()
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         nav = ctrl.Navigator(self)
         nav.previous.connect(self.prev_seg)
         nav.next.connect(self.next_seg)
+        right_lyt.addWidget(self.labels_file_lbl)
         right_lyt.addWidget(self._panel_area)
         right_lyt.addWidget(nav)
         splitter.addWidget(right_wdg)
@@ -237,10 +244,55 @@ class UI(QtWidgets.QMainWindow):
 
     # Labels
     def reset_panel(self):
+        self.labels_file_lbl.setText(f'Label file: {self.json_path.name}')
+        self.labels_file_lbl.setToolTip(str(self.json_path))
         self.panel = ctrl.LabelPanel(self.categories)
         self.panel.label_toggled.connect(self.new_annotation)
         self._panel_area.setWidget(self.panel)  # Deletes the previous one
         self._panel_area.setMinimumWidth(self.panel.sizeHint().width() + 20)
+
+    @Slot()
+    def choose_labels(self):
+        "Let the user choose a label file, or a document from which to generate one"
+        patterns = ' '.join(f'*{suffix}' for suffix in ('.json', *DOCUMENT_SUFFIXES))
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, 'Choose a label file, or a document', str(self.json_path.parent),
+            f'Labels ({patterns})')
+        if path == '':
+            return
+        if Path(path).suffix.lower() != '.json':
+            path = self.import_labels(path)
+        if path is not None:
+            self.load_labels(path)
+
+    def import_labels(self, source: str) -> Optional[Path]:
+        "Generate a label file from a document. Return None if it was not possible or cancelled."
+        try:
+            read_labels(source)  # Before asking where to save the labels
+            target, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, 'Save the labels as', str(Path(source).with_name('labels.json')),
+                'JSON files (*.json)')
+            if target == '':
+                return None
+            # The dialog asks before replacing a file, but only knows about the name as typed
+            has_suffix = target.lower().endswith('.json')
+            return generate_labels_from_file(source, target if has_suffix else f'{target}.json',
+                                             overwrite=has_suffix)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not generate the labels', e)
+            return None
+
+    def load_labels(self, path):
+        "Use another label file. Annotations are not modified."
+        try:
+            categories = crud.load_labels(path)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not use this label file', f'{path}\n\n{e}')
+            return
+        self.categories = categories
+        self.json_path = Path(path).resolve()
+        self.reset_panel()
+        self.show_annotations()
 
     @Slot()
     def edit_labels(self):
