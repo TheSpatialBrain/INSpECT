@@ -31,7 +31,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - A console displays what INSpECT does, below the videos.
 - Annotation files can be created from a folder of snippets, whatever the names of the videos, and updated when snippets are added or moved.
 - Previous versions of an annotation file can be restored.
-- The functions about labels are in a menu, with keyboard shortcuts.
+- All the functions are in a menu, with keyboard shortcuts.
 - Labels and categories can be added, renamed and deleted in the same window. Annotations are updated.
 - There are no labels when INSpECT is launched. They come from the annotation file, or from the document that was imported.
 - An annotation file can not be created before the labels are defined.
