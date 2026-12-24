@@ -74,15 +74,16 @@ class UI(QtWidgets.QMainWindow):
         self.path_le = QtWidgets.QLineEdit(self)
         self.path_le.setReadOnly(True)  # The text can still be selected and copied
         self.path_le.setPlaceholderText('No annotation file is open')
-        self.user_le = QtWidgets.QLineEdit(self)
-        self.user_le.setPlaceholderText('User name')
-        self.user_le.setText(normalize_user(getuser()))
-        self.user_le.textChanged.connect(self.change_user)
+        self.user_cb = ctrl.UserBox(self)
+        self.user_cb.setEditText(normalize_user(getuser()))
+        self.user_cb.editTextChanged.connect(self.change_user)
         self._last_user = self.user
         # Display the name as it is saved
-        self.user_le.editingFinished.connect(lambda: self.user_le.setText(self.user))
+        self.user_cb.lineEdit().editingFinished.connect(
+            lambda: self.user_cb.setEditText(self.user))
         # Otherwise, the shortcuts of the labels would be typed in the name
-        self.user_le.returnPressed.connect(self.focus_cameras)
+        self.user_cb.lineEdit().returnPressed.connect(self.focus_cameras)
+        self.user_cb.activated.connect(self.focus_cameras)
         self.label_editor = ctrl.LabelEditor(self)
         self.connect_label_editor()
         self.menu_btn = ctrl.MenuButton(self)
@@ -92,7 +93,7 @@ class UI(QtWidgets.QMainWindow):
         top_bar_lyt.addWidget(self.path_le, 3)
         top_bar_lyt.addSpacing(15)
         top_bar_lyt.addWidget(QtWidgets.QLabel('Current user:'))
-        top_bar_lyt.addWidget(self.user_le, 1)
+        top_bar_lyt.addWidget(self.user_cb, 1)
         self.video_tabs = ctrl.MultiVid(self)
         self.player = ctrl.Player(self)
         self.stats = ctrl.Status(self)
@@ -212,7 +213,8 @@ class UI(QtWidgets.QMainWindow):
             '<b>License:</b> MIT<br>'
             f'<b>Website:</b> <a href="{about.REPOSITORY}">{about.REPOSITORY}</a></p>'
             '<p>If you use INSpECT in a scientific publication, please cite '
-            f'<a href="{about.ARTICLE}">Fayat et al. 2024</a>.</p>'
+            f'Fayat et al., 2025, DOI: <a href="https://doi.org/{about.ARTICLE_DOI}">'
+            f'{about.ARTICLE_DOI}</a>.</p>'
             f'<p><small>Python {platform.python_version()}, Qt {QtCore.qVersion()}, '
             f'{platform.system()}</small></p>'))
 
@@ -352,6 +354,7 @@ class UI(QtWidgets.QMainWindow):
         self.player.set_frame_rate(None)
         self.path_le.clear()
         self.stats.clear()
+        self.user_cb.set_users([])
         self.statusBar().clearMessage()
         self.set_categories([])
         return True
@@ -434,6 +437,11 @@ class UI(QtWidgets.QMainWindow):
         if not self.categories:
             self.show_error('No labels', 'The labels have to be defined first. Import them from a '
                                          'text, Word or Writer document.')
+            return
+        if not self.user:
+            self.show_error('No user name', 'Enter your user name first, at the top of the window '
+                                            '("Current user"). It is saved with each annotation.')
+            self.user_cb.setFocus()
             return
         if not self.save_annotations():
             return
@@ -582,7 +590,7 @@ class UI(QtWidgets.QMainWindow):
     @property
     def user(self) -> str:
         "Name of the current user, as it is saved in the annotations"
-        return normalize_user(self.user_le.text())
+        return normalize_user(self.user_cb.currentText())
 
     @Slot()
     def change_user(self):
@@ -591,6 +599,7 @@ class UI(QtWidgets.QMainWindow):
         self._last_user = self.user
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
+        self.set_shortcuts()
 
     @Slot()
     def show_annotations(self):
@@ -617,6 +626,7 @@ class UI(QtWidgets.QMainWindow):
 
     def update_counts(self):
         self.stats.set_counts(sum(self._vb.segments_have_annotations()), len(self._vb.segments))
+        self.user_cb.set_users(self._vb.get_users())
 
     def save_annotations(self) -> bool:
         "Save the annotations if needed. Return False if it was not possible."
@@ -666,15 +676,15 @@ class UI(QtWidgets.QMainWindow):
 
     # Keyboard shortcuts of the labels
     def set_shortcuts(self):
-        "Activate the shortcuts of the current file"
+        "Activate the shortcuts of the current user, in the current file"
         for shortcut in self._label_shortcuts:
             shortcut.setEnabled(False)
             shortcut.deleteLater()
         self._label_shortcuts = []
         active = {}
         reserved = self.reserved_keys()
-        for full_label, key in ((self._vb.shortcuts if self._vb is not None else None)
-                                or {}).items():
+        shortcuts = {} if self._vb is None else self._vb.user_shortcuts(self.user)
+        for full_label, key in shortcuts.items():
             checkbox = self.panel.checkbox(full_label)
             # With the same key twice, none of them would work
             if checkbox is None or key in active.values() or key in reserved:
@@ -697,14 +707,21 @@ class UI(QtWidgets.QMainWindow):
     def choose_shortcuts(self):
         if self._vb is None or not self.categories:
             return
-        dialog = ctrl.ShortcutDialog(self.categories, self._vb.shortcuts or {},
-                                     self.reserved_keys(), self)
-        if dialog.exec() and dialog.shortcuts != (self._vb.shortcuts or {}):
-            self._vb.shortcuts = dict(dialog.shortcuts) or None
+        if not self.user:
+            self.show_error('No user name', 'Enter your user name first, at the top of the window: '
+                                            'each user has their own shortcuts.')
+            self.user_cb.setFocus()
+            return
+        current = self._vb.user_shortcuts(self.user)
+        dialog = ctrl.ShortcutDialog(self.categories, current, self.reserved_keys(), self)
+        dialog.setWindowTitle(f'Keyboard shortcuts of {self.user}')
+        if dialog.exec() and dialog.shortcuts != current:
+            self._vb.set_user_shortcuts(self.user, dialog.shortcuts)
             self.set_shortcuts()
+            self.update_counts()
             self._unsaved = True
             self.save_annotations()
-            log.info(f'Keyboard shortcuts saved: {len(dialog.shortcuts)} labels')
+            log.info(f'Keyboard shortcuts of {self.user} saved: {len(dialog.shortcuts)} labels')
         dialog.deleteLater()
 
     def warn_undefined_labels(self):

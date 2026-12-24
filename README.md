@@ -3,7 +3,7 @@
 
 Interface for Navigating Spates of video Excerpts and Categorizing Them.
 
-Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the article [Fayat et al. 2024. (preprint)](https://www.biorxiv.org/content/10.1101/2024.09.20.613901v1), doi:[10.1101/2024.09.20.613901](https://doi.org/10.1101/2024.09.20.613901). If you use parts of this code in a scientific publication, please be kind enough to include a citation of the original publication.
+Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the article Fayat et al., 2025, [DISSeCT: An unsupervised framework for high-resolution mapping of rodent behavior using inertial sensors](https://doi.org/10.1371/journal.pbio.3003431), PLOS Biology, doi:[10.1371/journal.pbio.3003431](https://doi.org/10.1371/journal.pbio.3003431). If you use parts of this code in a scientific publication, please be kind enough to include a citation of the original publication.
 
 This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
@@ -116,7 +116,7 @@ To continue later, open the same annotation file with `Open an annotation file`,
 
 ## GUI use
 
-1. Check the `Current user`, at the top of the window, and change it if the automatic one is not right. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
+1. Check the `Current user`, at the top of the window. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently. A user name is needed to create an annotation file
 2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
@@ -133,7 +133,7 @@ Labels can be checked and unchecked with the keyboard. Use `Keyboard shortcuts o
 
 * Keys can be used alone, or with `Shift`. Keys that are already used by INSpECT, such as the arrows, are refused
 * If the key is already the shortcut of another label, INSpECT asks if you want to replace it
-* Shortcuts are saved in the annotation file. They are the same for all its users, and are updated if you rename or delete a label
+* Each user has their own shortcuts, saved in the annotation file. They are updated if you rename or delete a label
 * While you type your user name, the keys are written in the field. Press `Enter` to use the shortcuts again
 
 ### <a name="filter"></a> Only displaying some snippets
@@ -332,7 +332,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
     "Rearing": ["Initiation", "Rearing_up"],
     "Sniffing": ["Sniffing_while_walking", "Sniffing_while_rearing"]
   },
-  "shortcuts": {"Rearing - Rearing_up": "R"},
+  "shortcuts": {"marie": {"Rearing - Rearing_up": "R"}},
   "segments": [
     {
       "subject": "RF012",
@@ -359,7 +359,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 ```
 
 * `labels`: labels that are displayed in INSpECT, for each category. They do not depend on the annotations
-* `shortcuts`: keyboard key of the labels that have one
+* `shortcuts`: for each user, keyboard key of the labels that have one
 * `subject`, `date`, `session`: animal, date and identifier of the recording
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory

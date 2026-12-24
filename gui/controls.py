@@ -320,6 +320,32 @@ class LabelPanel(QtWidgets.QWidget):
         return None
 
 
+class UserBox(QtWidgets.QComboBox):
+    """Name of the current user: one of the list, or a new one"""
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        self.setCompleter(None)  # It would replace "mari" by "marie" while typing
+        self.lineEdit().setPlaceholderText('Enter a user name')
+
+    def set_users(self, users: List[str]):
+        "Change the list, but not the current name"
+        if users == [self.itemText(ix) for ix in range(self.count())]:
+            return
+        name = self.currentText()
+        self.blockSignals(True)
+        self.clear()
+        self.addItems(users)
+        self.setCurrentIndex(self.findText(name))
+        self.setEditText(name)
+        self.blockSignals(False)
+
+    def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
+        event.ignore()  # The user must not change by accident
+
+
 class MenuButton(QtWidgets.QToolButton):
     """Button with three lines, which opens a menu"""
 

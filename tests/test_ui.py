@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QDesktopServices, QImage
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QDesktopServices, QImage, QWheelEvent
 from conftest import N_FRAMES, make_video
 from core import about, crud
 from core.crud import LabelFilter
@@ -49,7 +49,7 @@ def ui(qtbot, monkeypatch, errors):
     monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
     ui = UI()
     qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
-    ui.user_le.setText('me')
+    ui.user_cb.setEditText('me')
     return ui
 
 
@@ -302,9 +302,9 @@ def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json,
     assert not filtered() and scroll(ui) == 'ba'
     use_filter(ui, monkeypatch, ['move - stroll'])
     assert filtered()
-    ui.user_le.setText('you')
+    ui.user_cb.setEditText('you')
     assert not filtered() and scroll(ui) == 'ba'
-    ui.user_le.setText('me')
+    ui.user_cb.setEditText('me')
     use_filter(ui, monkeypatch, ['move - stroll'])
     ui.open_file(str(ui.c_path))
     assert not filtered() and scroll(ui) == 'ba'
@@ -342,13 +342,13 @@ def test_filter_dialog(qtbot):
 
 def test_changing_user(ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
-    ui.user_le.setText('you')
+    ui.user_cb.setEditText('you')
     assert ticked(ui) == []
     click(ui, 'run')
     assert annotations(ui) == [('me', 'd1', ['move - walk']), ('you', 'new', ['move - run'])]
-    ui.user_le.setText('')
+    ui.user_cb.setEditText('')
     assert not ui.panel.isEnabled()
-    ui.user_le.setText('me')
+    ui.user_cb.setEditText('me')
     assert ui.panel.isEnabled() and ticked(ui) == ['move - walk']
 
 
@@ -561,6 +561,7 @@ def test_about(ui, monkeypatch):
     ui.about_action.trigger()
     assert f'{about.get_version()} (development version' in shown[0]
     assert 'Romain Fayat, Rémi Proville, Guillaume Dugué' in shown[0]
+    assert 'Fayat et al., 2025, DOI: <a href="https://doi.org/10.1371/journal.pbio.' in shown[0]
     monkeypatch.setattr(about, 'get_version', lambda: '1.0.0')
     ui.about_action.trigger()
     assert '1.0.0<br>' in shown[1]
@@ -589,17 +590,17 @@ def test_user_names_are_not_case_sensitive(ui, qtbot, segment, write_json, monke
         segment('a', [('Marie', 'd1', ['move - walk']), ('MARIE', 'd2', ['other - groom'])]),
         segment('b')]}))
     ui.next_seg()
-    ui.user_le.setText(' MaRie')
+    ui.user_cb.setEditText(' MaRie')
     assert ticked(ui) == ['move - walk', 'other - groom']
     click(ui, 'run')
     click(ui, 'walk')
     assert saved(ui) == [('marie', ['other - groom']), ('marie', ['move - run'])]
     use_filter(ui, monkeypatch, ['move - run'])
-    ui.user_le.setText('marie')
+    ui.user_cb.setEditText('marie')
     assert ui.stats.filter_btn.isVisible()  # Same user
-    ui.user_le.setText('MARIE')
-    qtbot.keyClick(ui.user_le, Qt.Key_Return)
-    assert ui.user_le.text() == 'marie'
+    ui.user_cb.setEditText('MARIE')
+    qtbot.keyClick(ui.user_cb.lineEdit(), Qt.Key_Return)
+    assert ui.user_cb.currentText() == 'marie'
 
 
 @pytest.mark.parametrize('size', [(600, 800), (1200, 500)])
@@ -926,8 +927,8 @@ def test_layout(ui, qtbot, segment, write_json):
     def right(widget):
         return widget.mapTo(ui, widget.rect().topRight()).x()
     tabs = ui.video_tabs.tabs
-    assert right(ui.user_le) == right(tabs)
-    assert abs(right(ui.user_le) - right(tabs.currentWidget().display)) <= 3
+    assert right(ui.user_cb) == right(tabs)
+    assert abs(right(ui.user_cb) - right(tabs.currentWidget().display)) <= 3
     # The limit between the videos and the controls can be moved
     height = tabs.height()
     top, bottom = ui.left_splitter.sizes()
@@ -957,8 +958,8 @@ def use_shortcuts(ui, monkeypatch, qtbot, keys, save=True):
     return messages
 
 
-def file_shortcuts(ui):
-    return json.loads(ui.c_path.read_text())['shortcuts']
+def file_shortcuts(ui, user='me'):
+    return json.loads(ui.c_path.read_text())['shortcuts'][user]
 
 
 def checkbox_text(ui, category, label):
@@ -994,23 +995,26 @@ def test_shortcuts(ui, qtbot, segment, write_json, monkeypatch):
     assert ui.c_seg.uid == 'b' and ticked(ui) == []
 
     # The name of the user can still be typed
-    ui.user_le.setFocus()
-    ui.user_le.clear()
-    qtbot.keyClicks(ui.user_le, 'w5')
-    assert ui.user_le.text() == 'w5' and ticked(ui) == []
-    qtbot.keyClick(ui.user_le, Qt.Key_Return)
+    ui.user_cb.setFocus()
+    ui.user_cb.clearEditText()
+    qtbot.keyClicks(ui.user_cb.lineEdit(), 'w5')
+    assert ui.user_cb.currentText() == 'w5' and ticked(ui) == []
+    qtbot.keyClick(ui.user_cb.lineEdit(), Qt.Key_Return)
     assert tabs.hasFocus()
+    qtbot.keyClick(tabs, Qt.Key_W)
+    assert ticked(ui) == []  # The shortcuts are the ones of the other user
+    use_shortcuts(ui, monkeypatch, qtbot, [(walk, Qt.Key_W)])
     qtbot.keyClick(tabs, Qt.Key_W)
     assert saved(ui, 1) == [('w5', [walk])]
     # Without a user
-    ui.user_le.setText('')
+    ui.user_cb.setEditText('')
     qtbot.keyClick(tabs, Qt.Key_W)
     assert saved(ui, 1) == [('w5', [walk])]
 
 
 def test_shortcuts_follow_the_labels(ui, qtbot, segment, write_json, monkeypatch):
     shortcuts = {'move - walk': 'W', 'move - run': 'R', 'other - groom': 'G'}
-    source = write_json({'segments': [segment('a')], 'shortcuts': shortcuts})
+    source = write_json({'segments': [segment('a')], 'shortcuts': {'me': shortcuts}})
     ui.open_file(source)
     ui.activateWindow()
     qtbot.waitUntil(ui.isActiveWindow)
@@ -1029,15 +1033,15 @@ def test_shortcuts_follow_the_labels(ui, qtbot, segment, write_json, monkeypatch
 
 def test_invalid_shortcuts_in_a_file(ui, qtbot, segment, write_json):
     "Modified by hand: unknown label, same key twice, key of another function"
-    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {
-        'unknown': 'U', 'move - walk': 'W', 'move - run': 'W', 'other - groom': 'Right'}}))
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {'me': {
+        'unknown': 'U', 'move - walk': 'W', 'move - run': 'W', 'other - groom': 'Right'}}}))
     assert [checkbox_text(ui, *names) for names in [
         ('move', 'walk'), ('move', 'run'), ('other', 'groom')]] == ['walk  [W]', 'run', 'groom']
 
 
 def test_shortcut_dialog(ui, qtbot, segment, write_json, monkeypatch):
     walk, run, groom = 'move - walk', 'move - run', 'other - groom'
-    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {walk: 'W'}}))
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {'me': {walk: 'W'}}}))
     # Keys that can not be used
     messages = use_shortcuts(ui, monkeypatch, qtbot, [
         (run, Qt.Key_Right), (run, Qt.Key_F1), (run, Qt.Key_PageDown), (run, Qt.Key_Space),
@@ -1050,7 +1054,7 @@ def test_shortcut_dialog(ui, qtbot, segment, write_json, monkeypatch):
     for answer, expected in [(Box.No, {walk: 'W'}), (Box.Yes, {run: 'W'})]:
         monkeypatch.setattr(Box, 'warning', lambda *args, a=answer: asked.append(args[2]) or a)
         use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W)])
-        assert ui._vb.shortcuts == expected
+        assert ui._vb.shortcuts == {'me': expected}
     assert f'"W" is already the shortcut of "{walk}"' in asked[0]
     # No question for the label itself, or if the key is free
     use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W), (run, Qt.Key_R), (walk, Qt.Key_W),
@@ -1065,3 +1069,78 @@ def test_shortcut_dialog(ui, qtbot, segment, write_json, monkeypatch):
     assert dialog.shortcuts == {groom: 'G'} and not dialog.remove_btn.isEnabled()
     dialog.remove_all_btn.click()
     assert dialog.shortcuts == {} and not dialog.remove_all_btn.isEnabled()
+
+
+def test_shortcuts_depend_on_the_user(ui, qtbot, segment, write_json, monkeypatch, errors):
+    walk, run = 'move - walk', 'move - run'
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {'You': {walk: 'W'}}}))
+    use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W)])
+    assert checkbox_text(ui, 'move', 'walk') == 'walk'
+    assert checkbox_text(ui, 'move', 'run') == 'run  [W]'
+    ui.user_cb.setEditText('YOU')
+    assert checkbox_text(ui, 'move', 'walk') == 'walk  [W]'
+    assert checkbox_text(ui, 'move', 'run') == 'run'
+    # Labels are renamed for all the users
+    ui.label_editor.rename_category.emit('move', 'new')
+    assert file_shortcuts(ui) == {'new - run': 'W'}
+    assert file_shortcuts(ui, 'you') == {'new - walk': 'W'}
+    use_shortcuts(ui, monkeypatch, qtbot, [('new - walk', Qt.Key_Delete)])
+    assert json.loads(ui.c_path.read_text())['shortcuts'] == {'me': {'new - run': 'W'}}
+    ui.user_cb.setEditText('')
+    ui.shortcuts_action.trigger()
+    assert len(errors) == 1 and errors[0][0] == 'No user name'
+
+
+def users(ui):
+    return [ui.user_cb.itemText(ix) for ix in range(ui.user_cb.count())]
+
+
+def test_list_of_users(ui, qtbot, segment, write_json):
+    assert users(ui) == []
+    source = write_json({'segments': [
+        segment('a', [('Zoe', 'd', ['move - walk']), ('marie', 'd', ['move - run'])]),
+        segment('b', [('ZOE', 'd', ['move - run'])])], 'shortcuts': {'bob': {'move - run': 'R'}}})
+    ui.open_file(source)
+    # The current user does not change
+    assert users(ui) == ['bob', 'marie', 'zoe'] and ui.user == 'me' and ticked(ui) == []
+    ui.user_cb.setCurrentIndex(2)
+    ui.user_cb.activated.emit(2)
+    assert ui.user == 'zoe' and ui.video_tabs.tabs.tabBar().hasFocus() == ui.isActiveWindow()
+    # New name, not completed with an existing one
+    line = ui.user_cb.lineEdit()
+    line.selectAll()
+    qtbot.keyClicks(line, 'Mari')
+    assert ui.user_cb.currentText() == 'Mari' and ui.user == 'mari'
+    qtbot.keyClick(line, Qt.Key_Return)
+    assert ui.user_cb.currentText() == 'mari' and users(ui) == ['bob', 'marie', 'zoe']
+    click(ui, 'groom')
+    assert users(ui) == ['bob', 'mari', 'marie', 'zoe'] and ui.user == 'mari'
+    click(ui, 'groom')
+    assert users(ui) == ['bob', 'marie', 'zoe'] and ui.user == 'mari'
+    ui.close_file()
+    assert users(ui) == [] and ui.user == 'mari'
+
+
+def test_the_wheel_does_not_change_the_user(ui, segment, write_json):
+    ui.open_file(write_json({'segments': [
+        segment('a', [('a', 'd', ['x']), ('b', 'd', ['x'])])]}))
+    ui.user_cb.setCurrentIndex(0)
+    ui.user_cb.setFocus()
+    event = QWheelEvent(QPointF(5, 5), ui.user_cb.mapToGlobal(QPointF(5, 5)), QPoint(0, -120),
+                        QPoint(0, -120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    QtWidgets.QApplication.sendEvent(ui.user_cb, event)
+    assert ui.user == 'a'
+
+
+def test_a_user_is_needed_to_create_a_file(ui, import_labels, tmp_path, monkeypatch, errors):
+    import_labels()
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    make_video(folder / 'a_1.avi', 0, n_frames=2)
+    ui.user_cb.setEditText('  ')
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert not (tmp_path / 'new.json').exists() and ui.c_seg is None
+    assert len(errors) == 1 and 'Enter your user name first' in errors[0][1]
+    ui.user_cb.setEditText('me')
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert (tmp_path / 'new.json').exists() and len(errors) == 1

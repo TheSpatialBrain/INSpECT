@@ -333,3 +333,15 @@ def test_filter_segments(categories, make_vb, conditions, expected, description)
 
 def test_empty_filter():
     assert crud.LabelFilter().is_empty()
+
+
+def test_shortcuts_shared_by_the_users_of_a_file(segment, write_json):
+    "First version of the shortcuts"
+    segments = [segment(annotations=[('Me', 'd', ['a - b']), ('you', 'd', ['a - b'])])]
+    vb = crud.load_videobase(write_json({'segments': segments, 'shortcuts': {'a - b': 'W'}}))
+    assert vb.shortcuts == {'me': {'a - b': 'W'}, 'you': {'a - b': 'W'}}
+    vb.set_user_shortcuts('me', {})
+    assert vb.shortcuts == {'you': {'a - b': 'W'}} and vb.get_users() == ['me', 'you']
+    # Without any user
+    vb = crud.load_videobase(write_json({'segments': [segment()], 'shortcuts': {'a - b': 'W'}}))
+    assert vb.shortcuts is None and vb.get_users() == []

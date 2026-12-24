@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'https://github.com/TheSpatialBrain/INSpECT'
-ARTICLE = 'https://doi.org/10.1101/2024.09.20.613901'
+ARTICLE_DOI = '10.1371/journal.pbio.3003431'
 
 
 def find(pattern: str, file: str) -> str:
