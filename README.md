@@ -120,8 +120,21 @@ To continue later, open the same annotation file with `Open an annotation file`,
 2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
-5. Check or uncheck labels to annotate the snippet
+5. Check or uncheck labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts)
 6. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys
+
+The limit between the videos and the controls below them can be moved, to change the size of the videos.
+
+If some videos of the annotation file are not found when it is opened, INSpECT displays a warning with their list. If they were moved, [update the file](#update).
+
+### <a name="shortcuts"></a> Keyboard shortcuts of the labels
+
+Labels can be checked and unchecked with the keyboard. Use `Keyboard shortcuts of the labels`, in the [menu](#menu), click on a label, press the key of your choice, then click on `Save`. The key is displayed after the name of the label, e.g. `Walking  [W]`.
+
+* Keys can be used alone, or with `Shift`. Keys that are already used by INSpECT, such as the arrows, are refused
+* If the key is already the shortcut of another label, INSpECT asks if you want to replace it
+* Shortcuts are saved in the annotation file. They are the same for all its users, and are updated if you rename or delete a label
+* While you type your user name, the keys are written in the field. Press `Enter` to use the shortcuts again
 
 ### <a name="filter"></a> Only displaying some snippets
 
@@ -145,7 +158,7 @@ The number of matching snippets is displayed while you choose. If there are none
 
 ### Console
 
-INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder, errors... Drag its upper edge to change its size. The text can be selected and copied, e.g. to report a problem.
+INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder, errors... The text can be selected and copied, e.g. to report a problem.
 
 ![UI example](INSpECT_ui.gif)
 
@@ -160,6 +173,7 @@ The menu opens with the ☰ button, at the top left of the window:
 | Open an annotation file | `Ctrl+O` | Continue a project |
 | Filter the snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
 | Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
+| Keyboard shortcuts of the labels | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
 | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
 | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
 | Help | `F1` | Open this page |
@@ -318,6 +332,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
     "Rearing": ["Initiation", "Rearing_up"],
     "Sniffing": ["Sniffing_while_walking", "Sniffing_while_rearing"]
   },
+  "shortcuts": {"Rearing - Rearing_up": "R"},
   "segments": [
     {
       "subject": "RF012",
@@ -344,6 +359,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 ```
 
 * `labels`: labels that are displayed in INSpECT, for each category. They do not depend on the annotations
+* `shortcuts`: keyboard key of the labels that have one
 * `subject`, `date`, `session`: animal, date and identifier of the recording
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
