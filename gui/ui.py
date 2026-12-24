@@ -51,6 +51,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         # Order of all the segments, and filter which leads to the current one
         self._full_order: np.ndarray = self._order
+        self._order_user = ''  # User for whom the order was made
         self._filter: Optional[crud.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
@@ -77,9 +78,7 @@ class UI(QtWidgets.QMainWindow):
         self.user_cb.editTextChanged.connect(self.change_user)
         self._last_user = self.user
         self._automatic_user = False  # Chosen by INSpECT, when opening a file
-        # Display the name as it is saved
-        self.user_cb.lineEdit().editingFinished.connect(
-            lambda: self.user_cb.setEditText(self.user))
+        self.user_cb.lineEdit().editingFinished.connect(self.user_entered)
         # Otherwise, the shortcuts of the labels would be typed in the name
         self.user_cb.lineEdit().returnPressed.connect(self.focus_cameras)
         self.user_cb.activated.connect(self.confirm_user)
@@ -273,11 +272,13 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def prev_seg(self):
-        self.seg_ix -= 1
+        if not self.order_for_user():
+            self.seg_ix -= 1
 
     @Slot()
     def next_seg(self):
-        self.seg_ix += 1
+        if not self.order_for_user():
+            self.seg_ix += 1
 
     @Slot()
     def choose_file(self):
@@ -309,7 +310,7 @@ class UI(QtWidgets.QMainWindow):
             categories = self.categories
         same_file = self.c_path == Path(new_path)
         self._vb = vb
-        self._order = self._full_order = crud.create_order(vb)
+        self._order = self._full_order = np.arange(len(vb.segments))  # Until the user is known
         self._filter = None
         self._c_seg_ix = 0
         self.c_path = Path(new_path)
@@ -318,12 +319,14 @@ class UI(QtWidgets.QMainWindow):
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
         self._has_version = False
-        self.update_counts()
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
         self.set_categories(categories)
         if not same_file:  # Otherwise, a previous version was restored
             self.forget_automatic_user()
         self.choose_single_user()
+        self._order = self._full_order = crud.create_order(vb, self.user)
+        self._order_user = self.user
+        self.update_counts()
         if not categories:
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
@@ -562,6 +565,7 @@ class UI(QtWidgets.QMainWindow):
             return
         if not self.has_user('The filter uses the labels of the current user.'):
             return
+        self.order_for_user()
         dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
                                    self._filter, self)
         if dialog.exec():
@@ -643,7 +647,35 @@ class UI(QtWidgets.QMainWindow):
     def confirm_user(self):
         "A name was chosen in the list, even if it is the same"
         self._automatic_user = False
+        self.order_for_user()
         self.focus_cameras()
+
+    @Slot()
+    def user_entered(self):
+        "The user has finished typing a name"
+        self.user_cb.setEditText(self.user)  # As it is saved
+        self.order_for_user()
+
+    def order_for_user(self) -> bool:
+        """
+        Show the snippets that are not labeled by the current user first, if the user has changed.
+
+        The current snippet stays on display if it is one of them. Return True if it has changed.
+        Not done for each letter of the name, as another snippet could be displayed each time.
+        """
+        if self._vb is None or self.user == self._order_user:
+            return False
+        self._order_user = self.user
+        current = self._order[self._c_seg_ix]
+        labeled = self._vb.segments_labeled_by(self.user)
+        self._order = self._full_order = crud.create_order(self._vb, self.user)
+        if labeled[current] and not all(labeled):
+            self.seg_ix = 0
+            return True
+        others = self._order[self._order != current]
+        self._order = self._full_order = np.insert(others, 0, current)
+        self._c_seg_ix = 0
+        return False
 
     @Slot()
     def change_user(self):
@@ -654,6 +686,8 @@ class UI(QtWidgets.QMainWindow):
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
         self.set_shortcuts()
+        if self._vb is not None:
+            self.update_counts()
 
     @Slot()
     def show_annotations(self):
@@ -679,7 +713,9 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
 
     def update_counts(self):
-        self.stats.set_counts(sum(self._vb.segments_have_annotations()), len(self._vb.segments))
+        "Number of snippets labeled by the current user, and list of the users"
+        n_labeled = sum(self._vb.segments_labeled_by(self.user)) if self.user else None
+        self.stats.set_counts(n_labeled, len(self._vb.segments))
         self.user_cb.set_users(self._vb.get_users())
 
     def save_annotations(self) -> bool:

@@ -126,8 +126,10 @@ def test_missing_video(tmp_path):
 # Order
 def test_order(make_vb):
     vb = make_vb([], [('me', 'd', ['move - walk'])], [], [('you', 'd', ['other - groom'])])
-    order = crud.create_order(vb)
-    assert set(order[:2]) == {0, 2} and set(order[2:]) == {1, 3}
+    for user, labeled in [('Me', {1}), ('you', {3}), ('', set())]:
+        order = crud.create_order(vb, user)
+        n = 4 - len(labeled)
+        assert set(order[:n]) == {0, 1, 2, 3} - labeled and set(order[n:]) == labeled
 
 
 # Annotations

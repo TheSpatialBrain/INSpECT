@@ -115,5 +115,9 @@ class VideoBase(_Model):
         self.labels = {cat.name: list(cat.labels) for cat in categories} or None
 
     def segments_have_annotations(self) -> List[bool]:
-        "Return a list of bool indicating if the segments are annotated."
+        "Return a list of bool indicating if the segments are annotated, by any user."
         return [s.has_annotations() for s in self.segments]
+
+    def segments_labeled_by(self, user: str) -> List[bool]:
+        "Return a list of bool indicating if the segments have labels from this user."
+        return [len(s.user_labels(user)) > 0 for s in self.segments]

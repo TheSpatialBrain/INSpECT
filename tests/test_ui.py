@@ -193,6 +193,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
         segment('a', [('me', 'd', ['walk', 'move - run']), ('you', 'd', ['move - walk'])]),
         segment('b', [('you', 'd', ['move - walk'])]),
         segment('c', [('you', 'd', ['other - groom'])])]}))
+    ui.seg_ix = 2  # The only one labeled by this user
     editor, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
     editor.delete_btn.click()
     assert '"move - walk"' in asked[0] and 'annotations of 2 snippets' in asked[0]
@@ -202,7 +203,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
         [('me', ['move - run'])], [], [('you', ['other - groom'])]]
-    assert ui.stats.c_count_lbl.text() == '2 / 3 (1 more to go)'
+    assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
     assert editor.selected() == ('move', '')
     # Including the changes made just before, in the same session
     click(ui, 'groom')
@@ -419,6 +420,51 @@ def test_navigation(ui, qtbot, segment, write_json):
     # Unlabeled segments first
     assert seen == [('b', []), ('b', []), ('c', []), ('a', ['move - walk']),
                     ('a', ['move - walk']), ('c', [])]
+
+
+def test_counts_and_order_depend_on_the_user(qtbot, ui, segment, write_json):
+    walk = ['move - walk']
+    marie, paul = ('marie', 'd', walk), ('paul', 'd', walk)
+    count = ui.stats.c_count_lbl
+    path = write_json({'segments': [
+        segment('a', [marie, paul]), segment('b', [marie]), segment('c', [paul]), segment('d')]})
+    ui.user_cb.setEditText('')
+    ui.open_file(path)
+    assert ui.c_seg.uid == 'a' and count.text() == '- / 4'
+    # The snippet does not change while typing the name
+    line = ui.user_cb.lineEdit()
+    qtbot.keyClicks(line, 'marie')
+    assert ui.c_seg.uid == 'a' and count.text() == '2 / 4 (2 more to go)'
+    qtbot.keyClick(line, Qt.Key_Return)
+    assert ui.c_seg.uid == 'c' and scroll(ui) == 'cdab'
+    # The current snippet is not labeled by the other user: it stays on display
+    ui.seg_ix = 3
+    ui.user_cb.setEditText('paul')
+    line.editingFinished.emit()
+    assert ui.c_seg.uid == 'b' and count.text() == '2 / 4 (2 more to go)'
+    assert scroll(ui) == 'bdac'
+    # Everything is labeled: stay on the same one
+    for ix in (0, 1):
+        ui.seg_ix = ix
+        click(ui, 'walk')
+    assert count.text() == '4 / 4 (0 more to go)'
+    ui.user_cb.setEditText('')
+    ui.order_for_user()
+    ui.seg_ix = 2
+    shown = ui.c_seg.uid
+    ui.user_cb.setEditText('paul')
+    line.editingFinished.emit()
+    assert ui.c_seg.uid == shown and ui.seg_ix == 0
+
+
+def test_next_snippet_before_leaving_the_user_field(ui, segment, write_json):
+    ui.open_file(write_json({'segments': [
+        segment('a', [('zoe', 'd', ['move - walk'])]), segment('b'), segment('c')]}))
+    ui.user_cb.setEditText('zoe')
+    ui.next_seg()  # Not skipped
+    assert ui.c_seg.uid == 'b'
+    ui.next_seg()
+    assert ui.c_seg.uid == 'c'
 
 
 def test_counts(ui, segment, write_json):
@@ -666,7 +712,6 @@ def test_user_names_are_not_case_sensitive(ui, qtbot, segment, write_json, monke
     ui.open_file(write_json({'segments': [
         segment('a', [('Marie', 'd1', ['move - walk']), ('MARIE', 'd2', ['other - groom'])]),
         segment('b')]}))
-    ui.next_seg()
     ui.user_cb.setEditText(' MaRie')
     assert ticked(ui) == ['move - walk', 'other - groom']
     click(ui, 'run')
@@ -832,6 +877,7 @@ def test_renaming_a_category(ui, segment, write_json):
     # Including annotations of previous versions, and the ones of other segments
     ui.open_file(write_json({'segments': [
         segment('a', [('me', 'd1', ['walk'])]), segment('b', [('you', 'd1', ['move - run'])])]}))
+    ui.next_seg()
     ui.label_editor.rename_category.emit('move', 'Locomotion')
     assert ticked(ui) == ['Locomotion - walk']
     assert saved(ui) == [('me', ['Locomotion - walk'])]
