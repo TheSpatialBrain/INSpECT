@@ -31,11 +31,11 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Annotation files can be created from a folder of snippets, whatever the names of the videos, and updated when snippets are added or moved.
 - Previous versions of an annotation file can be restored.
 - The functions about labels are in a menu, with keyboard shortcuts.
-- Categories can be renamed from the interface.
+- Labels and categories can be added, renamed and deleted in the same window. Annotations are updated.
 - There are no labels when INSpECT is launched. They come from the annotation file, or from the document that was imported.
 - An annotation file can not be created before the labels are defined.
 - A different number of frames between the cameras of a snippet is reported.
-- Segments with some given labels can not be shown first anymore: the ones without annotations always are.
+- Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
 - The window fits in smaller screens.

@@ -5,7 +5,7 @@ from datetime import datetime
 from functools import partial
 from getpass import getuser
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
@@ -46,8 +46,11 @@ class UI(QtWidgets.QMainWindow):
         self.categories: List[Category] = []
         # Annotations
         self._vb: Optional[VideoBase] = None
-        self._order: np.ndarray = np.array([], dtype=int)
+        self._order: np.ndarray = np.array([], dtype=int)  # Segments to show
         self._c_seg_ix = 0
+        # Order of all the segments, and filter which leads to the current one
+        self._full_order: np.ndarray = self._order
+        self._filter: Optional[ctrl.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
         self._signature = None  # Of the file as it was last read or saved
@@ -68,8 +71,9 @@ class UI(QtWidgets.QMainWindow):
         self.user_le = QtWidgets.QLineEdit(self)
         self.user_le.setPlaceholderText('User name')
         self.user_le.setText(getuser())
-        self.user_le.textChanged.connect(self.show_annotations)
-        self.label_add = ctrl.LabelCreator(self)
+        self.user_le.textChanged.connect(self.change_user)
+        self.label_editor = ctrl.LabelEditor(self)
+        self.connect_label_editor()
         self.menu_btn = ctrl.MenuButton(self)
         self.create_menu()
         top_bar_lyt.addWidget(self.menu_btn)
@@ -78,6 +82,7 @@ class UI(QtWidgets.QMainWindow):
         self.video_tabs = ctrl.MultiVid(self)
         self.player = ctrl.Player(self)
         self.stats = ctrl.Status(self)
+        self.stats.remove_filter.connect(self.remove_filter)
         left_lyt.addLayout(top_bar_lyt)
         left_lyt.addWidget(self.video_tabs, 1)
         left_lyt.addWidget(self.player)
@@ -147,6 +152,7 @@ class UI(QtWidgets.QMainWindow):
                               self.new_file)
         self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
         menu.addSeparator()
+        self.filter_action = add('&Filter the snippets by labels...', 'Ctrl+F', self.choose_filter)
         self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
         self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
         self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
@@ -161,6 +167,7 @@ class UI(QtWidgets.QMainWindow):
         self.new_action.setText('&New annotation file from a snippets folder...' if has_labels else
                                 '&New annotation file (import labels first)')
         self.edit_labels_action.setEnabled(has_labels)
+        self.filter_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.restore_action.setEnabled(has_file)
 
@@ -207,6 +214,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = value
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
+        self.show_filter()
         self.display_segment()
 
     @Slot()
@@ -239,7 +247,8 @@ class UI(QtWidgets.QMainWindow):
             # are added to the file when it is saved
             categories = self.categories
         self._vb = vb
-        self._order = crud.create_order(vb)
+        self._order = self._full_order = crud.create_order(vb)
+        self._filter = None
         self._c_seg_ix = 0
         self.c_path = Path(new_path)
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
@@ -259,7 +268,8 @@ class UI(QtWidgets.QMainWindow):
             return False
         self._vb = None
         self.c_path = None
-        self._order = np.array([], dtype=int)
+        self._order = self._full_order = np.array([], dtype=int)
+        self._filter = None
         self._c_seg_ix = 0
         self.video_reader.close()
         self.video_tabs.set_cameras([])
@@ -384,6 +394,7 @@ class UI(QtWidgets.QMainWindow):
         snippets = self.read_folder(folder, names)
         if snippets is None:
             return
+        self.remove_filter()  # It would hide the new snippets
         try:
             update = update_from_snippets(self._vb, snippets, self.c_path.parent)
         except ValueError as e:
@@ -395,7 +406,7 @@ class UI(QtWidgets.QMainWindow):
             self.save_annotations()
         # The new snippets are the next ones without annotations
         new = np.random.permutation(np.arange(n_before, len(self._vb.segments)))
-        self._order = np.insert(self._order, self._c_seg_ix + 1, new)
+        self._order = self._full_order = np.insert(self._order, self._c_seg_ix + 1, new)
         self.update_counts()
         if update.moved:
             self.display_segment()
@@ -439,7 +450,63 @@ class UI(QtWidgets.QMainWindow):
         if uid in shown:
             self.seg_ix = shown.index(uid)
 
+    # Filter
+    @Slot()
+    def choose_filter(self):
+        "Let the user choose which snippets to show, from their labels"
+        if self._vb is None or not self.categories:
+            return
+        dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
+                                   self._filter, self)
+        if dialog.exec():
+            self.apply_filter(dialog.filter())
+        dialog.deleteLater()
+
+    def matching_segments(self, label_filter: ctrl.LabelFilter) -> List[int]:
+        return crud.filter_segments(self._vb, self.categories, self.user_le.text(),
+                                    label_filter.labels, label_filter.match_all)
+
+    def apply_filter(self, label_filter: ctrl.LabelFilter):
+        "Only show the snippets that match the filter. Nothing changes if there are none"
+        matching = self.matching_segments(label_filter)
+        if not matching:
+            log.warning(f'No snippet has {label_filter.describe()}')
+            return
+        self._filter = label_filter
+        log.info(f'Filter: {len(matching)} snippets with {label_filter.describe()}')
+        self.change_order(self._full_order[np.isin(self._full_order, matching)])
+
+    @Slot()
+    def remove_filter(self):
+        if self._filter is not None:
+            self._filter = None
+            log.info('Filter removed: all the snippets are shown')
+            self.change_order(self._full_order)
+
+    def change_order(self, order: np.ndarray):
+        "Stay on the same snippet if possible"
+        current = self._order[self._c_seg_ix]
+        self._order = order
+        position = np.flatnonzero(order == current)
+        if len(position) == 0:
+            self.seg_ix = 0
+        else:  # Without restarting the videos
+            self._c_seg_ix = int(position[0])
+            self.show_filter()
+
+    def show_filter(self):
+        if self._filter is None:
+            self.stats.set_filter('')
+        else:
+            self.stats.set_filter(f'Filter: {self._c_seg_ix + 1} / {len(self._order)} with '
+                                  f'{self._filter.describe()}')
+
     # Annotations
+    @Slot()
+    def change_user(self):
+        self.remove_filter()  # It depends on the annotations of the user
+        self.show_annotations()
+
     @Slot()
     def show_annotations(self):
         "Tick the labels that the current user gave to the current segment"
@@ -533,8 +600,8 @@ class UI(QtWidgets.QMainWindow):
             self.show_error('Can not import the labels', e)
             return
         if self._vb is not None and self.categories:
-            replace = self.ask_replace_labels()
-            if replace is None or (not replace and not self.close_file()):
+            # The labels of a project are only changed with the label editor
+            if not self.confirm_new_project() or not self.close_file():
                 return
         n_labels = sum(len(cat.labels) for cat in categories)
         log.info(f'Labels imported from {source}: {n_labels} labels, {len(categories)} categories')
@@ -543,56 +610,104 @@ class UI(QtWidgets.QMainWindow):
             self.set_categories(categories)
             log.info('Next step: "New annotation file from a snippets folder", in the menu')
             return
-        # Annotations of previous versions, with the labels used until now
-        crud.add_categories(self._vb, self.categories)
+        # File from a previous version, without labels
         self.set_categories(categories)
         self._unsaved = True
-        self._has_version = False  # To be able to go back to the previous labels
         self.save_annotations()
         self.warn_undefined_labels()
 
-    def ask_replace_labels(self) -> Optional[bool]:
-        "What to do with the open file. True: replace its labels, False: new project, None: cancel"
+    def confirm_new_project(self) -> bool:
         box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle('Import labels')
-        box.setText('What are these labels for?\n\n'
-                    f'If you replace the labels of {self.c_path.name}, '
-                    'its annotations are kept, but the ones whose label is not in the document '
-                    'are not displayed anymore.')
+        box.setWindowTitle('Start a new project?')
+        box.setText(f'{self.c_path.name} is open, and already has its own labels.\n\n'
+                    'Do you want to close it and start a new project with the labels of this '
+                    'document? The annotations are already saved.\n\n'
+                    'To change the labels of the current project, use "Edit labels" instead.')
         new = box.addButton('Start a new project', QtWidgets.QMessageBox.AcceptRole)
-        replace = box.addButton(f'Replace the labels of {self.c_path.name}',
-                                QtWidgets.QMessageBox.DestructiveRole)
-        box.addButton(QtWidgets.QMessageBox.Cancel)
-        box.setDefaultButton(new)
+        box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.Cancel))
         box.exec()
-        if box.clickedButton() == replace:
-            return True
-        return False if box.clickedButton() == new else None
+        return box.clickedButton() == new
 
     @Slot()
     def edit_labels(self):
-        r = self.label_add.edit_label(self.categories)
-        if r is None:
-            return
-        cat, old_label, new_name = r
-        # Before the edition, which could make some of them ambiguous
-        if self._vb is not None and crud.add_categories(self._vb, self.categories):
-            self._unsaved = True
+        self.label_editor.show_categories(self.categories)
+        self.label_editor.exec()
+
+    def connect_label_editor(self):
+        editor = self.label_editor
+        editor.add_category.connect(lambda name: self.change_labels(
+            lambda: crud.create_category(self.categories, name), (name, '')))
+        editor.add_label.connect(lambda category, label: self.change_labels(
+            lambda: crud.create_label(self.categories, category, label), (category, label)))
+        editor.rename_category.connect(lambda old, new: self.change_labels(
+            lambda: crud.rename_category(self.categories, self._vb, old, new), (new, '')))
+        editor.rename_label.connect(lambda category, old, new: self.change_labels(
+            lambda: crud.rename_label(self.categories, self._vb, category, old, new),
+            (category, new)))
+        editor.delete_category.connect(self.delete_category)
+        editor.delete_label.connect(self.delete_label)
+
+    def change_labels(self, change: Callable, select: Tuple[str, str], delete: bool = False):
+        """
+        Make a change to the labels and to the annotations, and save them.
+
+        Parameters
+        ----------
+        change: function
+            Function without arguments which makes the change. Raises a ValueError if not possible
+        select: tuple of str
+            Category and label to select in the label editor afterwards
+        delete: bool
+            Save the current version in the history, to be able to go back to it
+        """
+        if self._vb is not None:
+            # Annotations of previous versions, before a change that could make them ambiguous
+            crud.add_categories(self._vb, self.categories)
         try:
-            if old_label == '':
-                crud.create_label(self.categories, cat, new_name)
-            else:
-                if old_label is None:
-                    crud.rename_category(self.categories, self._vb, cat, new_name)
-                else:
-                    crud.rename_label(self.categories, self._vb, cat, old_label, new_name)
+            change()
         except ValueError as e:
             self.show_error('Can not make this change', e)
             return
+        if self._filter is not None:
+            existing = {full for cat in self.categories for full in cat.full_labels()}
+            if not existing.issuperset(self._filter.labels):
+                self.remove_filter()
         self.set_categories(self.categories)
+        self.label_editor.show_categories(self.categories, select)
         if self._vb is not None:
             self._unsaved = True
+            if delete:
+                self._has_version = False
             self.save_annotations()
+            self.update_counts()
+
+    def delete_label(self, category: str, label: str):
+        full_label = f'{category} - {label}'
+        if self.confirm_delete(f'the label "{full_label}"', [full_label]):
+            self.change_labels(
+                lambda: crud.delete_label(self.categories, self._vb, category, label),
+                (category, ''), delete=True)
+
+    def delete_category(self, category: str):
+        cat = crud.find_category(self.categories, category)[1]
+        if self.confirm_delete(f'the category "{category}" and its {len(cat.labels)} labels',
+                               cat.full_labels()):
+            self.change_labels(
+                lambda: crud.delete_category(self.categories, self._vb, category), ('', ''),
+                delete=True)
+
+    def confirm_delete(self, what: str, full_labels: List[str]) -> bool:
+        if self._vb is not None:
+            crud.add_categories(self._vb, self.categories)
+        n_snippets = crud.count_snippets(self._vb, full_labels)
+        text = f'Delete {what}?'
+        if n_snippets > 0:
+            text += (f'\n\nThis also removes the annotations of {n_snippets} snippet'
+                     f'{"s" * (n_snippets > 1)}, for all the users. To cancel afterwards, use '
+                     '"Restore a previous version".')
+        Box = QtWidgets.QMessageBox
+        return Box.question(self.label_editor, 'Delete', text, Box.Yes | Box.No,
+                            Box.No) == Box.Yes
 
     def get_labels_ticked(self) -> List[str]:
         """Return the full labels ("category - label") that are currently ticked."""

@@ -272,3 +272,45 @@ def test_restore_a_version_about_to_be_deleted(make_vb, tmp_path):
     crud.restore_version(path, crud.list_versions(path)[1])
     assert content(crud.load_videobase(path).segments[0])[0][2] == ['1']
     assert len(crud.list_versions(path)) == crud.MAX_VERSIONS + 1
+
+
+def test_create_category(categories):
+    crud.create_category(categories, 'new')
+    assert (categories[2].name, categories[2].labels) == ('new', [])
+    for name in ['move', ' ']:
+        with pytest.raises(ValueError):
+            crud.create_category(categories, name)
+
+
+def test_delete_label_and_category(categories, make_vb):
+    crud.create_label(categories, 'other', 'walk')
+    vb = make_vb([('me', 'd1', ['move - walk', 'other - walk']), ('you', 'd', ['move - walk'])],
+                 [('me', 'd1', ['move - run']), ('me', 'd2', ['other - groom'])])
+    assert crud.count_snippets(vb, ['move - walk']) == 1
+    crud.delete_label(categories, vb, 'move', 'walk')
+    assert [c.labels for c in categories] == [['run'], ['groom', 'walk']]
+    assert [content(s) for s in vb.segments] == [
+        [('me', 'd1', ['other - walk'])],
+        [('me', 'd1', ['move - run']), ('me', 'd2', ['other - groom'])]]
+    assert crud.count_snippets(vb, ['other - walk', 'other - groom']) == 2
+    crud.delete_category(categories, vb, 'other')
+    assert [c.name for c in categories] == ['move']
+    assert [content(s) for s in vb.segments] == [[], [('me', 'd1', ['move - run'])]]
+    with pytest.raises(ValueError):
+        crud.delete_label(categories, vb, 'move', 'unknown')
+    with pytest.raises(ValueError):
+        crud.delete_category(categories, vb, 'other')
+    crud.delete_category(categories, None, 'move')
+    assert categories == []
+
+
+@pytest.mark.parametrize('labels, match_all, expected', [
+    (['move - walk'], True, [0, 1]),
+    (['move - walk', 'other - groom'], True, [1]),
+    (['move - walk', 'other - groom'], False, [0, 1, 2]),
+    (['move - run'], False, [])])
+def test_filter_segments(categories, make_vb, labels, match_all, expected):
+    vb = make_vb([('me', 'd', ['walk'])],
+                 [('me', 'd1', ['move - walk']), ('me', 'd2', ['other - groom'])],
+                 [('me', 'd', ['other - groom']), ('you', 'd', ['move - walk'])], [])
+    assert crud.filter_segments(vb, categories, 'me', labels, match_all) == expected

@@ -1,12 +1,11 @@
 import logging
 from functools import partial
 from pathlib import Path
-from typing import Iterable, List, NamedTuple, Optional
+from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
-from core.crud import find_category
 from core.models import Category
 
 
@@ -234,6 +233,10 @@ class LabelPanel(QtWidgets.QWidget):
         for gp in self.groups.values():
             gp.set_checked(labels)
 
+    def checked_labels(self) -> List[str]:
+        "Full labels that are checked"
+        return [label for gp in self.groups.values() for label in gp.checked_labels()]
+
 
 class MenuButton(QtWidgets.QToolButton):
     """Button with three lines, which opens a menu"""
@@ -378,78 +381,209 @@ class NoLabels(QtWidgets.QWidget):
         self.setMinimumWidth(350)
 
 
-class LabelEdit(NamedTuple):
-    category: str
-    label: Optional[str]  # Label to rename, empty to add a new one, None to rename the category
-    new_name: str
+class LabelEditor(QtWidgets.QDialog):
+    """
+    List of the categories and labels, with buttons to change them.
 
+    This dialog only asks for changes: `show_categories` has to be called once they are done.
+    """
+    add_category = Signal(str)
+    add_label = Signal(str, str)  # Category, label
+    rename_category = Signal(str, str)  # Old name, new name
+    rename_label = Signal(str, str, str)  # Category, old name, new name
+    delete_category = Signal(str)
+    delete_label = Signal(str, str)  # Category, label
 
-class LabelCreator(QtWidgets.QDialog):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Edit labels')
-        self._categories: List[Category] = []
-        main_lyt = QtWidgets.QVBoxLayout(self)
-        self.tabs = QtWidgets.QTabWidget(self)
-        self.tabs.setUsesScrollButtons(False)  # Wide enough to display all the tabs
-        # Add or rename a label
-        label_wdg = QtWidgets.QWidget()
-        label_lyt = QtWidgets.QFormLayout(label_wdg)
-        self.cat_cb = QtWidgets.QComboBox(self)
-        self.labels_cb = QtWidgets.QComboBox(self)
-        self.label_le = QtWidgets.QLineEdit(self)
-        self.cat_cb.currentTextChanged.connect(self.category_changed)
-        self.cat_cb.setEditable(True)
-        label_lyt.addRow('Category', self.cat_cb)
-        label_lyt.addRow('Old label', self.labels_cb)
-        label_lyt.addRow('Label', self.label_le)
-        self.tabs.addTab(label_wdg, 'Add or rename a label')
-        # Rename a category
-        category_wdg = QtWidgets.QWidget()
-        category_lyt = QtWidgets.QFormLayout(category_wdg)
-        self.old_cat_cb = QtWidgets.QComboBox(self)
-        self.new_cat_le = QtWidgets.QLineEdit(self)
-        category_lyt.addRow('Category', self.old_cat_cb)
-        category_lyt.addRow('New name', self.new_cat_le)
-        self.tabs.addTab(category_wdg, 'Rename a category')
-        btn_lyt = QtWidgets.QHBoxLayout()
-        self.cancel_btn = QtWidgets.QPushButton('&Cancel')
-        self.ok_btn = QtWidgets.QPushButton('&Apply')
-        self.ok_btn.setDefault(True)
-        self.cancel_btn.clicked.connect(self.reject)
-        self.ok_btn.clicked.connect(self.accept)
-        btn_lyt.addWidget(self.cancel_btn)
-        btn_lyt.addWidget(self.ok_btn)
-        main_lyt.addWidget(self.tabs)
-        main_lyt.addLayout(btn_lyt)
+        self.tree = QtWidgets.QTreeWidget(self)
+        self.tree.setHeaderHidden(True)
+        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.currentItemChanged.connect(self.update_buttons)
+        self.tree.itemDoubleClicked.connect(self.rename_clicked)
+        info = QtWidgets.QLabel('Changes are applied immediately, to the labels and to the '
+                                'existing annotations.')
+        info.setWordWrap(True)
+        self.add_category_btn = QtWidgets.QPushButton('Add a &category...')
+        self.add_label_btn = QtWidgets.QPushButton('Add a &label...')
+        self.rename_btn = QtWidgets.QPushButton('&Rename...')
+        self.delete_btn = QtWidgets.QPushButton('&Delete...')
+        self.close_btn = QtWidgets.QPushButton('Close')
+        self.add_category_btn.clicked.connect(self.add_category_clicked)
+        self.add_label_btn.clicked.connect(self.add_label_clicked)
+        self.rename_btn.clicked.connect(self.rename_clicked)
+        self.delete_btn.clicked.connect(self.delete_clicked)
+        self.close_btn.clicked.connect(self.accept)
+        btn_lyt = QtWidgets.QVBoxLayout()
+        for btn in (self.add_category_btn, self.add_label_btn, self.rename_btn, self.delete_btn):
+            btn.setAutoDefault(False)
+            btn_lyt.addWidget(btn)
+        btn_lyt.addStretch()
+        btn_lyt.addWidget(self.close_btn)
+        lyt = QtWidgets.QGridLayout(self)
+        lyt.addWidget(info, 0, 0, 1, 2)
+        lyt.addWidget(self.tree, 1, 0)
+        lyt.addLayout(btn_lyt, 1, 1)
+        self.resize(520, 600)
 
-    def category_changed(self, cat_name):
-        self.labels_cb.clear()
-        self.labels_cb.addItem('')
-        r = find_category(self._categories, cat_name)
-        if r is None:
+    def show_categories(self, categories: List[Category], select: Tuple[str, str] = ('', '')):
+        "Display these categories, and select a (category, label), or a (category, empty label)"
+        self.tree.clear()
+        for cat in categories:
+            item = QtWidgets.QTreeWidgetItem(self.tree, [cat.name])
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
+            items = {'': item}
+            items.update({lb: QtWidgets.QTreeWidgetItem(item, [lb]) for lb in cat.labels})
+            if cat.name == select[0]:
+                self.tree.setCurrentItem(items.get(select[1], item))
+        self.tree.expandAll()
+        self.tree.scrollToItem(self.tree.currentItem())
+        self.update_buttons()
+
+    def selected(self) -> Tuple[str, str]:
+        "Selected (category, label). The label is empty for a category, and both if there is none"
+        item = self.tree.currentItem()
+        if item is None:
+            return '', ''
+        if item.parent() is None:
+            return item.text(0), ''
+        return item.parent().text(0), item.text(0)
+
+    @Slot()
+    def update_buttons(self):
+        category, _ = self.selected()
+        for btn in (self.add_label_btn, self.rename_btn, self.delete_btn):
+            btn.setEnabled(category != '')
+
+    def ask_name(self, title: str, text: str, name: str = '') -> str:
+        "Return an empty name if the user cancels, or does not change anything"
+        new_name, accepted = QtWidgets.QInputDialog.getText(
+            self, title, text, QtWidgets.QLineEdit.Normal, name)
+        new_name = new_name.strip()
+        return new_name if accepted and new_name != name else ''
+
+    @Slot()
+    def add_category_clicked(self):
+        name = self.ask_name('Add a category', 'Name of the new category:')
+        if name:
+            self.add_category.emit(name)
+
+    @Slot()
+    def add_label_clicked(self):
+        category, _ = self.selected()
+        name = self.ask_name('Add a label', f'Name of the new label, in {category}:')
+        if name:
+            self.add_label.emit(category, name)
+
+    @Slot()
+    def rename_clicked(self):
+        category, label = self.selected()
+        if not category:
             return
-        _, cat = r
-        self.labels_cb.addItems(cat.labels)
+        name = self.ask_name('Rename', f'New name of {label or category}:', label or category)
+        if name and label:
+            self.rename_label.emit(category, label, name)
+        elif name:
+            self.rename_category.emit(category, name)
 
-    def edit_label(self, categories: List[Category]) -> Optional[LabelEdit]:
-        "Return the edition to make, or None if the user cancels"
-        self._categories = categories
-        self.tabs.setCurrentIndex(0)
-        for cb in (self.cat_cb, self.old_cat_cb):
-            cb.clear()
-            cb.addItems([cat.name for cat in categories])
-        self.label_le.clear()
-        self.new_cat_le.clear()
-        if not self.exec():
-            return None
-        if self.tabs.currentIndex() == 1:
-            return LabelEdit(self.old_cat_cb.currentText(), None, self.new_cat_le.text().strip())
-        return LabelEdit(self.cat_cb.currentText().strip(), self.labels_cb.currentText(),
-                         self.label_le.text().strip())
+    @Slot()
+    def delete_clicked(self):
+        category, label = self.selected()
+        if label:
+            self.delete_label.emit(category, label)
+        else:
+            self.delete_category.emit(category)
+
+
+class LabelFilter(NamedTuple):
+    labels: List[str]  # Full labels ("category - label")
+    match_all: bool  # Otherwise, at least one
+
+    def describe(self) -> str:
+        if len(self.labels) == 1:
+            return self.labels[0]
+        return ('all of ' if self.match_all else 'any of ') + ', '.join(self.labels)
+
+
+class FilterDialog(QtWidgets.QDialog):
+    """
+    Choice of the labels that the snippets must have to be displayed.
+
+    Parameters
+    ----------
+    categories: list of Category
+    count: function
+        Returns the number of snippets that match a LabelFilter
+    current: LabelFilter, optional
+        Filter to display when the dialog opens
+    """
+
+    def __init__(self, categories: List[Category], count: Callable[[LabelFilter], int],
+                 current: Optional[LabelFilter] = None,
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Filter the snippets')
+        self._count = count
+        self.panel = LabelPanel(categories)
+        area = QtWidgets.QScrollArea()
+        area.setWidget(self.panel)
+        area.setWidgetResizable(True)
+        area.setMinimumWidth(self.panel.sizeHint().width() + 30)
+        self.all_btn = QtWidgets.QRadioButton('&All of these labels')
+        self.any_btn = QtWidgets.QRadioButton('At &least one of these labels')
+        self.result_lbl = QtWidgets.QLabel()
+        self.apply_btn = QtWidgets.QPushButton('Apply &filter')
+        self.apply_btn.setDefault(True)
+        self.cancel_btn = QtWidgets.QPushButton('&Cancel')
+        self.all_btn.setChecked(current is None or current.match_all)
+        self.any_btn.setChecked(current is not None and not current.match_all)
+        if current is not None:
+            self.panel.set_checked(current.labels)
+        self.panel.label_toggled.connect(self.update_result)
+        self.all_btn.toggled.connect(self.update_result)
+        self.apply_btn.clicked.connect(self.accept)
+        self.cancel_btn.clicked.connect(self.reject)
+        choice_lyt = QtWidgets.QHBoxLayout()
+        choice_lyt.addWidget(QtWidgets.QLabel('Only show the snippets with:'))
+        choice_lyt.addWidget(self.all_btn)
+        choice_lyt.addWidget(self.any_btn)
+        choice_lyt.addStretch()
+        btn_lyt = QtWidgets.QHBoxLayout()
+        btn_lyt.addWidget(self.result_lbl)
+        btn_lyt.addStretch()
+        btn_lyt.addWidget(self.cancel_btn)
+        btn_lyt.addWidget(self.apply_btn)
+        lyt = QtWidgets.QVBoxLayout(self)
+        lyt.addLayout(choice_lyt)
+        lyt.addWidget(area)
+        lyt.addLayout(btn_lyt)
+        self.resize(self.sizeHint().width(), 850)
+        self.update_result()
+
+    def filter(self) -> LabelFilter:
+        return LabelFilter(self.panel.checked_labels(), self.all_btn.isChecked())
+
+    @Slot()
+    def update_result(self):
+        "Display the number of matching snippets. There must be some to apply the filter"
+        chosen = self.filter()
+        n_matching = self._count(chosen) if chosen.labels else 0
+        self.apply_btn.setEnabled(n_matching > 0)
+        if not chosen.labels:
+            text = 'Check at least one label'
+        elif n_matching == 0:
+            text = '<b>No snippet matches</b>'
+        else:
+            text = f'{n_matching} snippet{"s" * (n_matching > 1)} match{"es" * (n_matching == 1)}'
+        self.result_lbl.setText(text)
 
 
 class Status(QtWidgets.QWidget):
+    remove_filter = Signal()
+
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         h_lyt = QtWidgets.QHBoxLayout(self)
@@ -460,7 +594,22 @@ class Status(QtWidgets.QWidget):
         h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
-        h_lyt.addStretch()
+        h_lyt.addSpacing(50)
+        self.filter_lbl = QtWidgets.QLabel(self)
+        # Does not make the window wider if the text is long
+        self.filter_lbl.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                                      QtWidgets.QSizePolicy.Preferred)
+        self.filter_btn = QtWidgets.QPushButton('Remove filter')
+        self.filter_btn.clicked.connect(self.remove_filter)
+        self.filter_btn.hide()
+        h_lyt.addWidget(self.filter_lbl, 1)
+        h_lyt.addWidget(self.filter_btn)
+
+    def set_filter(self, text: str):
+        "Describe the current filter. Empty if there is none"
+        self.filter_lbl.setText(text)
+        self.filter_lbl.setToolTip(text)
+        self.filter_btn.setVisible(text != '')
 
     def set_counts(self, n_labeled: int, n_total: int):
         self.c_count_lbl.setText(f'{n_labeled} / {n_total}')

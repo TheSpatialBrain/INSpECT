@@ -123,6 +123,15 @@ To continue later, open the same annotation file with the `Choose...` button. It
 5. Check or uncheck labels to annotate the snippet
 6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
 
+### <a name="filter"></a> Only displaying some snippets
+
+To review the snippets that have some given labels, use `Filter the snippets by labels` in the [menu](#menu). Check the labels, choose if the snippets must have **all of them** or **at least one of them**, and click on `Apply filter`. The number of matching snippets is displayed while you choose: if there are none, the filter can not be applied.
+
+* Only the matching snippets are then displayed with `Previous` and `Next`. The filter, and your position, are written below the videos
+* The filter uses the labels of the current user. It is removed if you change the user name
+* If you uncheck a label that is part of the filter, the snippet stays in the list until you apply a filter again
+* Click on `Remove filter` to go back to all the snippets
+
 ### Console
 
 INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder, errors... Drag its upper edge to change its size. The text can be selected and copied, e.g. to report a problem.
@@ -138,7 +147,8 @@ The menu opens with the ☰ button, at the top left of the window:
 | Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
 | New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file), once there are labels |
 | Open an annotation file | `Ctrl+O` | Same as the `Choose...` button |
-| Edit labels | `Ctrl+E` | [Add or rename labels, rename categories](#label_edit) |
+| Filter the snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
+| Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
 | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
 | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
 | Help | `F1` | Open this page |
@@ -219,7 +229,7 @@ Labels are the boxes that you can check. They are organized by categories, and a
 * **For a new project**, write them in a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`), and use `Import labels from a document`. They are saved in the annotation file when you create it, and the document is then unnecessary
 * **For an existing project**, open its annotation file: its labels are displayed
 
-If you import labels while an annotation file is open, INSpECT asks if you want to start a new project, or to replace the labels of this file. If you replace them, the annotations are kept, but the ones whose label is not in the document are not displayed anymore. The console lists these labels.
+If you import labels while an annotation file is open, INSpECT asks if you want to close it and start a new project. The labels of the open file are never replaced: [edit them](#label_edit) instead.
 
 ### Mandatory structure of the documents
 
@@ -246,19 +256,18 @@ If the structure is not valid, nothing is imported and the problems are listed w
 
 ##  <a name="label_edit"></a> Editing labels
 
-Labels are organized by categories. There are multiple categories, and multiple label per category.
-All label editing happens in the dialog box opened with `Edit labels`, in the [menu](#menu). Changes are saved in the annotation file, but not in the document from which the labels were imported.
+Use `Edit labels`, in the [menu](#menu), to change the labels of the project, before or after creating the annotation file. The window displays the categories and their labels. Select one of them, then use the buttons:
 
-In the `Add or rename a label` tab:
-* To rename a label, choose its category, and its current name in the `Old label` combobox. Set a new name below in the `Label` line.
-* To generate a new label, leave the `Old label` selector empty. Set a new name.
-* To create a new category, type its name in the `Category` field, and set the name of its first label.
+* `Add a category`
+* `Add a label`, to the selected category
+* `Rename` the selected category or label, or double-click on it
+* `Delete` the selected category or label. If it was used, INSpECT displays the number of snippets and asks for a confirmation, as **the annotations are deleted too**
 
-In the `Rename a category` tab, choose the category and set its new name.
+Changes are immediately saved in the annotation file, both in its list of labels and in the annotations of all the users. They are not made in the document from which the labels were imported, nor in other annotation files.
 
 The same label can be used in different categories, but not twice in the same one. The name of a category must be unique.
 
-When a label or a category is renamed, all the annotations of the annotation file which is currently open are updated, for all users. **Other annotation files are not updated**: each annotation file has its own labels.
+The file is saved in the [history](#history) before each deletion. If you delete something by mistake, use `Restore a previous version`.
 
 ## <a name="annotation_file"></a> Annotation file
 
@@ -274,7 +283,7 @@ rearing_annotations.json                          Current annotations
 .rearing_annotations_2026_12_23-17_30_12.json     Before the changes made from 17:30 on December 23
 ```
 
-A copy is also made before an update from a folder, before replacing the labels, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
+A copy is also made before an update from a folder, before deleting a label or a category, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
 To go back to a previous version, use `Restore a previous version` in the [menu](#menu). The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
 
