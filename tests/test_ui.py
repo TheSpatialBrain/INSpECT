@@ -10,7 +10,8 @@ from core import about, crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
-from gui.controls import AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, VideoTab
+from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, ShortcutDialog,
+                          VideoTab)
 from gui.ui import UI
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -31,6 +32,14 @@ def errors(monkeypatch):
     "Error messages shown to the user"
     shown = []
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: shown.append(args[1:]))
+    return shown
+
+
+@pytest.fixture(autouse=True)
+def warnings(monkeypatch):
+    "Warnings shown to the user"
+    shown = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'warning', lambda *args: shown.append(args[1:]))
     return shown
 
 
@@ -192,7 +201,8 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
         [('me', ['move - run'])], [], [('you', ['other - groom'])]]
-    assert ui.stats.c_count_lbl.text() == '2 / 3' and editor.selected() == ('move', '')
+    assert ui.stats.c_count_lbl.text() == '2 / 3 (1 more to go)'
+    assert editor.selected() == ('move', '')
     # Including the changes made just before, in the same session
     click(ui, 'groom')
     editor, asked = use_editor(ui, monkeypatch, 'other')
@@ -276,7 +286,7 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     assert ui.c_seg.uid == 'a' and scroll(ui) == 'ab'
     ui.stats.filter_btn.click()
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
-    assert ui.stats.c_count_lbl.text() == '2 / 4' and errors == []
+    assert ui.stats.c_count_lbl.text() == '2 / 4 (2 more to go)' and errors == []
 
 
 def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
@@ -413,9 +423,9 @@ def test_navigation(ui, qtbot, segment, write_json):
 def test_counts(ui, segment, write_json):
     ui.open_file(write_json({'segments': [
         segment('a', [('me', 'd', ['walk'])]), segment('b'), segment('c', [('me', 'd', ['x'])])]}))
-    assert ui.stats.c_count_lbl.text() == '2 / 3'
+    assert ui.stats.c_count_lbl.text() == '2 / 3 (1 more to go)'
     click(ui, 'groom')
-    assert ui.stats.c_count_lbl.text() == '3 / 3'
+    assert ui.stats.c_count_lbl.text() == '3 / 3 (0 more to go)'
 
 
 @pytest.mark.parametrize('content', [{'segments': []}, {'wrong': 1}])
@@ -441,11 +451,14 @@ def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
     assert tabs.count() == 3
 
 
-def test_missing_video(ui, segment, write_json, videos):
+def test_missing_video(ui, segment, write_json, videos, warnings):
     ui.open_file(write_json({'segments': [
         segment('a', files=[videos[0], 'missing.avi']), segment('b', files=['missing.avi']),
         segment('c')]}))
     assert 'missing.avi' in ui.statusBar().currentMessage()
+    # All the videos are checked when opening the file
+    assert len(warnings) == 1 and '2 of the 6 videos' in warnings[0][1]
+    assert '2 of the 6 videos' in ui.console.toPlainText()
     assert ui.video_reader.playing
     ui.next_seg()
     assert not ui.video_reader.playing
@@ -751,7 +764,7 @@ def test_renaming_a_category(ui, segment, write_json):
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 10  # Including one without shortcut
+    assert len(set(shortcuts)) == len(actions) == 11  # Including one without shortcut
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
@@ -825,7 +838,7 @@ def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, None)
     assert len(crud.list_versions(ui.c_path)) == 2
     assert ui.c_seg.uid == 'a-cam_' and ticked(ui) == ['move - walk']
-    assert ui.stats.c_count_lbl.text() == '1 / 3'
+    assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
     ui.next_seg()
     assert ui.c_seg.uid == 'b-cam_'
     click(ui, 'run')
@@ -899,3 +912,156 @@ def test_console(ui, qtbot, tmp_path, errors):
     ui.setAttribute(Qt.WA_DeleteOnClose, False)
     ui.close()
     assert len(log.handlers) == n_handlers - 1
+
+
+def test_no_warning_if_all_the_videos_are_found(ui, segment, write_json, warnings):
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    assert warnings == []
+
+
+def test_layout(ui, qtbot, segment, write_json):
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    qtbot.wait(50)
+
+    def right(widget):
+        return widget.mapTo(ui, widget.rect().topRight()).x()
+    tabs = ui.video_tabs.tabs
+    assert right(ui.user_le) == right(tabs)
+    assert abs(right(ui.user_le) - right(tabs.currentWidget().display)) <= 3
+    # The limit between the videos and the controls can be moved
+    height = tabs.height()
+    top, bottom = ui.left_splitter.sizes()
+    ui.left_splitter.setSizes([top - 100, bottom + 100])
+    qtbot.wait(50)
+    assert tabs.height() == height - 100
+
+
+def use_shortcuts(ui, monkeypatch, qtbot, keys, save=True):
+    """
+    Click on labels and press a key (or a key with modifiers) for each of them.
+    Return the messages of the dialog.
+    """
+    messages = []
+
+    def fill(dialog):
+        dialog.show()
+        for full_label, key in keys:
+            dialog.labels[full_label].click()
+            key, modifiers = key if isinstance(key, tuple) else (key, Qt.NoModifier)
+            qtbot.keyClick(dialog, key, modifiers)
+            messages.append(dialog.message_lbl.text())
+        dialog.hide()
+        return save
+    monkeypatch.setattr(ShortcutDialog, 'exec', fill)
+    ui.shortcuts_action.trigger()
+    return messages
+
+
+def file_shortcuts(ui):
+    return json.loads(ui.c_path.read_text())['shortcuts']
+
+
+def checkbox_text(ui, category, label):
+    return ui.panel.groups[category].checkboxes[label].text()
+
+
+def test_shortcuts(ui, qtbot, segment, write_json, monkeypatch):
+    walk, run, groom = 'move - walk', 'move - run', 'other - groom'
+    assert not ui.shortcuts_action.isEnabled()
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    use_shortcuts(ui, monkeypatch, qtbot, [(walk, Qt.Key_W)], save=False)
+    assert checkbox_text(ui, 'move', 'walk') == 'walk' and crud.list_versions(ui.c_path) == []
+    use_shortcuts(ui, monkeypatch, qtbot, [
+        (walk, Qt.Key_W), (run, (Qt.Key_W, Qt.ShiftModifier)), (groom, Qt.Key_5)])
+    assert file_shortcuts(ui) == {walk: 'W', run: 'Shift+W', groom: '5'}
+    assert checkbox_text(ui, 'move', 'run') == 'run  [Shift+W]'
+
+    # Wherever the focus is, including in the texts that can not be edited
+    for widget in [ui.video_tabs.tabs.tabBar(), ui.console, ui.path_le,
+                   ui.panel.groups['move'].checkboxes['walk']]:
+        widget.setFocus()
+        qtbot.keyClick(widget, Qt.Key_W)
+        assert ticked(ui) == [walk]
+        qtbot.keyClick(widget, Qt.Key_W)
+        assert ticked(ui) == []
+    tabs = ui.video_tabs.tabs.tabBar()
+    qtbot.keyClick(tabs, Qt.Key_W, Qt.ShiftModifier)
+    qtbot.keyClick(tabs, Qt.Key_5)
+    assert saved(ui) == [('me', [run, groom])]
+    qtbot.keyClick(tabs, Qt.Key_Right)
+    assert ui.c_seg.uid == 'b' and ticked(ui) == []
+
+    # The name of the user can still be typed
+    ui.user_le.setFocus()
+    ui.user_le.clear()
+    qtbot.keyClicks(ui.user_le, 'w5')
+    assert ui.user_le.text() == 'w5' and ticked(ui) == []
+    qtbot.keyClick(ui.user_le, Qt.Key_Return)
+    assert tabs.hasFocus()
+    qtbot.keyClick(tabs, Qt.Key_W)
+    assert saved(ui, 1) == [('w5', [walk])]
+    # Without a user
+    ui.user_le.setText('')
+    qtbot.keyClick(tabs, Qt.Key_W)
+    assert saved(ui, 1) == [('w5', [walk])]
+
+
+def test_shortcuts_follow_the_labels(ui, qtbot, segment, write_json, monkeypatch):
+    shortcuts = {'move - walk': 'W', 'move - run': 'R', 'other - groom': 'G'}
+    source = write_json({'segments': [segment('a')], 'shortcuts': shortcuts})
+    ui.open_file(source)
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    edit(ui, monkeypatch, 'move', 'walk', 'stroll')
+    ui.label_editor.rename_category.emit('move', 'Locomotion')
+    use_editor(ui, monkeypatch, 'other', 'groom')
+    ui.label_editor.delete_btn.click()
+    assert file_shortcuts(ui) == {'Locomotion - stroll': 'W', 'Locomotion - run': 'R'}
+    qtbot.keyClick(ui.video_tabs.tabs.tabBar(), Qt.Key_W)
+    assert ticked(ui) == ['Locomotion - stroll']
+    # Each file has its own shortcuts
+    ui.open_file(write_json({'segments': [segment('b')]}, 'other.json'))
+    qtbot.keyClick(ui.video_tabs.tabs.tabBar(), Qt.Key_W)
+    assert ticked(ui) == [] and checkbox_text(ui, 'move', 'walk') == 'walk'
+
+
+def test_invalid_shortcuts_in_a_file(ui, qtbot, segment, write_json):
+    "Modified by hand: unknown label, same key twice, key of another function"
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {
+        'unknown': 'U', 'move - walk': 'W', 'move - run': 'W', 'other - groom': 'Right'}}))
+    assert [checkbox_text(ui, *names) for names in [
+        ('move', 'walk'), ('move', 'run'), ('other', 'groom')]] == ['walk  [W]', 'run', 'groom']
+
+
+def test_shortcut_dialog(ui, qtbot, segment, write_json, monkeypatch):
+    walk, run, groom = 'move - walk', 'move - run', 'other - groom'
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {walk: 'W'}}))
+    # Keys that can not be used
+    messages = use_shortcuts(ui, monkeypatch, qtbot, [
+        (run, Qt.Key_Right), (run, Qt.Key_F1), (run, Qt.Key_PageDown), (run, Qt.Key_Space),
+        (run, (Qt.Key_A, Qt.ControlModifier)), (run, Qt.Key_Shift)])
+    assert all('already used by INSpECT' in m for m in messages[:4])
+    assert 'Press a key alone' in messages[4] and messages[5].endswith('press a key')
+    # Another label has the key
+    Box = QtWidgets.QMessageBox
+    asked = []
+    for answer, expected in [(Box.No, {walk: 'W'}), (Box.Yes, {run: 'W'})]:
+        monkeypatch.setattr(Box, 'warning', lambda *args, a=answer: asked.append(args[2]) or a)
+        use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W)])
+        assert ui._vb.shortcuts == expected
+    assert f'"W" is already the shortcut of "{walk}"' in asked[0]
+    # No question for the label itself, or if the key is free
+    use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W), (run, Qt.Key_R), (walk, Qt.Key_W),
+                                           (groom, Qt.Key_G), (groom, Qt.Key_Delete)])
+    assert len(asked) == 2 and file_shortcuts(ui) == {run: 'R', walk: 'W'}
+
+    dialog = ShortcutDialog(ui.categories, {walk: 'W', groom: 'G'})
+    qtbot.addWidget(dialog)
+    assert dialog.labels[walk].text() == '[W]  walk' and not dialog.remove_btn.isEnabled()
+    dialog.labels[walk].click()
+    dialog.remove_btn.click()
+    assert dialog.shortcuts == {groom: 'G'} and not dialog.remove_btn.isEnabled()
+    dialog.remove_all_btn.click()
+    assert dialog.shortcuts == {} and not dialog.remove_all_btn.isEnabled()

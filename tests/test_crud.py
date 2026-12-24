@@ -43,7 +43,7 @@ def test_labels_of_the_file(segment, write_json, tmp_path):
     vb.set_categories(vb.get_categories()[::-1])
     crud.save_json(vb, tmp_path / 'out.json')
     content = json.loads((tmp_path / 'out.json').read_text())
-    assert list(content) == ['labels', 'segments', 'notes']
+    assert list(content) == ['labels', 'shortcuts', 'segments', 'notes']
     assert list(content['labels'].items()) == list(labels.items())[::-1]
 
 
@@ -66,7 +66,7 @@ def test_save_keeps_all_the_content(segment, write_json, tmp_path):
     crud.save_json(crud.load_videobase(write_json({'segments': [seg]})), tmp_path / 'out.json')
     seg['subject'] = '484'
     assert json.loads((tmp_path / 'out.json').read_text()) == {
-        'labels': None, 'segments': [seg], 'notes': None}
+        'labels': None, 'shortcuts': None, 'segments': [seg], 'notes': None}
 
 
 def test_failed_save_keeps_the_previous_file(make_vb, tmp_path, monkeypatch):
