@@ -328,7 +328,15 @@ class UserBox(QtWidgets.QComboBox):
         self.setEditable(True)
         self.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
         self.setCompleter(None)  # It would replace "mari" by "marie" while typing
-        self.lineEdit().setPlaceholderText('Enter a user name')
+        self.lineEdit().setPlaceholderText('Enter your name')
+        self.editTextChanged.connect(self.show_if_empty)
+        self.show_if_empty()
+
+    @Slot()
+    def show_if_empty(self):
+        "Highlight the field until there is a name"
+        empty = self.currentText().strip() == ''
+        self.lineEdit().setStyleSheet('background-color: #ffe082; color: black;' if empty else '')
 
     def set_users(self, users: List[str]):
         "Change the list, but not the current name"

@@ -4,7 +4,6 @@ import sys
 from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
-from getpass import getuser
 from pathlib import Path
 from typing import Callable, List, Optional, Set, Tuple
 import numpy as np
@@ -75,7 +74,6 @@ class UI(QtWidgets.QMainWindow):
         self.path_le.setReadOnly(True)  # The text can still be selected and copied
         self.path_le.setPlaceholderText('No annotation file is open')
         self.user_cb = ctrl.UserBox(self)
-        self.user_cb.setEditText(normalize_user(getuser()))
         self.user_cb.editTextChanged.connect(self.change_user)
         self._last_user = self.user
         # Display the name as it is saved
@@ -317,6 +315,8 @@ class UI(QtWidgets.QMainWindow):
         # Start with the first camera, ready to be changed with the keyboard
         self.video_tabs.tabs.setCurrentIndex(0)
         self.focus_cameras()
+        if not self.user:
+            log.warning('Choose or enter your user name, at the top of the window, to annotate')
         self.warn_missing_videos()
 
     @Slot()
@@ -438,10 +438,7 @@ class UI(QtWidgets.QMainWindow):
             self.show_error('No labels', 'The labels have to be defined first. Import them from a '
                                          'text, Word or Writer document.')
             return
-        if not self.user:
-            self.show_error('No user name', 'Enter your user name first, at the top of the window '
-                                            '("Current user"). It is saved with each annotation.')
-            self.user_cb.setFocus()
+        if not self.has_user('It is saved with each annotation.'):
             return
         if not self.save_annotations():
             return
@@ -542,6 +539,8 @@ class UI(QtWidgets.QMainWindow):
         "Let the user choose which snippets to show, from their labels"
         if self._vb is None or not self.categories:
             return
+        if not self.has_user('The filter uses the labels of the current user.'):
+            return
         dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
                                    self._filter, self)
         if dialog.exec():
@@ -591,6 +590,15 @@ class UI(QtWidgets.QMainWindow):
     def user(self) -> str:
         "Name of the current user, as it is saved in the annotations"
         return normalize_user(self.user_cb.currentText())
+
+    def has_user(self, reason: str) -> bool:
+        "Ask for a user name if there is none"
+        if self.user:
+            return True
+        self.show_error('No user name', 'Enter your user name first, at the top of the window '
+                                        f'("Current user"). {reason}')
+        self.user_cb.setFocus()
+        return False
 
     @Slot()
     def change_user(self):
@@ -707,10 +715,7 @@ class UI(QtWidgets.QMainWindow):
     def choose_shortcuts(self):
         if self._vb is None or not self.categories:
             return
-        if not self.user:
-            self.show_error('No user name', 'Enter your user name first, at the top of the window: '
-                                            'each user has their own shortcuts.')
-            self.user_cb.setFocus()
+        if not self.has_user('Each user has their own shortcuts.'):
             return
         current = self._vb.user_shortcuts(self.user)
         dialog = ctrl.ShortcutDialog(self.categories, current, self.reserved_keys(), self)
