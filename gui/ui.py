@@ -521,7 +521,7 @@ class UI(QtWidgets.QMainWindow):
             except (OSError, ValueError):  # Damaged
                 continue
             date = crud.version_date(version).strftime('%Y-%m-%d %H:%M:%S')
-            text = f'Before {date}: {sum(annotated)} / {len(annotated)} snippets labeled'
+            text = f'{date}: {sum(annotated)} / {len(annotated)} snippets labeled'
             while text in choices:  # Same second
                 text += ' '
             choices[text] = version
@@ -540,7 +540,7 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not restore this version', e)
             return
-        log.info(f'Version restored. {choice}')
+        log.info(f'Version restored: {choice}')
         uid = self.c_seg.uid
         self.open_file(str(self.c_path))
         # Stay on the same snippet
