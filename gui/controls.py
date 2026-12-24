@@ -188,7 +188,7 @@ class Player(QtWidgets.QWidget):
 
 
 class LabelGroup(QtWidgets.QWidget):
-    # Label, and whether it is now checked
+    # Full label ("category - label"), and whether it is now checked
     label_toggled = Signal(str, bool)
 
     def __init__(self, category: Category, parent: Optional[QtWidgets.QWidget] = None) -> None:
@@ -197,20 +197,22 @@ class LabelGroup(QtWidgets.QWidget):
         cb_grp = QtWidgets.QGroupBox(category.name, self)
         grp_lyt = QtWidgets.QVBoxLayout(cb_grp)
         self.checkboxes = {lbl: QtWidgets.QCheckBox(lbl, self) for lbl in category.labels}
+        self._full_label = category.full_label
         for lbl, cb in self.checkboxes.items():
-            cb.toggled.connect(partial(self.label_toggled.emit, lbl))
+            cb.toggled.connect(partial(self.label_toggled.emit, category.full_label(lbl)))
             grp_lyt.addWidget(cb)
         grp_lyt.addStretch()
         lyt.addWidget(cb_grp)
 
     def checked_labels(self) -> List[str]:
-        return [lbl for lbl, cb in self.checkboxes.items() if cb.isChecked()]
+        "Full labels that are checked"
+        return [self._full_label(lbl) for lbl, cb in self.checkboxes.items() if cb.isChecked()]
 
     def set_checked(self, labels: Iterable[str]):
-        "Check these labels and uncheck the other ones, without emitting any signal"
+        "Check these full labels and uncheck the other ones, without emitting any signal"
         for lbl, cb in self.checkboxes.items():
             cb.blockSignals(True)
-            cb.setChecked(lbl in labels)
+            cb.setChecked(self._full_label(lbl) in labels)
             cb.blockSignals(False)
 
 

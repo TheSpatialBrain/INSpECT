@@ -59,12 +59,18 @@ def test_valid_structure(tmp_path, suffix):
 
 
 @pytest.mark.parametrize('suffix', WRITERS)
+def test_same_label_in_two_categories(tmp_path, suffix):
+    path = tmp_path / f'doc{suffix}'
+    WRITERS[suffix](path, [*VALID, (1, 'walk')])
+    assert read(path) == [('Move', ['walk', 'run']), ('Other', ['groom', 'walk'])]
+
+
+@pytest.mark.parametrize('suffix', WRITERS)
 @pytest.mark.parametrize('items, message', [
     ([], 'the file is empty'),
     ([(1, 'walk'), *VALID], '("walk"): label without a category'),
     ([*VALID, (0, 'Last')], 'category "Last" has no label'),
     ([*VALID, (0, 'Move'), (1, 'jump')], 'category "Move" appears several times'),
-    ([*VALID, (1, 'walk')], 'label "walk" is in both "Move" and "Other"'),
     ([*VALID, (1, 'groom')], 'label "groom" is twice in "Other"')])
 def test_invalid_structure(tmp_path, suffix, items, message):
     path = tmp_path / f'doc{suffix}'
