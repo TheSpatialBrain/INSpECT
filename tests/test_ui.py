@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES, make_video
 from core import crud
@@ -10,8 +10,17 @@ from core.log import log
 from gui.controls import VideoTab
 from gui.ui import UI
 
-LABELS = {'groups': [{'name': 'move', 'labels': ['walk', 'run']},
-                     {'name': 'other', 'labels': ['groom']}]}
+LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
+
+
+@pytest.fixture
+def write_json(write_json):
+    "Annotation files contain labels, unless they are None"
+    def _write(content, *args):
+        if 'segments' in content:
+            content = {'labels': LABELS, **content}
+        return write_json(content, *args)
+    return _write
 
 
 @pytest.fixture
@@ -23,21 +32,25 @@ def errors(monkeypatch):
 
 
 @pytest.fixture
-def make_ui(qtbot, write_json, monkeypatch, errors):
+def ui(qtbot, monkeypatch, errors):
     # Show the segments in the order of the file
     monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
-
-    def _make(**kwargs):
-        ui = UI(json_path=write_json(LABELS, 'labels.json'), **kwargs)
-        qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
-        ui.user_le.setText('me')
-        return ui
-    return _make
+    ui = UI()
+    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
+    ui.user_le.setText('me')
+    return ui
 
 
 @pytest.fixture
-def ui(make_ui):
-    return make_ui()
+def import_labels(ui, tmp_path, monkeypatch):
+    def _import(labels=LABELS):
+        path = tmp_path / 'labels.txt'
+        path.write_text('\n'.join(f'{name}\n' + '\n'.join(f'- {lb}' for lb in lbs)
+                                  for name, lbs in labels.items()))
+        monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName',
+                            lambda *args: (str(path), ''))
+        ui.import_labels_action.trigger()
+    return _import
 
 
 def click(ui, label):
@@ -56,6 +69,10 @@ def annotations(ui, ix=0):
 def saved(ui, ix=0):
     content = json.loads(ui.c_path.read_text())
     return [(a['user'], a['labels']) for a in content['segments'][ix]['annotations']]
+
+
+def file_labels(ui):
+    return json.loads(ui.c_path.read_text())['labels']
 
 
 def edit(ui, monkeypatch, *values):
@@ -93,7 +110,7 @@ def test_adding_a_label_keeps_the_annotations(ui, segment, write_json, monkeypat
     assert ticked(ui) == ['move - walk']
     click(ui, 'jump')
     assert annotations(ui) == [('me', 'd1', ['move - walk']), ('me', 'new', ['move - jump'])]
-    assert crud.load_labels(ui.json_path)[0].labels == ['walk', 'run', 'jump']
+    assert file_labels(ui)['move'] == ['walk', 'run', 'jump']
 
 
 def test_renaming_a_label(ui, segment, write_json, monkeypatch):
@@ -103,13 +120,15 @@ def test_renaming_a_label(ui, segment, write_json, monkeypatch):
     assert saved(ui) == [('me', ['move - stroll'])]
 
 
-def test_invalid_label(ui, monkeypatch, errors):
+def test_invalid_label(ui, import_labels, monkeypatch, errors):
+    import_labels()
     edit(ui, monkeypatch, 'move', '', '')
     assert len(errors) == 1
-    assert crud.load_labels(ui.json_path)[0].labels == ['walk', 'run']
+    assert list(ui.panel.groups['move'].checkboxes) == ['walk', 'run']
 
 
-def test_label_dialog_is_reset(ui, monkeypatch):
+def test_label_dialog_is_reset(ui, import_labels, monkeypatch):
+    import_labels()
     monkeypatch.setattr(ui.label_add, 'exec', lambda: ui.label_add.label_le.setText('x'))
     for _ in range(2):
         ui.label_add.edit_label(ui.categories)
@@ -197,16 +216,12 @@ def test_navigation(ui, qtbot, segment, write_json):
                     ('a', ['move - walk']), ('c', [])]
 
 
-def test_filter_and_counts(ui, segment, write_json):
-    click(ui, 'groom')
+def test_counts(ui, segment, write_json):
     ui.open_file(write_json({'segments': [
-        segment('a'), segment('b', [('me', 'd', ['walk'])]),
-        segment('c', [('me', 'd', ['groom'])])]}))
-    assert ui.c_seg.uid == 'c'
-    assert ui.stats.c_filter_lbl.text() == 'Shown first: 1 with other - groom'
+        segment('a', [('me', 'd', ['walk'])]), segment('b'), segment('c', [('me', 'd', ['x'])])]}))
     assert ui.stats.c_count_lbl.text() == '2 / 3'
     click(ui, 'groom')
-    assert ui.stats.c_count_lbl.text() == '1 / 3'
+    assert ui.stats.c_count_lbl.text() == '3 / 3'
 
 
 @pytest.mark.parametrize('content', [{'segments': []}, {'wrong': 1}])
@@ -296,51 +311,112 @@ def test_image_is_not_distorted(qtbot, size):
     assert width / height == pytest.approx(4 / 3, rel=.02)
 
 
-def choose(ui, monkeypatch, path, save_as=''):
-    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
-    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
-    is_document = Path(path).suffix != '.json'
-    (ui.import_labels_action if is_document else ui.load_labels_action).trigger()
-
-
-def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypatch):
-    old = [('me', 'd1', ['move - walk', 'new - jump'])]
-    ui.open_file(write_json({'segments': [segment(annotations=old)]}))
-    default = ui.json_path
-    before = default.read_text()
-    (tmp_path / 'elsewhere').mkdir()
-    other = write_json({'groups': [{'name': 'new', 'labels': ['jump', 'sniff']}]},
-                       'elsewhere/other.json')
-    choose(ui, monkeypatch, other)
-    assert ui.labels_file_lbl.text() == 'Labels file: other.json'
-    assert ticked(ui) == ['new - jump']
+def test_starting_a_project(ui, import_labels, tmp_path, monkeypatch, errors):
+    assert ui.categories == [] and ui.no_labels.isVisible() and not ui._panel_area.isVisible()
+    for action in [ui.new_action, ui.edit_labels_action, ui.update_action, ui.restore_action]:
+        assert not action.isEnabled()
+    folder = tmp_path / 'any name'
+    folder.mkdir()
+    for camera in range(2):
+        make_video(folder / f'a_{camera}.avi', camera)
+    ui.new_file()  # In case it is called in another way
+    assert len(errors) == 1 and 'labels have to be defined first' in errors[0][1]
+    import_labels()
+    assert not ui.no_labels.isVisible() and ui._panel_area.isVisible()
+    assert ui.new_action.isEnabled() and ui.edit_labels_action.isEnabled()
+    assert list(ui.panel.groups) == ['move', 'other'] and not ui.panel.isEnabled()
+    # The labels can still be changed
+    edit(ui, monkeypatch, 'other', '', 'sniff')
+    proposed = []
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'any name_annotations.json',
+                  proposed=proposed)
+    assert proposed == [str(tmp_path / 'any name_annotations.json')]
+    assert file_labels(ui) == {'move': ['walk', 'run'], 'other': ['groom', 'sniff']}
+    assert ui.panel.isEnabled() and ui.update_action.isEnabled()
     click(ui, 'sniff')
-    assert annotations(ui) == [*old, ('me', 'new', ['new - sniff'])]
-    # Edited labels go to the file in use
-    edit(ui, monkeypatch, 'new', '', 'rest')
-    assert crud.load_labels(other)[0].labels == ['jump', 'sniff', 'rest']
-    assert default.read_text() == before
+    assert saved(ui) == [('me', ['other - sniff'])] and len(errors) == 1
 
 
-@pytest.mark.parametrize('typed', ['mine.json', 'mine'])
-def test_loading_labels_from_a_document(ui, tmp_path, monkeypatch, errors, typed):
-    source = tmp_path / 'doc.txt'
-    source.write_text('new\n- jump\n')
-    choose(ui, monkeypatch, source)  # Cancelled when asking where to save
-    assert ui.json_path.name == 'labels.json'
-    choose(ui, monkeypatch, source, tmp_path / typed)
-    assert ui.json_path == (tmp_path / 'mine.json').resolve() and list(ui.panel.groups) == ['new']
-    assert errors == []
+def test_labels_come_from_the_file(ui, import_labels, segment, write_json):
+    import_labels({'imported': ['x']})
+    ui.open_file(write_json({'segments': [segment()], 'labels': {'a': ['b']}}))
+    assert list(ui.panel.groups) == ['a']
+    ui.open_file(write_json({'segments': [segment()]}, 'other.json'))
+    assert list(ui.panel.groups) == ['move', 'other']
+    # Without labels, the ones of the previous file must not be added to this one
+    ui.open_file(write_json({'segments': [segment()], 'labels': None}, 'old.json'))
+    assert ui.no_labels.isVisible() and not ui.new_action.isEnabled()
+    assert 'This file has no labels' in ui.console.toPlainText()
+    import_labels()
+    assert ui.c_path.name == 'old.json' and file_labels(ui) == LABELS
 
 
-@pytest.mark.parametrize('name, content', [
-    ('bad.txt', '- jump'), ('bad.json', '{"segments": []}'),
-    ('bad.json', '{"groups": [{"name": "a", "labels": ["x", "x"]}]}')])
-def test_loading_invalid_labels(ui, tmp_path, monkeypatch, errors, name, content):
-    (tmp_path / name).write_text(content)
-    choose(ui, monkeypatch, tmp_path / name, tmp_path / 'out.json')
-    assert len(errors) == 1
-    assert list(ui.panel.groups) == ['move', 'other'] and not (tmp_path / 'out.json').exists()
+def test_importing_labels_before_opening_a_previous_file(ui, import_labels, segment, write_json):
+    import_labels()
+    ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd', ['walk'])])],
+                             'labels': None}))
+    assert ticked(ui) == ['move - walk'] and file_labels(ui) is None
+    click(ui, 'run')
+    assert file_labels(ui) == LABELS
+
+
+def test_importing_labels_with_an_open_file(ui, import_labels, segment, write_json, monkeypatch):
+    source = write_json({'segments': [segment(annotations=[('me', 'd', ['walk', 'move - run'])])]})
+    before = Path(source).read_text()
+    ui.open_file(source)
+    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: None)  # Cancel
+    import_labels({'move': ['walk'], 'new': ['x']})
+    assert list(ui.panel.groups) == ['move', 'other']
+    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: True)
+    import_labels({'move': ['walk'], 'new': ['x']})
+    assert file_labels(ui) == {'move': ['walk'], 'new': ['x']}
+    # Annotations are kept, with a warning for the ones that are not displayed anymore
+    assert saved(ui) == [('me', ['move - walk', 'move - run'])] and ticked(ui) == ['move - walk']
+    assert ui.console.toPlainText().endswith('not defined in this project: move - run')
+    assert [v.read_text() for v in crud.list_versions(source)] == [before]
+    after = Path(source).read_text()
+    monkeypatch.setattr(ui, 'ask_replace_labels', lambda: False)  # New project
+    import_labels()
+    assert ui.c_seg is None and ui.c_path is None and ui.path_picker.path_le.text() == ''
+    assert ui.video_tabs.tabs.count() == 0 and ui.stats.c_count_lbl.text() == ''
+    assert list(ui.panel.groups) == ['move', 'other'] and not ui.panel.isEnabled()
+    assert ui.new_action.isEnabled() and not ui.restore_action.isEnabled()
+    ui.next_seg()
+    assert Path(source).read_text() == after
+
+
+@pytest.mark.parametrize('button, expected', [
+    ('Start a new project', False), ('Replace the labels of base.json', True), ('Cancel', None)])
+def test_ask_replace_labels(ui, segment, write_json, monkeypatch, button, expected):
+    ui.open_file(write_json({'segments': [segment()]}))
+
+    def press():
+        box = QtWidgets.QApplication.activeModalWidget()
+        next(b for b in box.buttons() if b.text().replace('&', '') == button).click()
+    QTimer.singleShot(100, press)
+    assert ui.ask_replace_labels() is expected
+
+
+def test_importing_invalid_labels(ui, import_labels, errors):
+    import_labels({'a': ['x', 'x']})
+    assert len(errors) == 1 and 'twice' in str(errors[0][1])
+    assert ui.categories == [] and ui.no_labels.isVisible()
+
+
+def test_different_numbers_of_frames(ui, import_labels, tmp_path, monkeypatch, errors):
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    for camera in range(2):
+        make_video(folder / f'a_{camera}.avi', camera, n_frames=5 + camera)
+    import_labels()
+    Box = QtWidgets.QMessageBox
+    shown = []
+    for answer in [Box.No, Box.Yes]:
+        monkeypatch.setattr(Box, 'warning', lambda *args, a=answer: shown.append(args[2]) or a)
+        choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+        assert (tmp_path / 'new.json').exists() == (answer == Box.Yes)
+    assert 'a_: 5 for 0, 6 for 1' in shown[0] and errors == []
+    assert 'WARNING: The videos of these snippets' in ui.console.toPlainText()
 
 
 def test_same_label_in_two_categories(ui, segment, write_json, monkeypatch):
@@ -375,12 +451,6 @@ def test_previous_annotations_before_a_label_becomes_ambiguous(ui, segment, writ
     assert saved(ui) == [('me', ['move - walk'])]
 
 
-def test_filter_with_annotations_of_previous_versions(ui, segment, write_json):
-    click(ui, 'groom')
-    ui.open_file(write_json({'segments': [segment('a'), segment('b', [('me', 'd', ['groom'])])]}))
-    assert ui.c_seg.uid == 'b'
-
-
 def test_renaming_a_category(ui, segment, write_json, monkeypatch):
     # Including annotations of previous versions, and the ones of other segments
     ui.open_file(write_json({'segments': [
@@ -398,13 +468,13 @@ def test_renaming_a_category(ui, segment, write_json, monkeypatch):
     assert ticked(ui) == ['Locomotion - walk']
     assert saved(ui) == [('me', ['Locomotion - walk'])]
     assert saved(ui, 1) == [('you', ['Locomotion - run'])]
-    assert crud.load_labels(ui.json_path)[0].name == 'Locomotion'
+    assert list(file_labels(ui)) == ['Locomotion', 'other']
 
 
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 9
+    assert len(set(shortcuts)) == len(actions) == 8
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
@@ -420,16 +490,22 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     assert not ui.isVisible()
 
 
-def choose_folder(ui, monkeypatch, folder, save_as, guess=0):
+def choose_folder(ui, monkeypatch, folder, save_as, guess=0, proposed=None):
+    def get_save_name(parent, title, path, *args):
+        if proposed is not None:
+            proposed.append(path)
+        return str(save_as), ''
+
     def get_item(parent, title, text, choices, *args):
         return choices[guess], True
     monkeypatch.setattr(QtWidgets.QInputDialog, 'getItem', get_item)
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getExistingDirectory', lambda *args: str(folder))
-    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', get_save_name)
     (ui.new_action if save_as is not None else ui.update_action).trigger()
 
 
-def test_new_annotation_file(ui, tmp_path, monkeypatch, errors):
+def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
+    import_labels()
     folder = tmp_path / 'snippets'
     folder.mkdir()
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
@@ -452,7 +528,8 @@ def test_new_annotation_file(ui, tmp_path, monkeypatch, errors):
     assert len(ui._vb.segments) == 2 and ui.video_tabs.tabs.count() == 1
 
 
-def test_update_from_a_folder(ui, tmp_path, monkeypatch, errors):
+def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
+    import_labels()
     folder = tmp_path / 'snippets'
     folder.mkdir()
     for camera in range(2):
@@ -513,10 +590,11 @@ def test_annotations_are_not_a_filter(ui, segment, write_json):
     click(ui, 'walk')
     ui.open_file(write_json({'segments': [segment('b', [('me', 'd', ['move - walk'])]),
                                           segment('c')]}, 'other.json'))
-    assert ui.c_seg.uid == 'c' and ui.stats.c_filter_lbl.text() == ''
+    assert ui.c_seg.uid == 'c'
 
 
-def test_folder_with_a_single_camera(ui, tmp_path, monkeypatch, errors):
+def test_folder_with_a_single_camera(ui, import_labels, tmp_path, monkeypatch, errors):
+    import_labels()
     folder = tmp_path / 'snippets'
     folder.mkdir()
     for name in ['ab', 'cd', 'x']:

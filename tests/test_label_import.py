@@ -1,8 +1,7 @@
 import zipfile
 from pathlib import Path
 import pytest
-from core.crud import load_labels
-from core.label_import import generate_labels_from_file, read_labels
+from core.label_import import read_labels
 
 ROOT = Path(__file__).parents[1]
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -47,8 +46,10 @@ def read(path):
 
 
 @pytest.mark.parametrize('suffix', WRITERS)
-def test_examples_match_the_default_labels(suffix):
-    assert read_labels(ROOT / f'examples/labels{suffix}') == load_labels(ROOT / 'labels.json')
+def test_examples_are_identical(suffix):
+    categories = read_labels(ROOT / f'examples/labels{suffix}')
+    assert len(categories) == 8
+    assert categories == read_labels(ROOT / 'examples/labels.txt')
 
 
 @pytest.mark.parametrize('suffix', WRITERS)
@@ -134,17 +135,3 @@ def test_unreadable_document(tmp_path, name):
     (tmp_path / name).write_text('something else')
     with pytest.raises(ValueError, match=name):
         read_labels(tmp_path / name)
-
-
-def test_generate(tmp_path):
-    source = tmp_path / 'doc.txt'
-    write_txt(source, VALID)
-    path = generate_labels_from_file(source)
-    assert path == tmp_path / 'labels.json'
-    assert [(c.name, c.labels) for c in load_labels(path)] == EXPECTED
-    write_txt(source, VALID[:2])
-    with pytest.raises(FileExistsError):
-        generate_labels_from_file(source)
-    assert len(load_labels(path)) == 2
-    generate_labels_from_file(source, overwrite=True)
-    assert len(load_labels(path)) == 1

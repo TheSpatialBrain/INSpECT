@@ -9,26 +9,47 @@ This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT)
 
 INSpECT displays short videos of an animal, filmed by one or several cameras, and lets you describe what happens in each of them by checking boxes.
 
-## <a name="files"></a> The three elements
+## <a name="files"></a> What you need
 
-INSpECT works with three elements. You provide the first two, and INSpECT creates and updates the third one:
+To start a project, you need two things:
 
-| Element | What it is | Where it comes from |
-|---|---|---|
-| **[Snippets](#snippets)** | Short videos to annotate, all in the same folder. Each snippet has one video file per camera | Cut from your recordings, before using INSpECT |
-| **[Labels file](#labels_file)** | List of the boxes that can be checked, organized by categories, e.g. the label `Walking` in the category `Locomotion` | Created from a simple text, Word or Writer document, or edited in INSpECT |
-| **[Annotation file](#annotation_file)** | List of the snippets, and the labels that each user gave to each of them. This is the result of your work | Created by INSpECT from the snippets folder, then saved each time you check a box |
+| Element | What it is |
+|---|---|
+| **[Snippets](#snippets)** | Short videos to annotate, already cut from your recordings, in the same folder. Each snippet has one video file per camera |
+| **[List of labels](#labels)** | Text, Word or Writer document with the labels that you want to use, organized by categories, e.g. the label `Walking` in the category `Locomotion` |
 
-The labels file and the annotation file are both `.json` files, a text format that most programming languages can read. They can have any name and be in any folder. We suggest names such as `rearing_labels.json` and `rearing_annotations.json`, to tell them apart.
+From them, INSpECT creates the **[annotation file](#annotation_file)**. It contains everything: the labels, the list of the snippets, and the labels that each user gave to each snippet. This is the result of your work, and the only file that you open afterwards. The document with the labels is not needed anymore.
 
-A typical project looks like this:
+### <a name="organization"></a> Recommended organization
+
+This is an example with 3 cameras:
 
 ```
 my_project/
-├── snippets/                    Your videos
-├── rearing_labels.json          Labels file
-└── rearing_annotations.json     Annotation file
+├── labels.txt
+├── snippets/
+│   ├── snippet1_1.avi
+│   ├── snippet1_2.avi
+│   ├── snippet1_3.avi
+│   ├── snippet2_1.avi
+│   ├── snippet2_2.avi
+│   ├── snippet2_3.avi
+│   ├── snippet3_1.avi
+│   ├── snippet3_2.avi
+│   ├── snippet3_3.avi
+│   └── etc.
+└── snippets_annotations.json      Created by INSpECT
 ```
+
+We recommend to:
+
+* **Use one folder per project**, with a subfolder that only contains the snippets
+* **Name the videos `<snippet>_<camera>`**: a different name for each snippet, then the same camera names for all the snippets. `snippet1_left.avi` and `snippet1_right.avi` are even clearer than numbers
+* **Keep the names short and easy to understand**, without elements that are the same for all the videos
+* **Choose the names before starting**, and do not rename the videos afterwards: INSpECT uses their names to recognize them
+* **Keep the annotation file next to the snippets folder**, which is the default. You can then move or copy the whole project to another place or computer
+
+None of this is mandatory. The folders can have any name, the annotation file can be anywhere, and more complex names are accepted, see [Names of the videos](#names). The snippets in `data/snippets`, for example, have long names such as `20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi`.
 
 ## Installation
 ### 1. Install uv
@@ -81,30 +102,25 @@ $ uv run main.py
 
 The first launch takes longer and needs an internet connection: it downloads the dependencies in a `.venv` folder inside the repository. The versions are the ones of the `uv.lock` file.
 
-By default, INSpECT uses the labels file `labels.json` of the repository. You can choose [another one](#labels_file) once INSpECT is open, or when launching it:
-
-```bash
-$ uv run main.py path/to/other_labels.json
-```
-
 ## Quick start
 
 The repository includes 10 example snippets, in `data/snippets`. To try INSpECT with them, or with your own [snippets](#snippets):
 
-1. Launch INSpECT: `uv run main.py`
-2. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
-3. Check the boxes that describe it. There is nothing to save: this is done at each click
-4. Go to the next snippet with the `Next` button or the right arrow key
+1. Launch INSpECT: `uv run main.py`. There are no labels yet, on the right of the window
+2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
+3. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
+4. Check the boxes that describe it. There is nothing to save: this is done at each click
+5. Go to the next snippet with the `Next` button or the right arrow key
 
-To continue later, open the same annotation file with the `Choose...` button.
+To continue later, open the same annotation file with the `Choose...` button. It contains the labels, so there is no need to import them again.
 
 ## GUI use
 
 1. Set your user name, at the top of the window, if the automatic one is not right. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) with the `Choose...` button, or create one from the [menu](#menu). Snippets are shown in a random order, starting with the ones without annotations. To start with the snippets that have some given labels instead, check these labels before opening the first file
+2. Open an [annotation file](#annotation_file) with the `Choose...` button, or import labels and create one. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop. Adjust the playback speed with the slider, or use the `Backward` and `Forward` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
-5. Check or uncheck labels to annotate the snippet. The name of the [labels file](#labels_file) in use is displayed above them
+5. Check or uncheck labels to annotate the snippet
 6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
 
 ### Console
@@ -119,23 +135,22 @@ The menu opens with the ☰ button, at the top left of the window:
 
 | Function | Shortcut | |
 |---|---|---|
+| Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
+| New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file), once there are labels |
 | Open an annotation file | `Ctrl+O` | Same as the `Choose...` button |
-| New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file) |
+| Edit labels | `Ctrl+E` | [Add or rename labels, rename categories](#label_edit) |
 | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
 | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
-| Load labels | `Ctrl+L` | [Use another labels file](#labels_file) |
-| Import labels from a document | `Ctrl+I` | [Create a labels file](#labels_file) from a text, Word or Writer document |
-| Edit labels | `Ctrl+E` | [Add or rename labels, rename categories](#label_edit) |
 | Help | `F1` | Open this page |
 | Quit | `Ctrl+Q` | |
 
-On macOS, use `Cmd` instead of `Ctrl`.
+On macOS, use `Cmd` instead of `Ctrl`. Functions that can not be used yet are grayed out.
 
 ## <a name="snippets"></a> Snippets
 
-Snippets are videos that are already cut, and are always played entirely. All the videos must be in the same folder. They can be organized in subfolders, in any way.
+Snippets are videos that are already cut, and are always played entirely. All the videos must be in the same folder, which can have any name. They can be organized in subfolders, in any way. See also the [recommended organization](#organization).
 
-### Names of the videos
+### <a name="names"></a> Names of the videos
 
 You can use any names, as long as they are made of **the name of the snippet, followed by something specific to each camera**. For example:
 
@@ -158,17 +173,23 @@ Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv
 
 ### <a name="new_annotation_file"></a> Creating an annotation file
 
+The [labels](#labels) have to be defined first: they are saved in the annotation file.
+
 `New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, and all the possibilities are listed in the console. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
 
 The following is also checked:
 
 * All the snippets have the same cameras
 * Two videos do not have the same name, even in different subfolders
-* All the videos can be read, and the ones of the same snippet have the same number of frames
+* All the videos can be read
 
 If the names do not match, INSpECT asks if there is only one camera, in which case each video is a snippet.
 
 Otherwise, **if a single video is not valid, the folder is refused** and the problems are listed. Files which are not videos, and hidden files, are ignored.
+
+INSpECT also compares the number of frames of the videos of each snippet. If they are different, the cameras may not be synchronized: you get **a warning** with the list of these snippets, and you can choose to continue or not. If you continue, the shorter videos stay on their last frame until the end of the longest one.
+
+By default, the annotation file is saved next to the snippets folder: `<name of the folder>_annotations.json`.
 
 The annotation file contains the location of the videos relative to itself. You can move or copy both to another place or computer, as long as you move them together.
 
@@ -177,29 +198,28 @@ This can also be done from Python, from the INSpECT folder (`uv run python`):
 ```python
 from core.snippets import generate_annotation_file
 
-generate_annotation_file('my_project/snippets', 'my_project/rearing_annotations.json')
+generate_annotation_file('my_project/snippets', 'my_project/labels.txt')
 ```
 
-If the guess is not the right one, or if there is only one camera, specify the number of videos per snippet, e.g. `n_cameras=1`.
+The file is saved next to the folder, unless you add another path. If the guess is not the right one, or if there is only one camera, specify the number of videos per snippet, e.g. `n_cameras=1`.
 
 ### <a name="update"></a> Updating an annotation file
 
-`Update from a snippets folder`, in the [menu](#menu), compares a folder with the annotation file which is open. The checks are the same as when creating a file. Use it when:
+`Update from a snippets folder`, in the [menu](#menu), compares a folder with the annotation file which is open. The checks are the same as when creating a file, and the labels are not modified. Use it when:
 
 * **You added snippets to the folder**: they are added to the annotation file, and are the next ones to be displayed
 * **You moved the snippets**, or renamed their folder: their new location is saved
 
 Existing annotations are not modified. Snippets that are not in the folder anymore are kept in the annotation file, with their annotations. INSpECT recognizes the snippets by the names of their videos, so do not rename the videos once you have started to annotate them.
 
-## <a name="labels_file"></a> Labels file
+## <a name="labels"></a> Labels
 
-The labels file defines the categories and labels that are displayed in INSpECT.
+Labels are the boxes that you can check. They are organized by categories, and are different for each project. When INSpECT is launched, there are none:
 
-In the [menu](#menu):
-* `Load labels` uses a labels file (`.json`) located anywhere
-* `Import labels from a document` generates a new labels file from a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`). You are asked where to save the labels file, which is then loaded
+* **For a new project**, write them in a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`), and use `Import labels from a document`. They are saved in the annotation file when you create it, and the document is then unnecessary
+* **For an existing project**, open its annotation file: its labels are displayed
 
-Changing the labels file does not modify the annotations. Labels which are not in the file in use are kept, but they are not displayed.
+If you import labels while an annotation file is open, INSpECT asks if you want to start a new project, or to replace the labels of this file. If you replace them, the annotations are kept, but the ones whose label is not in the document are not displayed anymore. The console lists these labels.
 
 ### Mandatory structure of the documents
 
@@ -222,23 +242,12 @@ In all cases:
 * The name of a category must be unique
 * Empty lines are ignored
 
-If the structure is not valid, nothing is generated and the problems are listed with their location. The [examples](examples) folder contains a valid file in each format, which can be used as a template.
-
-Labels files can also be generated from Python, from the INSpECT folder (`uv run python`):
-
-```python
-from core.label_import import generate_labels_from_file
-
-generate_labels_from_file('path/to/labels.docx')  # Creates path/to/labels.json
-generate_labels_from_file('path/to/labels.docx', 'other/folder/my_labels.json')
-```
-
-An existing file is only replaced with `overwrite=True`.
+If the structure is not valid, nothing is imported and the problems are listed with their location. The [examples](examples) folder contains a valid file in each format, which can be used as a template.
 
 ##  <a name="label_edit"></a> Editing labels
 
 Labels are organized by categories. There are multiple categories, and multiple label per category.
-All label editing happens in the dialog box opened with `Edit labels`, in the [menu](#menu). Changes are saved in the labels file in use.
+All label editing happens in the dialog box opened with `Edit labels`, in the [menu](#menu). Changes are saved in the annotation file, but not in the document from which the labels were imported.
 
 In the `Add or rename a label` tab:
 * To rename a label, choose its category, and its current name in the `Old label` combobox. Set a new name below in the `Label` line.
@@ -249,11 +258,11 @@ In the `Rename a category` tab, choose the category and set its new name.
 
 The same label can be used in different categories, but not twice in the same one. The name of a category must be unique.
 
-When a label or a category is renamed, all the annotations of the annotation file which is currently open are updated, for all users. **Other annotation files are not updated**: they keep the previous name, and these annotations are not displayed anymore with the new labels file. This is also what happens to all the annotation files if you change a name directly in the labels file, instead of using the interface.
+When a label or a category is renamed, all the annotations of the annotation file which is currently open are updated, for all users. **Other annotation files are not updated**: each annotation file has its own labels.
 
 ## <a name="annotation_file"></a> Annotation file
 
-The annotation file contains the list of the snippets, and the annotations of all the users. INSpECT saves it each time a label is checked or unchecked.
+The annotation file contains the labels of the project, the list of the snippets, and the annotations of all the users. INSpECT saves it each time a label is checked or unchecked.
 
 ### <a name="history"></a> History
 
@@ -265,7 +274,7 @@ rearing_annotations.json                          Current annotations
 .rearing_annotations_2026_12_23-17_30_12.json     Before the changes made from 17:30 on December 23
 ```
 
-A copy is also made before an update from a folder, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
+A copy is also made before an update from a folder, before replacing the labels, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
 To go back to a previous version, use `Restore a previous version` in the [menu](#menu). The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
 
@@ -280,10 +289,14 @@ Several people can annotate the same file one after the other. If two people hav
 
 ### Structure
 
-You do not need this to use INSpECT, but it is useful to analyze the annotations. The file has a list of `segments`, one per snippet, and optional `notes`:
+You do not need this to use INSpECT, but it is useful to analyze the annotations. The file has the `labels` that can be used, a list of `segments`, one per snippet, and optional `notes`:
 
 ```json
 {
+  "labels": {
+    "Rearing": ["Initiation", "Rearing_up"],
+    "Sniffing": ["Sniffing_while_walking", "Sniffing_while_rearing"]
+  },
   "segments": [
     {
       "subject": "RF012",
@@ -309,18 +322,23 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 }
 ```
 
+* `labels`: labels that are displayed in INSpECT, for each category. They do not depend on the annotations
 * `subject`, `date`, `session`: animal, date and identifier of the recording
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
-* `frames`: `end` is the number of frames. Not used by INSpECT, which always plays the entire videos
+* `frames`: `end` is the number of frames, of the longest video if they are different. Not used by INSpECT, which always plays the entire videos
 * `annotations`: one element per user and session of work, `date` being the time at which the annotation file was opened
-* `labels`: each label with its category, `"category - label"`
+* `annotations` > `labels`: each label with its category, `"category - label"`
 
 Other fields can be added, they are kept when saving the annotations.
 
 ### Files from previous versions
 
-In files from previous versions of INSpECT, labels are saved without their category. They can be opened, and the categories are added to the file as soon as an annotation is modified, using the labels file in use: **load the right one before annotating**. Labels which are not in this file, or which are in several of its categories, are kept as they are and are not displayed.
+Files from previous versions of INSpECT do not contain the list of labels. To use them, open the file, then import the labels from a document: they are added to the file.
+
+In older files, annotations are also saved without their category. The categories are added as soon as an annotation is modified, from the labels that you imported. Annotations whose label is not in the document, or is in several of its categories, are kept as they are and are not displayed. The console lists them.
+
+The `labels.json` files are not used anymore. Write their labels in a document instead.
 
 ## Development
 

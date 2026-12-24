@@ -1,7 +1,5 @@
 import json
 import os
-from pathlib import Path
-import numpy as np
 import pytest
 from core import crud
 from core.models import Annotation, Category, Frames, Segment, VideoBase
@@ -38,10 +36,26 @@ def test_user_labels(make_vb):
 
 
 # Files
-def test_repository_labels_are_valid():
-    groups = crud.load_labels(Path(__file__).parents[1] / 'labels.json')
-    labels = [lb for g in groups for lb in g.labels]
-    assert len(labels) == len(set(labels)) > 0
+def test_labels_of_the_file(segment, write_json, tmp_path):
+    labels = {'move': ['walk', 'run'], 'other': ['walk']}
+    vb = crud.load_videobase(write_json({'labels': labels, 'segments': [segment()]}))
+    assert [(c.name, c.labels) for c in vb.get_categories()] == list(labels.items())
+    vb.set_categories(vb.get_categories()[::-1])
+    crud.save_json(vb, tmp_path / 'out.json')
+    content = json.loads((tmp_path / 'out.json').read_text())
+    assert list(content) == ['labels', 'segments', 'notes']
+    assert list(content['labels'].items()) == list(labels.items())[::-1]
+
+
+def test_invalid_labels_in_the_file(segment, write_json):
+    with pytest.raises(ValueError, match='label "walk" is twice in "move"'):
+        crud.load_videobase(write_json({'labels': {'move': ['walk', 'walk']},
+                                        'segments': [segment()]}))
+
+
+def test_undefined_labels(categories, make_vb):
+    vb = make_vb([('me', 'd', ['move - walk', 'run', 'move - jump', 'sniff'])])
+    assert crud.undefined_labels(vb, categories) == ['move - jump', 'sniff']
 
 
 def test_save_keeps_all_the_content(segment, write_json, tmp_path):
@@ -51,7 +65,8 @@ def test_save_keeps_all_the_content(segment, write_json, tmp_path):
     seg['annotations'][0]['confidence'] = .5
     crud.save_json(crud.load_videobase(write_json({'segments': [seg]})), tmp_path / 'out.json')
     seg['subject'] = '484'
-    assert json.loads((tmp_path / 'out.json').read_text()) == {'segments': [seg], 'notes': None}
+    assert json.loads((tmp_path / 'out.json').read_text()) == {
+        'labels': None, 'segments': [seg], 'notes': None}
 
 
 def test_failed_save_keeps_the_previous_file(make_vb, tmp_path, monkeypatch):
@@ -109,18 +124,10 @@ def test_missing_video(tmp_path):
 
 
 # Order
-@pytest.mark.parametrize('ticked, first', [
-    (None, {0, 1, 2, 3}),
-    ([], {0, 2}),
-    (['move - walk'], {1}),
-    (['move - walk', 'other - groom'], {1, 3}),
-    (['move - run'], set())])
-def test_order(make_vb, ticked, first):
+def test_order(make_vb):
     vb = make_vb([], [('me', 'd', ['move - walk'])], [], [('you', 'd', ['other - groom'])])
-    order, n_first = crud.create_order(vb, ticked)
-    assert n_first == len(first)
-    assert set(order[:n_first]) == first
-    np.testing.assert_array_equal(np.sort(order), np.arange(4))
+    order = crud.create_order(vb)
+    assert set(order[:2]) == {0, 2} and set(order[2:]) == {1, 3}
 
 
 # Annotations
