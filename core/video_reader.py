@@ -21,6 +21,7 @@ class VideoReader(QtCore.QObject):
         self._c_frame = 0
         self._camera = 0
         self._timer = QtCore.QTimer(self)
+        self._timer.setTimerType(QtCore.Qt.PreciseTimer)
         self._timer.setInterval(interval)
         self._timer.timeout.connect(self.next_frame)
 
@@ -63,6 +64,14 @@ class VideoReader(QtCore.QObject):
     def n_frames(self) -> int:
         "Number of frames of the longest video"
         return max((len(v) for v in self._videos if v is not None), default=0)
+
+    @property
+    def frame_rate(self) -> Optional[float]:
+        "Frames per second, from the metadata of the first available video. None if not known"
+        for video in self._videos:
+            if video is not None and video.frame_rate:
+                return float(video.frame_rate)
+        return None
 
     @property
     def playing(self) -> bool:

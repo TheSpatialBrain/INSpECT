@@ -108,6 +108,7 @@ class UI(QtWidgets.QMainWindow):
         right_lyt = QtWidgets.QVBoxLayout(right_wdg)
         self.no_labels = ctrl.NoLabels(self)
         self.no_labels.import_clicked.connect(self.import_labels)
+        self.no_labels.open_clicked.connect(self.choose_file)
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -297,6 +298,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         self.video_reader.close()
         self.video_tabs.set_cameras([])
+        self.player.set_frame_rate(None)
         self.path_le.clear()
         self.stats.clear()
         self.statusBar().clearMessage()
@@ -316,6 +318,7 @@ class UI(QtWidgets.QMainWindow):
         self.video_reader.close()
         self.video_tabs.set_cameras(camera_names(seg.files))
         errors += self.video_reader.open(paths)
+        self.player.set_frame_rate(self.video_reader.frame_rate)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
 

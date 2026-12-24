@@ -118,7 +118,7 @@ To continue later, open the same annotation file with `Open an annotation file`,
 
 1. Check the `Current user`, at the top of the window, and change it if the automatic one is not right. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
-3. Videos are played automatically, in a loop. Adjust the playback speed with the slider, or use the `Backward` and `Forward` buttons to view them frame by frame
+3. Videos are played automatically, in a loop. Adjust the playback speed with the slider: the current one is displayed in frames per second (fps). `Normal speed` goes back to the speed at which the videos were recorded. Or, use the `Backward` and `Forward` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Check or uncheck labels to annotate the snippet
 6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
