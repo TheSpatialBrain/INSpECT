@@ -130,15 +130,18 @@ An existing file is only replaced with `overwrite=True`.
 ##  <a name="label_edit"></a> Editing labels
 
 Labels are organized by categories. There are multiple categories, and multiple label per category.
-All label editing happens in the dialog box opened by clicking on the `Edit labels` button.
-* To rename a label choose the current name in the `Old label` combobox.
-Set a new name below in the `Label` line. New name is set to all previous video labeled in the _VideoBase_ which is currently open, for all users. Other files are not updated.
+All label editing happens in the dialog box opened by clicking on the `Edit labels` button. Changes are saved in the label file in use.
+
+In the `Add or rename a label` tab:
+* To rename a label, choose its category, and its current name in the `Old label` combobox. Set a new name below in the `Label` line.
 * To generate a new label, leave the `Old label` selector empty. Set a new name.
 * To create a new category, type its name in the `Category` field, and set the name of its first label.
 
-The same label can be used in different categories, but not twice in the same one.
+In the `Rename a category` tab, choose the category and set its new name.
 
-The name of a category is part of the annotations, so it can not be edited from the interface. If you change it in the label file, existing annotations keep the previous name, and are not displayed anymore.
+The same label can be used in different categories, but not twice in the same one. The name of a category must be unique.
+
+When a label or a category is renamed, all the annotations of the _VideoBase_ which is currently open are updated, for all users. **Other files are not updated**: they keep the previous name, and these annotations are not displayed anymore with the new label file. This is also what happens to all the files if you change a name directly in the label file, instead of using the interface.
 
 ##  <a name="video_base"></a> Structure of the Video Base JSON file
 
