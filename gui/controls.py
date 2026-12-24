@@ -488,9 +488,21 @@ class Console(QtWidgets.QPlainTextEdit):
         level = '' if record.levelno < logging.WARNING else f'{record.levelname}: '
         time = QtCore.QTime.currentTime().toString('HH:mm:ss')
         lines = f'{level}{record.getMessage()}'.splitlines()
+        text_format = QtGui.QTextCharFormat()
+        text_format.setForeground(self.level_color(record.levelno))
+        self.setCurrentCharFormat(text_format)
         # Lines after the first one are aligned with it
         self.appendPlainText(f'{time}  ' + f'\n{" " * 10}'.join(lines))
         self.viewport().repaint()  # Also displayed during a long function
+
+    def level_color(self, level: int) -> QtGui.QColor:
+        "Orange for warnings and red for errors, readable with light and dark themes"
+        is_dark = self.palette().base().color().lightness() < 128
+        if level >= logging.ERROR:
+            return QtGui.QColor('#ff6b6b' if is_dark else '#c62828')
+        if level >= logging.WARNING:
+            return QtGui.QColor('#ffa726' if is_dark else '#d35400')
+        return self.palette().text().color()
 
     def disconnect_logger(self):
         self._logger.removeHandler(self._handler)
