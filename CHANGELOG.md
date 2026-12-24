@@ -22,6 +22,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Changing camera while the video is stopped updates the image.
 - Videos are played at the speed of the recording. The slider goes from ×0.1 to ×4, relative to this speed, and a button goes back to the normal one.
 - Moving the speed slider does not restart a stopped video.
+- All the cameras can be displayed at once.
 - Any number of cameras, instead of exactly 5. The tabs have the name of the cameras, from the names of the videos.
 - Missing or corrupted videos are reported, and other snippets can still be annotated.
 - Videos are always played entirely: `begin` and `end` are not used.

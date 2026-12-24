@@ -1,5 +1,6 @@
 import html
 import logging
+import math
 from functools import partial
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 import numpy as np
@@ -8,6 +9,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import LabelFilter
 from core.models import Category
+from core.video_reader import ALL_CAMERAS
 
 
 class VideoTab(QtWidgets.QWidget):
@@ -84,30 +86,146 @@ class CustomGraphicsScene(QtWidgets.QGraphicsScene):
         painter.drawImage(rect, self.__image)
 
 
+def np_to_qimage(frame: np.ndarray) -> QImage:
+    "The image uses the data of the array, which has to be kept as long as the image"
+    height, width, channels = frame.shape
+    return QImage(frame.data, width, height, channels * width, QImage.Format_RGB888)
+
+
+def best_grid(n: int, ratio: float, width: float, height: float) -> Tuple[int, int]:
+    """
+    Number of columns and rows with which n images are as large as possible.
+
+    Parameters
+    ----------
+    n: int
+        Number of images
+    ratio: float
+        Width of the images, divided by their height
+    width, height: float
+        Space available
+    """
+    def image_width(columns: int) -> float:
+        rows = math.ceil(n / columns)
+        return min(width / columns, height / rows * ratio)
+    columns = max(range(1, n + 1), key=image_width)
+    return columns, math.ceil(n / columns)
+
+
+class Mosaic(QtWidgets.QWidget):
+    """Displays the images of all the cameras at once. Double-click on one to only display it"""
+    camera_chosen = Signal(int)
+    MARGIN = 4
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self._names: List[str] = []
+        self._images: List[QImage] = []
+        self._frames: List[Optional[np.ndarray]] = []  # Data of the images
+        self.setMinimumWidth(480)
+        self.setToolTip('Double-click on a camera to enlarge it')
+
+    def set_cameras(self, names: List[str]):
+        self._names = names
+        self._images = [QImage() for _ in names]
+        self._frames = [None] * len(names)
+        self.update()
+
+    def set_frame(self, camera: int, frame: np.ndarray):
+        # Not copied, which would be the slowest step with several cameras
+        self._images[camera] = np_to_qimage(frame)
+        self._frames[camera] = frame
+        self.update()  # Only painted once, after all the cameras
+
+    def cells(self) -> List[QRectF]:
+        "Space for each camera. They are next to each other, in the middle of the widget"
+        ratio = next((im.width() / im.height() for im in self._images if not im.isNull()), 4 / 3)
+        columns, rows = best_grid(len(self._images), ratio, self.width(), self.height())
+        width = min(self.width() / columns, self.height() / rows * ratio)
+        height = width / ratio
+        left, top = (self.width() - columns * width) / 2, (self.height() - rows * height) / 2
+        margin = self.MARGIN / 2
+        return [QRectF(left + ix % columns * width, top + ix // columns * height, width, height)
+                .adjusted(margin, margin, -margin, -margin) for ix in range(len(self._images))]
+
+    def image_rects(self) -> List[QRectF]:
+        "Where the images are painted, with their proportions"
+        rects = []
+        for cell, image in zip(self.cells(), self._images, strict=True):
+            size = cell.size()
+            if not image.isNull():
+                size = QtCore.QSizeF(image.size()).scaled(size, QtCore.Qt.KeepAspectRatio)
+            rect = QRectF(QtCore.QPointF(0, 0), size)
+            rect.moveCenter(cell.center())
+            rects.append(rect)
+        return rects
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().base())
+        if not self._images:
+            return
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        for rect, image, name in zip(self.image_rects(), self._images, self._names, strict=True):
+            if image.isNull():
+                painter.setPen(self.palette().mid().color())
+                painter.drawRect(rect)
+                painter.drawText(rect, QtCore.Qt.AlignCenter, 'Not available')
+            else:
+                painter.drawImage(rect, image)
+            # Name on a dark background, to be visible on any image
+            text = painter.boundingRect(rect.adjusted(6, 4, 0, 0), 0, name)
+            painter.fillRect(text.adjusted(-6, -3, 6, 3), QtGui.QColor(0, 0, 0, 160))
+            painter.setPen(QtCore.Qt.white)
+            painter.drawText(text, QtCore.Qt.AlignCenter, name)
+
+    def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
+        for camera, cell in enumerate(self.cells() if self._images else []):
+            if cell.contains(event.position()):
+                self.camera_chosen.emit(camera)
+
+
 class MultiVid(QtWidgets.QWidget):
-    """One tab per camera"""
-    camera_changed = Signal(int)
+    """One tab per camera, then one with all of them if there are several"""
+    camera_changed = Signal(int)  # Index of the camera, or ALL_CAMERAS
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
         lyt.setContentsMargins(0, 0, 0, 0)  # Aligned with the other widgets
         self.tabs = QtWidgets.QTabWidget(self)
-        self.tabs.currentChanged.connect(self.camera_changed)
+        self.mosaic = Mosaic(self)
+        self.mosaic.hide()
+        self.mosaic.camera_chosen.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.tab_changed)
         lyt.addWidget(self.tabs)
         self.setMinimumSize(480, 360)
 
+    def shows_all(self) -> bool:
+        return self.tabs.count() > 0 and self.tabs.currentWidget() is self.mosaic
+
+    @Slot(int)
+    def tab_changed(self, ix: int):
+        self.camera_changed.emit(ALL_CAMERAS if self.shows_all() else ix)
+
     def set_cameras(self, names: List[str]):
-        "Create one tab per camera, and remove the images of the previous snippet"
-        while self.tabs.count() > len(names):
-            tab = self.tabs.widget(self.tabs.count() - 1)
-            self.tabs.removeTab(self.tabs.count() - 1)
+        "Create the tabs, and remove the images of the previous snippet"
+        has_mosaic = self.tabs.indexOf(self.mosaic) >= 0
+        n_cameras = self.tabs.count() - has_mosaic
+        for ix in reversed(range(len(names), n_cameras)):
+            tab = self.tabs.widget(ix)
+            self.tabs.removeTab(ix)
             tab.deleteLater()
-        while self.tabs.count() < len(names):
-            self.tabs.addTab(VideoTab(self), '')
+        for ix in range(n_cameras, len(names)):
+            self.tabs.insertTab(ix, VideoTab(self), '')
         for ix, name in enumerate(names):
             self.tabs.setTabText(ix, name.replace('&', '&&'))  # Otherwise, defines a shortcut
             self.tabs.widget(ix).on_new_image(QImage())
+        self.mosaic.set_cameras(names)
+        if len(names) > 1 and not has_mosaic:
+            self.tabs.addTab(self.mosaic, 'All cameras')
+        elif len(names) <= 1 and has_mosaic:
+            self.tabs.removeTab(self.tabs.indexOf(self.mosaic))
 
     def move_tab(self, step: int):
         if self.tabs.count() > 0:
@@ -119,15 +237,13 @@ class MultiVid(QtWidgets.QWidget):
     def next_tab(self):
         self.move_tab(1)
 
-    @staticmethod
-    def np_to_qimage(np_img: np.ndarray) -> QImage:
-        height, width, channels = np_img.shape
-        image = QImage(np_img.data, width, height, channels * width, QImage.Format_RGB888)
-        return image.copy()  # The original one does not own its data
-
     @Slot(int, object)
     def set_frame(self, camera: int, frame: np.ndarray):
-        self.tabs.widget(camera).on_new_image(self.np_to_qimage(frame))
+        if self.shows_all():
+            self.mosaic.set_frame(camera, frame)
+        else:
+            # The image does not own its data
+            self.tabs.widget(camera).on_new_image(np_to_qimage(frame).copy())
 
 
 class GripSplitter(QtWidgets.QSplitter):

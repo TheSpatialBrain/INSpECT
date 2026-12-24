@@ -76,12 +76,13 @@ class UI(QtWidgets.QMainWindow):
         self.user_cb = ctrl.UserBox(self)
         self.user_cb.editTextChanged.connect(self.change_user)
         self._last_user = self.user
+        self._automatic_user = False  # Chosen by INSpECT, when opening a file
         # Display the name as it is saved
         self.user_cb.lineEdit().editingFinished.connect(
             lambda: self.user_cb.setEditText(self.user))
         # Otherwise, the shortcuts of the labels would be typed in the name
         self.user_cb.lineEdit().returnPressed.connect(self.focus_cameras)
-        self.user_cb.activated.connect(self.focus_cameras)
+        self.user_cb.activated.connect(self.confirm_user)
         self.label_editor = ctrl.LabelEditor(self)
         self.connect_label_editor()
         self.menu_bar = self.create_menu()
@@ -319,13 +320,15 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
         self.set_categories(categories)
+        self.choose_single_user()
         if not categories:
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
         self.seg_ix = 0
         self.player.set_normal_speed()
         # Start with the first camera, ready to be changed with the keyboard
-        self.video_tabs.tabs.setCurrentIndex(0)
+        if not self.video_tabs.shows_all():
+            self.video_tabs.tabs.setCurrentIndex(0)
         self.focus_cameras()
         if not self.user:
             log.warning('Choose or enter your user name, at the top of the window, to annotate')
@@ -603,6 +606,21 @@ class UI(QtWidgets.QMainWindow):
         "Name of the current user, as it is saved in the annotations"
         return normalize_user(self.user_cb.currentText())
 
+    def choose_single_user(self):
+        """
+        When opening a file with a single user, choose this user if there is no name yet.
+
+        A name that was not chosen by the user of the application is not kept for other files.
+        """
+        users = self._vb.get_users()
+        if len(users) == 1 and (not self.user or self._automatic_user):
+            self.user_cb.setEditText(users[0])
+            self._automatic_user = True
+            log.warning(f'Current user: {users[0]}, the only one in this file. Change it, at the '
+                        'top of the window, if you are someone else')
+        elif len(users) > 1 and self._automatic_user:
+            self.user_cb.setEditText('')
+
     def has_user(self, reason: str) -> bool:
         "Ask for a user name if there is none"
         if self.user:
@@ -613,10 +631,17 @@ class UI(QtWidgets.QMainWindow):
         return False
 
     @Slot()
+    def confirm_user(self):
+        "A name was chosen in the list, even if it is the same"
+        self._automatic_user = False
+        self.focus_cameras()
+
+    @Slot()
     def change_user(self):
         if self.user == self._last_user:  # Only the case has changed
             return
         self._last_user = self.user
+        self._automatic_user = False
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
         self.set_shortcuts()
