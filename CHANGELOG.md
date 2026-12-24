@@ -26,6 +26,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Any number of cameras, instead of exactly 5. The tabs have the name of the cameras, from the names of the videos.
 - Missing or corrupted videos are reported, and other snippets can still be annotated.
 - Videos are always played entirely: `begin` and `end` are not used.
+- The last frame of `.mp4`, `.mov`, `.mkv` and `.webm` videos is displayed, and the frames are the right ones when a video does not start at 0 or when its frame rate is not constant. `pims` is not used anymore.
 - Relative paths are relative to the annotation file first.
 
 ## Interface
