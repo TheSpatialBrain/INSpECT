@@ -27,9 +27,9 @@ def frame_id(camera: int, frame: int) -> int:
     return camera * 64 + frame
 
 
-def make_video(path, camera, n_frames=N_FRAMES):
+def make_video(path, camera, n_frames=N_FRAMES, frame_rate=30):
     with av.open(str(path), 'w') as container:
-        stream = container.add_stream('mpeg4', rate=30)
+        stream = container.add_stream('mpeg4', rate=frame_rate)
         codec = stream.codec_context
         codec.width, codec.height, codec.pix_fmt = N_BITS * 16, 64, 'yuv420p'
         for i in range(n_frames):
