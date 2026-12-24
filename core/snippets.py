@@ -140,8 +140,7 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment],
     snippets = with_relative_paths(snippets, json_dir)
 
     def video_names(segment: Segment) -> Set[str]:
-        # Also with Windows paths
-        return {re.split(r'[/\\]', file)[-1].rpartition('.')[0] for file in segment.files}
+        return {video_name(file) for file in segment.files}
 
     by_uid = {seg.uid: ix for ix, seg in enumerate(vb.segments)}
     by_video = {name: ix for ix, seg in enumerate(vb.segments) for name in video_names(seg)}
@@ -176,6 +175,18 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment],
     log.info(f'Snippets whose videos were moved or changed: {update.moved}')
     log.info(f'Snippets that are not in this folder, and are kept: {update.missing}')
     return update
+
+
+def video_name(file: str) -> str:
+    "Name of a video without its folder, also for Windows paths, and without its extension"
+    return re.split(r'[/\\]', file)[-1].rpartition('.')[0]
+
+
+def camera_names(files: List[str]) -> List[str]:
+    "Name of the camera of each video of a snippet: what remains after their common beginning"
+    names = [video_name(file) for file in files]
+    start = os.path.commonprefix(names)
+    return [name[len(start):] or f'Camera {n}' for n, name in enumerate(names, start=1)]
 
 
 def read_details(uid: str) -> Dict[str, str]:

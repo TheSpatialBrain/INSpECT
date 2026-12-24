@@ -95,15 +95,16 @@ class MultiVid(QtWidgets.QWidget):
         lyt.addWidget(self.tabs)
         self.setMinimumSize(480, 360)
 
-    def set_cameras(self, n: int):
-        "Set the number of tabs, and remove the images of the previous segment"
-        while self.tabs.count() > n:
+    def set_cameras(self, names: List[str]):
+        "Create one tab per camera, and remove the images of the previous snippet"
+        while self.tabs.count() > len(names):
             tab = self.tabs.widget(self.tabs.count() - 1)
             self.tabs.removeTab(self.tabs.count() - 1)
             tab.deleteLater()
-        while self.tabs.count() < n:
-            self.tabs.addTab(VideoTab(self), f'Camera &{self.tabs.count() + 1}')
-        for ix in range(n):
+        while self.tabs.count() < len(names):
+            self.tabs.addTab(VideoTab(self), '')
+        for ix, name in enumerate(names):
+            self.tabs.setTabText(ix, name.replace('&', '&&'))  # Otherwise, defines a shortcut
             self.tabs.widget(ix).on_new_image(QImage())
 
     def move_tab(self, step: int):

@@ -5,8 +5,8 @@ import pytest
 from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
 from core.models import Annotation, VideoBase
-from core.snippets import (Update, describe, generate_annotation_file, guess_snippets,
-                           read_snippets, update_from_snippets)
+from core.snippets import (Update, camera_names, describe, generate_annotation_file,
+                           guess_snippets, read_snippets, update_from_snippets)
 
 UIDS = ['20211213_AM-RF012-00-0275967-0276543-cam_', '20211214_PM-RF010-01-0148266-0148874-cam_']
 
@@ -209,3 +209,18 @@ def test_messages(folder, tmp_path, caplog):
     assert caplog.messages[0].endswith('snippets: 6')
     assert caplog.messages[1].endswith(': 3')
     assert caplog.messages[2] == 'Guess: 2 snippets, 3 cameras: 02020172, 45810316, imu'
+
+
+@pytest.mark.parametrize('files, names', [
+    (['x/a-cam_02020172.avi', 'x/a-cam_45.avi', 'y/a-cam_imu.avi'], ['02020172', '45', 'imu']),
+    ([r'C:\\x\\a_left.avi', r'C:\\x\\a_right.avi'], ['left', 'right']),
+    (['a.avi', 'a_side.avi'], ['Camera 1', '_side']),
+    (['a.avi'], ['Camera 1']),
+    ([], [])])
+def test_camera_names(files, names):
+    assert camera_names(files) == names
+
+
+def test_camera_names_are_the_ones_of_the_guess(folder):
+    cameras = list(next(iter(guess_snippets(folder)[0].values())))
+    assert all(camera_names(snippet.files) == cameras for snippet in read_snippets(folder))
