@@ -158,7 +158,7 @@ The number of matching snippets is displayed while you choose. If there are none
 
 ### Console
 
-INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder, errors... The text can be selected and copied, e.g. to report a problem.
+INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder... Warnings are in orange, and errors in red. The text can be selected and copied, e.g. to report a problem.
 
 ![UI example](INSpECT_ui.gif)
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QDesktopServices, QImage, QWheelEvent
+from PySide6.QtGui import QDesktopServices, QImage, QTextCursor, QWheelEvent
 from conftest import N_FRAMES, frame_id, make_video
 from core import about, crud
 from core.crud import LabelFilter
@@ -985,6 +985,25 @@ def test_folder_with_a_single_camera(ui, import_labels, tmp_path, monkeypatch, e
     monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     assert [s.uid for s in ui._vb.segments] == ['ab', 'cd', 'x'] and errors == []
+
+
+def test_console_colors(ui):
+    def color(line):
+        block = ui.console.document().findBlockByLineNumber(line)
+        fragments = [f.fragment().charFormat().foreground().color().name() for f in block]
+        assert len(set(fragments)) == 1
+        return fragments[0]
+    normal = ui.console.palette().text().color().name()
+    log.info('a')
+    log.warning('b\nc')
+    # Even if the user clicks somewhere else
+    ui.console.moveCursor(QTextCursor.Start)
+    log.info('d')
+    log.error('e')
+    ui.console.moveCursor(QTextCursor.Start)
+    log.warning('f')
+    assert [color(line) for line in range(6)] == [
+        normal, '#d35400', '#d35400', normal, '#c62828', '#d35400']
 
 
 def test_console(ui, qtbot, tmp_path, errors):
