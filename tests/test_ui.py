@@ -44,7 +44,7 @@ def click(ui, label):
 
 
 def ticked(ui):
-    return [label for _, label in ui.get_labels_ticked()]
+    return ui.get_labels_ticked()
 
 
 def annotations(ui, ix=0):
@@ -69,34 +69,34 @@ def test_annotations_are_saved_when_clicking(ui, segment, write_json):
     assert not ui.save_path.exists()  # Nothing to save yet
     click(ui, 'walk')
     click(ui, 'groom')
-    assert saved(ui) == [('me', ['walk', 'groom'])]
+    assert saved(ui) == [('me', ['move - walk', 'other - groom'])]
     click(ui, 'walk')
-    assert saved(ui) == [('me', ['groom'])]
+    assert saved(ui) == [('me', ['other - groom'])]
     assert Path(source).read_text() == before
 
 
 def test_previous_sessions_are_preserved(ui, segment, write_json):
-    old = [('me', 'd1', ['walk']), ('me', 'd2', ['groom'])]
+    old = [('me', 'd1', ['move - walk']), ('me', 'd2', ['other - groom'])]
     ui.open_file(write_json({'segments': [segment(annotations=old)]}))
-    assert ticked(ui) == ['walk', 'groom']
+    assert ticked(ui) == ['move - walk', 'other - groom']
     click(ui, 'run')
-    assert annotations(ui) == [*old, ('me', 'new', ['run'])]
+    assert annotations(ui) == [*old, ('me', 'new', ['move - run'])]
 
 
 def test_adding_a_label_keeps_the_annotations(ui, segment, write_json, monkeypatch):
     ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
     edit(ui, monkeypatch, 'move', '', 'jump')
-    assert ticked(ui) == ['walk']
+    assert ticked(ui) == ['move - walk']
     click(ui, 'jump')
-    assert annotations(ui) == [('me', 'd1', ['walk']), ('me', 'new', ['jump'])]
+    assert annotations(ui) == [('me', 'd1', ['move - walk']), ('me', 'new', ['move - jump'])]
     assert crud.load_labels(ui.json_path)[0].labels == ['walk', 'run', 'jump']
 
 
 def test_renaming_a_label(ui, segment, write_json, monkeypatch):
     ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
     edit(ui, monkeypatch, 'move', 'walk', 'stroll')
-    assert ticked(ui) == ['stroll']
-    assert saved(ui) == [('me', ['stroll'])]
+    assert ticked(ui) == ['move - stroll']
+    assert saved(ui) == [('me', ['move - stroll'])]
 
 
 def test_invalid_label(ui, monkeypatch, errors):
@@ -118,11 +118,11 @@ def test_changing_user(ui, segment, write_json):
     ui.user_le.setText('you')
     assert ticked(ui) == []
     click(ui, 'run')
-    assert annotations(ui) == [('me', 'd1', ['walk']), ('you', 'new', ['run'])]
+    assert annotations(ui) == [('me', 'd1', ['move - walk']), ('you', 'new', ['move - run'])]
     ui.user_le.setText('')
     assert not ui.panel.isEnabled()
     ui.user_le.setText('me')
-    assert ui.panel.isEnabled() and ticked(ui) == ['walk']
+    assert ui.panel.isEnabled() and ticked(ui) == ['move - walk']
 
 
 def test_opening_the_same_file_again_does_not_overwrite(ui, segment, write_json):
@@ -153,7 +153,7 @@ def test_failed_save(ui, segment, write_json, monkeypatch, errors):
     # Saved as soon as it is possible again
     monkeypatch.setattr(crud, 'save_json', save)
     ui.next_seg()
-    assert saved(ui) == [('me', ['walk'])]
+    assert saved(ui) == [('me', ['move - walk'])]
 
 
 def test_navigation(ui, qtbot, segment, write_json):
@@ -165,7 +165,8 @@ def test_navigation(ui, qtbot, segment, write_json):
             step()
         seen.append((ui.c_seg.uid, ticked(ui)))
     # Unlabeled segments first
-    assert seen == [('b', []), ('b', []), ('c', []), ('a', ['walk']), ('a', ['walk']), ('c', [])]
+    assert seen == [('b', []), ('b', []), ('c', []), ('a', ['move - walk']),
+                    ('a', ['move - walk']), ('c', [])]
 
 
 def test_filter_and_counts(ui, segment, write_json):
@@ -174,7 +175,7 @@ def test_filter_and_counts(ui, segment, write_json):
         segment('a'), segment('b', [('me', 'd', ['walk'])]),
         segment('c', [('me', 'd', ['groom'])])]}))
     assert ui.c_seg.uid == 'c'
-    assert ui.stats.c_filter_lbl.text() == 'Shown first: 1 with groom'
+    assert ui.stats.c_filter_lbl.text() == 'Shown first: 1 with other - groom'
     assert ui.stats.c_count_lbl.text() == '2 / 3'
     click(ui, 'groom')
     assert ui.stats.c_count_lbl.text() == '1 / 3'
@@ -186,7 +187,7 @@ def test_invalid_file(ui, segment, write_json, errors, content):
     ui.open_file(write_json(content, 'invalid.json'))
     assert len(errors) == 1
     click(ui, 'walk')
-    assert annotations(ui) == [('me', 'new', ['walk'])]
+    assert annotations(ui) == [('me', 'new', ['move - walk'])]
 
 
 def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
@@ -271,7 +272,7 @@ def choose(ui, monkeypatch, path, save_as=''):
 
 
 def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypatch):
-    old = [('me', 'd1', ['walk', 'jump'])]
+    old = [('me', 'd1', ['move - walk', 'new - jump'])]
     ui.open_file(write_json({'segments': [segment(annotations=old)]}))
     default = ui.json_path
     before = default.read_text()
@@ -280,9 +281,9 @@ def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypat
                        'elsewhere/other.json')
     choose(ui, monkeypatch, other)
     assert ui.labels_file_lbl.text() == 'Label file: other.json'
-    assert ticked(ui) == ['jump']
+    assert ticked(ui) == ['new - jump']
     click(ui, 'sniff')
-    assert annotations(ui) == [*old, ('me', 'new', ['sniff'])]
+    assert annotations(ui) == [*old, ('me', 'new', ['new - sniff'])]
     # Edited labels go to the file in use
     edit(ui, monkeypatch, 'new', '', 'rest')
     assert crud.load_labels(other)[0].labels == ['jump', 'sniff', 'rest']
@@ -308,3 +309,41 @@ def test_loading_invalid_labels(ui, tmp_path, monkeypatch, errors, name, content
     choose(ui, monkeypatch, tmp_path / name, tmp_path / 'out.json')
     assert len(errors) == 1
     assert list(ui.panel.groups) == ['move', 'other'] and not (tmp_path / 'out.json').exists()
+
+
+def test_same_label_in_two_categories(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment()]}))
+    edit(ui, monkeypatch, 'other', '', 'walk')
+    ui.panel.groups['other'].checkboxes['walk'].click()
+    assert saved(ui) == [('me', ['other - walk'])] and ticked(ui) == ['other - walk']
+    ui.panel.groups['move'].checkboxes['walk'].click()
+    assert saved(ui) == [('me', ['other - walk', 'move - walk'])]
+    edit(ui, monkeypatch, 'other', 'walk', 'stroll')
+    assert saved(ui) == [('me', ['other - stroll', 'move - walk'])]
+    ui.panel.groups['other'].checkboxes['stroll'].click()
+    assert saved(ui) == [('me', ['move - walk'])]
+
+
+def test_annotations_of_previous_versions(ui, segment, write_json):
+    old = [('me', 'd1', ['walk', 'unknown']), ('you', 'd1', ['groom'])]
+    ui.open_file(write_json({'segments': [segment('a', old), segment('b', old)]}))
+    # Displayed, without any modification
+    assert ticked(ui) == ['move - walk']
+    assert annotations(ui) == old and not ui.save_path.exists()
+    # The whole file is completed when it is saved
+    click(ui, 'walk')
+    assert saved(ui) == [('me', ['unknown']), ('you', ['other - groom'])]
+    assert saved(ui, 1) == [('me', ['move - walk', 'unknown']), ('you', ['other - groom'])]
+
+
+def test_previous_annotations_before_a_label_becomes_ambiguous(ui, segment, write_json,
+                                                               monkeypatch):
+    ui.open_file(write_json({'segments': [segment(annotations=[('me', 'd1', ['walk'])])]}))
+    edit(ui, monkeypatch, 'other', '', 'walk')
+    assert saved(ui) == [('me', ['move - walk'])]
+
+
+def test_filter_with_annotations_of_previous_versions(ui, segment, write_json):
+    click(ui, 'groom')
+    ui.open_file(write_json({'segments': [segment('a'), segment('b', [('me', 'd', ['groom'])])]}))
+    assert ui.c_seg.uid == 'b'

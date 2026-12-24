@@ -70,6 +70,13 @@ class Category(_Model):
     name: str
     labels: List[str]
 
+    def full_label(self, label: str) -> str:
+        "Name under which a label of this category is saved in the annotations."
+        return f'{self.name} - {label}'
+
+    def full_labels(self) -> List[str]:
+        return [self.full_label(label) for label in self.labels]
+
 
 class AllGroups(_Model):
     groups: List[Category]

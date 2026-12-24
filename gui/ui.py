@@ -175,12 +175,16 @@ class UI(QtWidgets.QMainWindow):
         # The labels which are ticked when opening a file are the ones to show first
         labels_ticked = self.get_labels_ticked()
         self._vb = vb
-        self._order, n_first = crud.create_order(vb, labels_ticked)
+        # Annotations of previous versions have no category. They are only completed when the
+        # user edits the annotations, as the right label file may not be loaded yet
+        vb_full = vb.model_copy(deep=True)
+        crud.add_categories(vb_full, self.categories)
+        self._order, n_first = crud.create_order(vb_full, labels_ticked)
         self.c_path = Path(new_path)
         self._now = datetime.now().strftime('%Y_%m_%d-%H_%M_%S')
         # Always a new file, so that opening the same one twice does not overwrite annotations
         self.save_path = crud.annotated_path(self.c_path, self._now)
-        self.stats.set_filter([label for _, label in labels_ticked], n_first)
+        self.stats.set_filter(labels_ticked, n_first)
         self.update_counts()
         self.seg_ix = 0
 
@@ -212,12 +216,15 @@ class UI(QtWidgets.QMainWindow):
         # Annotations need a user
         self.panel.setEnabled(self.user_le.text().strip() != '')
         if self.c_seg is not None:
-            self.panel.set_checked(self.c_seg.user_labels(self.user_le.text()))
+            full = crud.missing_categories(self.categories)
+            labels = self.c_seg.user_labels(self.user_le.text())
+            self.panel.set_checked([full.get(label, label) for label in labels])
 
     @Slot(str, bool)
     def new_annotation(self, label: str, checked: bool):
         if self.c_seg is None:
             return
+        crud.add_categories(self._vb, self.categories)
         user = self.user_le.text()
         if checked:
             crud.create_annotation(self.c_seg, user, self._now, label)
@@ -300,11 +307,14 @@ class UI(QtWidgets.QMainWindow):
         if r is None:
             return
         cat, old_label, new_label = r
+        # Before the edition, which could make some of them ambiguous
+        if self._vb is not None and crud.add_categories(self._vb, self.categories):
+            self._unsaved = True
         try:
             if old_label == '':
                 crud.create_label(self.categories, cat, new_label)
             else:
-                crud.rename_label(self.categories, self._vb, old_label, new_label)
+                crud.rename_label(self.categories, self._vb, cat, old_label, new_label)
                 self._unsaved = self._vb is not None
         except ValueError as e:
             self.show_error('Can not edit this label', e)
@@ -317,10 +327,9 @@ class UI(QtWidgets.QMainWindow):
         self.reset_panel()
         self.show_annotations()
 
-    def get_labels_ticked(self) -> List[List[str]]:
-        """Return a list of category / label pairs with the currently ticked labels."""
-        return [[category, label] for category, group in self.panel.groups.items()
-                for label in group.checked_labels()]
+    def get_labels_ticked(self) -> List[str]:
+        """Return the full labels ("category - label") that are currently ticked."""
+        return [label for group in self.panel.groups.values() for label in group.checked_labels()]
 
 
 def main(argv: Optional[List[str]] = None) -> int:
