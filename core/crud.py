@@ -432,9 +432,9 @@ def count_snippets(vb: Optional[VideoBase], full_labels: Iterable[str]) -> int:
 
 class LabelFilter(NamedTuple):
     """Conditions on the labels of a snippet. Labels are full labels ("category - label")"""
-    all_of: Tuple[str, ...] = ()  # AND
-    any_of: Tuple[str, ...] = ()  # OR
-    none_of: Tuple[str, ...] = ()  # NOT
+    all_of: Tuple[str, ...] = ()
+    any_of: Tuple[str, ...] = ()
+    none_of: Tuple[str, ...] = ()
     not_annotated: bool = False  # Without any label. The other conditions are then not used
 
     @property
@@ -447,11 +447,9 @@ class LabelFilter(NamedTuple):
     def describe(self) -> str:
         if self.not_annotated:
             return 'not annotated yet'
-        any_of = ' OR '.join(self.any_of)
-        if len(self.any_of) > 1 and len(self.labels) > len(self.any_of):
-            any_of = f'({any_of})'
-        return ' AND '.join([*self.all_of, *([any_of] if any_of else []),
-                             *(f'NOT {label}' for label in self.none_of)])
+        parts = {'must have': self.all_of, 'must have at least one of': self.any_of,
+                 'must not have': self.none_of}
+        return '; '.join(f'{text} {", ".join(labels)}' for text, labels in parts.items() if labels)
 
     def matches(self, labels: Set[str]) -> bool:
         if self.not_annotated:

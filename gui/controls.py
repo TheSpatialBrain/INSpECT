@@ -1,7 +1,7 @@
 import logging
 from functools import partial
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional, Tuple
+from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
@@ -495,31 +495,39 @@ class LabelEditor(QtWidgets.QDialog):
             self.delete_category.emit(category)
 
 
-# Conditions of a filter, with the color of the labels: background, border
-CONDITIONS = {'AND': ('#a5d6a7', '#2e7d32'), 'OR': ('#90caf9', '#1565c0'),
-              'NOT': ('#ef9a9a', '#c62828')}
+class Condition(NamedTuple):
+    """Condition of a filter. The symbol is displayed too, not to only rely on colors"""
+    text: str
+    symbol: str
+    background: str
+    border: str
+
+    def style(self) -> str:
+        return (f'background-color: {self.background}; border: 1px solid {self.border}; '
+                'color: black;')
 
 
-def condition_style(condition: str) -> str:
-    background, border = CONDITIONS[condition]
-    return f'background-color: {background}; border: 1px solid {border}; color: black;'
+# In the same order as in LabelFilter
+MUST_HAVE = Condition('Must have this label', '✓', '#a5d6a7', '#2e7d32')
+AT_LEAST_ONE = Condition('Must have at least one of these labels', '◆', '#90caf9', '#1565c0')
+MUST_NOT_HAVE = Condition('Must not have this label', '✕', '#ef9a9a', '#c62828')
+CONDITIONS = (MUST_HAVE, AT_LEAST_ONE, MUST_NOT_HAVE)
 
 
 class FilterLabel(QtWidgets.QPushButton):
-    """Label of the filter dialog. Its condition is one of CONDITIONS, or empty"""
+    """Label of the filter dialog, with a condition or None"""
 
     def __init__(self, label: str, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.label = label
         self.setAutoDefault(False)
-        self.set_condition('')
+        self.set_condition(None)
 
-    def set_condition(self, condition: str):
+    def set_condition(self, condition: Optional[Condition]):
         self.condition = condition
-        # Also written, not to only rely on colors
-        text = f'{condition}  {self.label}' if condition else self.label
+        text = self.label if condition is None else f'{condition.symbol}  {self.label}'
         self.setText(text.replace('&', '&&'))
-        style = condition_style(condition) if condition else 'border: 1px solid transparent;'
+        style = 'border: 1px solid transparent;' if condition is None else condition.style()
         self.setStyleSheet('QPushButton { text-align: left; padding: 3px 6px; border-radius: 3px; '
                            f'{style} }} QPushButton:hover {{ border: 1px solid gray; }}')
 
@@ -546,24 +554,21 @@ class FilterDialog(QtWidgets.QDialog):
         self.setWindowTitle('Filter the snippets')
         self._count = count
         # Conditions
-        help_lbl = QtWidgets.QLabel('Select AND, OR or NOT, then click on the labels. Click again '
-                                    'on a label to remove it from the filter.')
+        help_lbl = QtWidgets.QLabel('Select a condition, then click on the labels. Click again on '
+                                    'a label to remove it from the filter.')
         self.condition_btns = {}
         condition_lyt = QtWidgets.QHBoxLayout()
         group = QtWidgets.QButtonGroup(self)
-        for name, info in {'AND': 'must have the label', 'OR': 'must have at least one of these',
-                           'NOT': 'must not have the label'}.items():
-            btn = QtWidgets.QPushButton(name)
+        for condition in CONDITIONS:
+            btn = QtWidgets.QPushButton(f'{condition.symbol}  {condition.text}')
             btn.setCheckable(True)
             btn.setAutoDefault(False)
-            btn.setStyleSheet('QPushButton { padding: 5px 16px; font-weight: bold; } '
-                              f'QPushButton:checked {{ {condition_style(name)} }}')
+            btn.setStyleSheet('QPushButton { padding: 5px 10px; } '
+                              f'QPushButton:checked {{ {condition.style()} }}')
             group.addButton(btn)
             condition_lyt.addWidget(btn)
-            condition_lyt.addWidget(QtWidgets.QLabel(info))
-            condition_lyt.addSpacing(15)
-            self.condition_btns[name] = btn
-        self.condition_btns['AND'].setChecked(True)
+            self.condition_btns[condition] = btn
+        self.condition_btns[MUST_HAVE].setChecked(True)
         condition_lyt.addStretch()
         # Labels
         self.labels = {}
@@ -613,9 +618,9 @@ class FilterDialog(QtWidgets.QDialog):
 
     def show_filter(self, label_filter: LabelFilter, *_):
         for full_label, btn in self.labels.items():
-            btn.set_condition('AND' if full_label in label_filter.all_of else
-                              'OR' if full_label in label_filter.any_of else
-                              'NOT' if full_label in label_filter.none_of else '')
+            btn.set_condition(MUST_HAVE if full_label in label_filter.all_of else
+                              AT_LEAST_ONE if full_label in label_filter.any_of else
+                              MUST_NOT_HAVE if full_label in label_filter.none_of else None)
         self.not_annotated_cb.setChecked(label_filter.not_annotated)
         self.update_result()
 
@@ -626,8 +631,8 @@ class FilterDialog(QtWidgets.QDialog):
                                    if btn.condition == condition) for condition in CONDITIONS))
 
     def label_clicked(self, btn: FilterLabel, *_):
-        condition = next(name for name, b in self.condition_btns.items() if b.isChecked())
-        btn.set_condition('' if btn.condition == condition else condition)
+        condition = next(c for c, b in self.condition_btns.items() if b.isChecked())
+        btn.set_condition(None if btn.condition == condition else condition)
         self.update_result()
 
     @Slot()
