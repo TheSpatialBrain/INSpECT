@@ -491,6 +491,30 @@ def test_top_bar(ui, segment, write_json):
     assert ui.path_le.text() == str(Path(source))  # Still the one which is open
 
 
+def test_open_from_the_start_screen(ui, segment, write_json, monkeypatch):
+    source = write_json({'segments': [segment('a')]})
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
+    ui.no_labels.open_btn.click()
+    assert ui.c_seg.uid == 'a' and not ui.no_labels.isVisible()
+
+
+def test_normal_speed(ui, segment, write_json):
+    player = ui.player
+    assert not player.normal_speed_btn.isEnabled()
+    ui.open_file(write_json({'segments': [segment('a')]}))  # Videos at 30 fps
+    player.speed_sl.setValue(-200)
+    assert player.speed_lbl.text() == '5 fps' and ui.video_reader._timer.interval() == 200
+    ui.video_reader.stop()
+    player.normal_speed_btn.click()
+    assert player.speed_lbl.text() == '30 fps' and ui.video_reader._timer.interval() == 33
+    assert not ui.video_reader.playing
+    # Outside of the usual range of the slider
+    for frame_rate, interval in [(500, 2), (1, 1000)]:
+        player.set_frame_rate(frame_rate)
+        player.normal_speed_btn.click()
+        assert ui.video_reader._timer.interval() == interval
+
+
 def test_cameras_can_be_changed_after_opening_a_file(ui, qtbot, segment, write_json):
     source = write_json({'segments': [segment('a')]})
     ui.activateWindow()

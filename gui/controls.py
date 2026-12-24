@@ -142,6 +142,9 @@ class Player(QtWidgets.QWidget):
         self.speed_sl.setRange(-500, -5)  # Large value = large interval = slow speed
         self.speed_sl.setSingleStep(1)
         self.speed_sl.setValue(-30)
+        self.speed_lbl = QtWidgets.QLabel()
+        self.speed_lbl.setMinimumWidth(self.speed_lbl.fontMetrics().horizontalAdvance('000 fps'))
+        self.normal_speed_btn = QtWidgets.QPushButton('&Normal speed')
         self.prev_frame_btn = QtWidgets.QPushButton('&Backward')
         self.next_frame_btn = QtWidgets.QPushButton('&Forward')
         # Otherwise the slider moves instead of changing segment with the arrow keys
@@ -151,6 +154,8 @@ class Player(QtWidgets.QWidget):
         lyt.addWidget(self.stop_btn)
         lyt.addWidget(QtWidgets.QLabel('Playback speed'))
         lyt.addWidget(self.speed_sl)
+        lyt.addWidget(self.speed_lbl)
+        lyt.addWidget(self.normal_speed_btn)
         lyt.addWidget(self.prev_frame_btn)
         lyt.addWidget(self.next_frame_btn)
 
@@ -159,6 +164,9 @@ class Player(QtWidgets.QWidget):
         self.prev_frame_btn.clicked.connect(self.prev_frame)
         self.next_frame_btn.clicked.connect(self.next_frame)
         self.speed_sl.valueChanged.connect(self.speed_adjustment)
+        self.normal_speed_btn.clicked.connect(self.set_normal_speed)
+        self.show_speed()
+        self.set_frame_rate(None)
 
     @property
     def interval(self) -> int:
@@ -186,6 +194,25 @@ class Player(QtWidgets.QWidget):
     @Slot(int)
     def speed_adjustment(self, value):
         self.speed_adjusted.emit(abs(value))
+        self.show_speed()
+
+    def show_speed(self):
+        self.speed_lbl.setText(f'{1000 / self.interval:.0f} fps')
+
+    def set_frame_rate(self, frame_rate: Optional[float]):
+        "Frame rate at which the videos were recorded. None if it is not known"
+        self._frame_rate = frame_rate
+        self.normal_speed_btn.setEnabled(frame_rate is not None)
+        self.normal_speed_btn.setToolTip('' if frame_rate is None else
+                                         f'Speed of the recording: {frame_rate:g} fps')
+
+    @Slot()
+    def set_normal_speed(self):
+        interval = max(1, round(1000 / self._frame_rate))
+        # The slider may not go that far
+        self.speed_sl.setRange(min(self.speed_sl.minimum(), -interval),
+                               max(self.speed_sl.maximum(), -interval))
+        self.speed_sl.setValue(-interval)
 
 
 class LabelGroup(QtWidgets.QWidget):
@@ -311,23 +338,28 @@ class Navigator(QtWidgets.QWidget):
 class NoLabels(QtWidgets.QWidget):
     """Displayed instead of the labels until they are defined"""
     import_clicked = Signal()
+    open_clicked = Signal()
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QVBoxLayout(self)
-        text = QtWidgets.QLabel(
-            '<h3>No labels yet</h3>'
-            '<p><b>To start a project</b>, import your labels from a text, Word or Writer '
-            'document. You can then create an annotation file from your snippets folder, with the '
-            'menu at the top left.</p>'
-            '<p><b>To continue a project</b>, open its annotation file with the menu. It contains '
-            'the labels.</p>')
-        text.setWordWrap(True)
         self.import_btn = QtWidgets.QPushButton('Import labels from a document...')
         self.import_btn.clicked.connect(self.import_clicked)
+        self.open_btn = QtWidgets.QPushButton('Open an annotation file...')
+        self.open_btn.clicked.connect(self.open_clicked)
         lyt.addStretch()
-        lyt.addWidget(text)
-        lyt.addWidget(self.import_btn)
+        lyt.addWidget(QtWidgets.QLabel('<h3>No labels yet</h3>'))
+        for text, btn in [
+                ('<b>To start a project</b>, import your labels from a text, Word or Writer '
+                 'document. You can then create an annotation file from your snippets folder, with '
+                 'the menu at the top left.', self.import_btn),
+                ('<b>To continue a project</b>, open its annotation file. It contains the labels.',
+                 self.open_btn)]:
+            label = QtWidgets.QLabel(text)
+            label.setWordWrap(True)
+            lyt.addWidget(label)
+            lyt.addWidget(btn)
+            lyt.addSpacing(25)
         lyt.addStretch()
         self.setMinimumWidth(350)
 

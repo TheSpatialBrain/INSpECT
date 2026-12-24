@@ -35,6 +35,12 @@ def test_changing_camera_while_stopped_shows_it(reader, videos):
     assert reader.shown[-1] == (2, frame_id(2, 12))
 
 
+def test_frame_rate(reader, videos):
+    assert reader.frame_rate is None
+    reader.open([None, videos[1]])
+    assert reader.frame_rate == 30
+
+
 def test_speed_does_not_start_the_video(reader, videos):
     reader.open(videos)
     reader.change_speed(100)
