@@ -230,6 +230,13 @@ def test_rename_category_with_a_similar_name(make_vb):
     assert content(vb.segments[0])[0][2] == ['c - x', 'a - b - y', 'a - b - removed']
 
 
+def test_rename_category_does_not_take_the_labels_of_another_one(make_vb):
+    categories = [Category(name='a', labels=['b - c']), Category(name='a - b', labels=['x'])]
+    vb = make_vb([('me', 'd', ['a - b - c', 'a - b - x', 'a - b - removed'])])
+    crud.rename_category(categories, vb, 'a - b', 'z')
+    assert content(vb.segments[0])[0][2] == ['a - b - c', 'z - x', 'z - removed']
+
+
 @pytest.mark.parametrize('old, new', [('unknown', 'x'), ('move', ''), ('move', 'other')])
 def test_invalid_rename_category(categories, make_vb, old, new):
     vb = make_vb([('me', 'd', ['move - walk'])])

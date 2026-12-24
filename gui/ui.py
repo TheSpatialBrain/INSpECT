@@ -132,7 +132,7 @@ class UI(QtWidgets.QMainWindow):
         # Videos
         self.video_reader = VideoReader(self.player.interval)
         self.video_reader.frame_ready.connect(self.video_tabs.set_frame)
-        self.video_reader.read_error.connect(self.statusBar().showMessage)
+        self.video_reader.read_error.connect(log.warning)
         self.video_tabs.camera_changed.connect(self.change_camera)
         self.player.play.connect(self.video_reader.start)
         self.player.stop.connect(self.video_reader.stop)
@@ -307,6 +307,7 @@ class UI(QtWidgets.QMainWindow):
             # File from a previous version: use the labels that were just imported, if any. They
             # are added to the file when it is saved
             categories = self.categories
+        same_file = self.c_path == Path(new_path)
         self._vb = vb
         self._order = self._full_order = crud.create_order(vb)
         self._filter = None
@@ -320,6 +321,8 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
         self.set_categories(categories)
+        if not same_file:  # Otherwise, a previous version was restored
+            self.forget_automatic_user()
         self.choose_single_user()
         if not categories:
             log.warning('This file has no labels. Import them from a document to annotate it')
@@ -361,6 +364,7 @@ class UI(QtWidgets.QMainWindow):
             return False
         self._vb = None
         self.c_path = None
+        self.forget_automatic_user()
         self._order = self._full_order = np.array([], dtype=int)
         self._filter = None
         self._c_seg_ix = 0
@@ -386,7 +390,8 @@ class UI(QtWidgets.QMainWindow):
                 errors.append(str(e))
         self.video_reader.close()
         self.video_tabs.set_cameras(camera_names(seg.files))
-        errors += self.video_reader.open(paths)
+        for error in self.video_reader.open(paths):
+            log.warning(f'Can not read {error}')
         self.player.set_frame_rate(self.video_reader.frame_rate)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
@@ -455,6 +460,7 @@ class UI(QtWidgets.QMainWindow):
             return
         if not self.has_user('It is saved with each annotation.'):
             return
+        self._automatic_user = False
         if not self.save_annotations():
             return
         chosen = self.choose_snippets()
@@ -618,7 +624,10 @@ class UI(QtWidgets.QMainWindow):
             self._automatic_user = True
             log.warning(f'Current user: {users[0]}, the only one in this file. Change it, at the '
                         'top of the window, if you are someone else')
-        elif len(users) > 1 and self._automatic_user:
+
+    def forget_automatic_user(self):
+        "The name that INSpECT chose for a file is not used for another one"
+        if self._automatic_user:
             self.user_cb.setEditText('')
 
     def has_user(self, reason: str) -> bool:
@@ -731,6 +740,7 @@ class UI(QtWidgets.QMainWindow):
         shortcuts = {} if self._vb is None else self._vb.user_shortcuts(self.user)
         for full_label, key in shortcuts.items():
             checkbox = self.panel.checkbox(full_label)
+            key = ctrl.simplify_key(key)
             # With the same key twice, none of them would work
             if checkbox is None or key in active.values() or key in reserved:
                 continue
@@ -902,6 +912,13 @@ class UI(QtWidgets.QMainWindow):
         return [label for group in self.panel.groups.values() for label in group.checked_labels()]
 
 
+def show_exception(exception_type, exception, traceback):
+    "Without this, unexpected errors would only be visible in the terminal"
+    sys.__excepthook__(exception_type, exception, traceback)
+    log.error(f'Unexpected problem: {exception_type.__name__}: {exception}\n'
+              f'The details are in the terminal. Please report it: {about.REPOSITORY}/issues')
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog='INSpECT',
@@ -909,6 +926,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.parse_args(argv)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     w = UI()  # noqa: F841
+    sys.excepthook = show_exception
     return app.exec()
 
 
