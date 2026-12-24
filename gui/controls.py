@@ -354,6 +354,30 @@ class Navigator(QtWidgets.QWidget):
         self.next.emit()
 
 
+class NoLabels(QtWidgets.QWidget):
+    """Displayed instead of the labels until they are defined"""
+    import_clicked = Signal()
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        lyt = QtWidgets.QVBoxLayout(self)
+        text = QtWidgets.QLabel(
+            '<h3>No labels yet</h3>'
+            '<p><b>To start a project</b>, import your labels from a text, Word or Writer '
+            'document. You can then create an annotation file from your snippets folder, with the '
+            'menu at the top left.</p>'
+            '<p><b>To continue a project</b>, open its annotation file, which contains the '
+            'labels.</p>')
+        text.setWordWrap(True)
+        self.import_btn = QtWidgets.QPushButton('Import labels from a document...')
+        self.import_btn.clicked.connect(self.import_clicked)
+        lyt.addStretch()
+        lyt.addWidget(text)
+        lyt.addWidget(self.import_btn)
+        lyt.addStretch()
+        self.setMinimumWidth(350)
+
+
 class LabelEdit(NamedTuple):
     category: str
     label: Optional[str]  # Label to rename, empty to add a new one, None to rename the category
@@ -436,15 +460,11 @@ class Status(QtWidgets.QWidget):
         h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
-        h_lyt.addSpacing(50)
-        self.c_filter_lbl = QtWidgets.QLabel(self)
-        h_lyt.addWidget(self.c_filter_lbl)
         h_lyt.addStretch()
 
     def set_counts(self, n_labeled: int, n_total: int):
         self.c_count_lbl.setText(f'{n_labeled} / {n_total}')
 
-    def set_filter(self, labels: List[str], n_matching: int):
-        "Number of segments shown first because they have some of the labels"
-        self.c_filter_lbl.setText(f'Shown first: {n_matching} with {", ".join(labels)}'
-                                  if labels else '')
+    def clear(self):
+        self.c_viewing_lbl.clear()
+        self.c_count_lbl.clear()

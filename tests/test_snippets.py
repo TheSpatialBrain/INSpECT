@@ -6,7 +6,8 @@ from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
 from core.models import Annotation, VideoBase
 from core.snippets import (Update, camera_names, describe, generate_annotation_file,
-                           guess_snippets, read_snippets, update_from_snippets)
+                           guess_snippets, read_snippets, update_from_snippets,
+                           write_annotation_file)
 
 UIDS = ['20211213_AM-RF012-00-0275967-0276543-cam_', '20211214_PM-RF010-01-0148266-0148874-cam_']
 
@@ -22,17 +23,25 @@ def folder(tmp_path, videos):
     return folder
 
 
+@pytest.fixture
+def labels(tmp_path):
+    path = tmp_path / 'labels.txt'
+    path.write_text('move\n- walk\n- run\n')
+    return path
+
+
 def check_error(folder, message):
     with pytest.raises(ValueError) as error:
         read_snippets(folder)
     assert message in str(error.value)
 
 
-def test_generate(folder, tmp_path):
+def test_generate(folder, labels, tmp_path):
     (folder / 'notes.txt').touch()
     (folder / f'._{UIDS[0]}imu.avi').touch()  # Created by macOS on external drives
-    path = generate_annotation_file(folder, tmp_path / 'annotations.json')
+    path = generate_annotation_file(folder, labels, tmp_path / 'annotations.json')
     vb = load_videobase(path)
+    assert vb.labels == {'move': ['walk', 'run']}
     assert [s.uid for s in vb.segments] == UIDS
     first, second = vb.segments
     assert (first.subject, first.date, first.session) == (
@@ -47,13 +56,13 @@ def test_generate(folder, tmp_path):
         assert resolve_video_path(file, '.', moved / 'annotations.json').is_file()
 
 
-def test_existing_file(folder, tmp_path):
+def test_existing_file(folder, labels, tmp_path):
     path = tmp_path / 'annotations.json'
     path.write_text('previous')
     with pytest.raises(FileExistsError):
-        generate_annotation_file(folder, path)
+        generate_annotation_file(folder, labels, path)
     assert path.read_text() == 'previous'
-    generate_annotation_file(folder, path, overwrite=True)
+    generate_annotation_file(folder, labels, path, overwrite=True)
     assert len(json.loads(path.read_text())['segments']) == 2
     assert [v.read_text() for v in list_versions(path)] == ['previous']
 
@@ -149,9 +158,35 @@ def test_unreadable_video(folder):
     check_error(folder, f'{UIDS[0]}imu.avi: can not be read')
 
 
-def test_different_number_of_frames(folder):
+def test_different_number_of_frames(folder, caplog):
     make_video(folder / f'{UIDS[0]}imu.avi', 0, n_frames=30)
-    check_error(folder, f'{UIDS[0]}: the videos do not have the same number of frames')
+    warnings = []
+    snippets = read_snippets(folder, warnings=warnings)
+    assert [s.frames.end for s in snippets] == [N_FRAMES, N_FRAMES]
+    assert len(warnings) == 1 and UIDS[1] not in warnings[0]
+    assert f'{UIDS[0]}: 40 for 02020172, 40 for 45810316, 30 for imu' in warnings[0]
+    assert [r.getMessage() for r in caplog.records if r.levelname == 'WARNING'] == warnings
+
+
+@pytest.mark.parametrize('n_snippets', [3, 12])
+def test_recommended_names(tmp_path, labels, n_snippets):
+    "Example of the README, in a folder with any name"
+    folder = tmp_path / 'my videos'
+    folder.mkdir()
+    for snippet in range(1, n_snippets + 1):
+        for camera in range(1, 4):
+            make_video(folder / f'snippet{snippet}_{camera}.avi', 0, n_frames=2)
+    path = generate_annotation_file(folder, labels)
+    assert path == tmp_path / 'my videos_annotations.json'
+    segments = load_videobase(path).segments
+    assert {s.uid for s in segments} == {f'snippet{n}_' for n in range(1, n_snippets + 1)}
+    assert all(camera_names(s.files) == ['1', '2', '3'] for s in segments)
+
+
+def test_labels_are_needed(folder, tmp_path):
+    with pytest.raises(ValueError, match='labels have to be defined'):
+        write_annotation_file(read_snippets(folder), [], tmp_path / 'annotations.json')
+    assert not (tmp_path / 'annotations.json').exists()
 
 
 def test_long_list_of_problems(tmp_path):
@@ -161,8 +196,8 @@ def test_long_list_of_problems(tmp_path):
     check_error(tmp_path, '... and 5 more')
 
 
-def test_update(folder, tmp_path):
-    path = generate_annotation_file(folder, tmp_path / 'annotations.json')
+def test_update(folder, labels, tmp_path):
+    path = generate_annotation_file(folder, labels, tmp_path / 'annotations.json')
     vb = load_videobase(path)
     note = Annotation(user='me', date='d', labels=['a - b'])
     for seg in vb.segments:
@@ -200,12 +235,12 @@ def test_update_with_another_number_of_cameras(folder, before, after):
     assert vb == copy
 
 
-def test_messages(folder, tmp_path, caplog):
-    generate_annotation_file(folder, tmp_path / 'annotations.json')
+def test_messages(folder, labels, tmp_path, caplog):
+    generate_annotation_file(folder, labels, tmp_path / 'annotations.json')
     assert [line.partition(':')[0] for line in caplog.messages[1:]] == [
         'Number of cameras guessed from the names', 'Guess', 'Other possibility',
-        'Other possibility', 'Checking 6 videos', 'All the videos are valid',
-        'Annotation file created']
+        'Other possibility', 'Checking 6 videos',
+        'All the videos are valid', 'Annotation file created']
     assert caplog.messages[0].endswith('snippets: 6')
     assert caplog.messages[1].endswith(': 3')
     assert caplog.messages[2] == 'Guess: 2 snippets, 3 cameras: 02020172, 45810316, imu'

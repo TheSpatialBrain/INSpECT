@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple, Union
 import av
 from core.crud import save_json, save_version
+from core.label_import import read_labels
 from core.log import log
-from core.models import Frames, Segment, VideoBase
+from core.models import Category, Frames, Segment, VideoBase
 
 VIDEO_SUFFIXES = ('.avi', '.mp4', '.mov', '.mkv', '.m4v', '.mpg', '.mpeg', '.wmv', '.webm')
 MAX_CAMERAS = 20
@@ -33,17 +34,20 @@ class InconsistentNames(ValueError):
     "The names have no common pattern, unless there is a single camera"
 
 
-def generate_annotation_file(folder: Union[Path, str], json_path: Union[Path, str],
-                             overwrite: bool = False, n_cameras: Optional[int] = None) -> Path:
+def generate_annotation_file(folder: Union[Path, str], labels: Union[Path, str],
+                             json_path: Union[Path, str, None] = None, overwrite: bool = False,
+                             n_cameras: Optional[int] = None) -> Path:
     """
     Create an annotation file, without any annotation, from all the snippets of a folder.
 
     Parameters
     ----------
     folder: path
-        Folder containing the videos. Its subfolders are included
-    json_path: path
-        File to create
+        Folder containing the videos, whatever its name. Its subfolders are included
+    labels: path
+        Text file, Word document or Writer document with the labels of the project
+    json_path: path, optional
+        File to create. By default <name of the folder>_annotations.json, next to the folder
     overwrite: bool
         Replace the json file if it already exists, after saving it in the history
     n_cameras: int, optional
@@ -57,31 +61,48 @@ def generate_annotation_file(folder: Union[Path, str], json_path: Union[Path, st
     Raises
     ------
     ValueError
-        The content of the folder is not consistent. The message lists the problems
+        The content of the folder or the labels are not valid. The message lists the problems
     FileExistsError
         The json file already exists, and overwrite is False
     """
-    return write_annotation_file(read_snippets(folder, n_cameras), json_path, overwrite)
+    categories = read_labels(labels)
+    snippets = read_snippets(folder, n_cameras)
+    json_path = default_annotation_path(folder) if json_path is None else json_path
+    return write_annotation_file(snippets, categories, json_path, overwrite)
 
 
-def write_annotation_file(snippets: List[Segment], json_path: Union[Path, str],
-                          overwrite: bool = False) -> Path:
-    "Second step of generate_annotation_file, once the snippets have been read"
+def default_annotation_path(folder: Union[Path, str]) -> Path:
+    "Next to the snippets folder"
+    folder = Path(folder).resolve()
+    return folder.parent / f'{folder.name}_annotations.json'
+
+
+def write_annotation_file(snippets: List[Segment], categories: List[Category],
+                          json_path: Union[Path, str], overwrite: bool = False) -> Path:
+    "Last step of generate_annotation_file, once the labels and the snippets have been read"
+    if not categories:
+        raise ValueError('The labels have to be defined first')
     json_path = Path(json_path)
     if json_path.exists():
         if not overwrite:
             raise FileExistsError(f'{json_path} already exists')
         save_version(json_path)
-    save_json(VideoBase(segments=with_relative_paths(snippets, json_path.parent)), json_path)
+    content = VideoBase(segments=with_relative_paths(snippets, json_path.parent))
+    content.set_categories(categories)
+    save_json(content, json_path)
     log.info(f'Annotation file created: {json_path}')
     return json_path
 
 
 def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
-                  snippets: Optional[Snippets] = None) -> List[Segment]:
+                  snippets: Optional[Snippets] = None,
+                  warnings: Optional[List[str]] = None) -> List[Segment]:
     """
     List the snippets of a folder and of its subfolders, after checking that they are consistent.
     They are guessed from the names, unless one of the results of guess_snippets is given.
+
+    Snippets whose videos have different numbers of frames are accepted, with a warning. The
+    messages are also added to the list `warnings`, if there is one.
     """
     folder = Path(folder).resolve()
     paths = find_videos(folder)
@@ -90,6 +111,7 @@ def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
     log.info(f'Checking {len(paths)} videos: {describe(snippets)}')
     segments = []
     problems = []
+    different = []
     for uid, videos in sorted(snippets.items()):
         n_frames = {}
         for camera, name in videos.items():
@@ -99,7 +121,7 @@ def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
                 problems.append(f'{paths[name].relative_to(folder)}: can not be read ({e})')
         if len(set(n_frames.values())) > 1:
             counts = ', '.join(f'{n} for {camera}' for camera, n in n_frames.items())
-            problems.append(f'{uid}: the videos do not have the same number of frames ({counts})')
+            different.append(f'{uid}: {counts}')
         if problems:
             continue
         segments.append(Segment(
@@ -107,10 +129,17 @@ def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
             uid=uid,
             folder='.',
             files=[str(paths[name]) for name in videos.values()],
-            frames=Frames(begin=0, end=next(iter(n_frames.values()))),
+            frames=Frames(begin=0, end=max(n_frames.values())),
             annotations=[]))
     raise_problems(folder, problems)
-    log.info('All the videos are valid')
+    if different:
+        message = ('The videos of these snippets do not have the same number of frames, they may '
+                   f'not be synchronized:\n{list_problems(different)}')
+        log.warning(message)
+        if warnings is not None:
+            warnings.append(message)
+    else:
+        log.info('All the videos are valid')
     return segments
 
 

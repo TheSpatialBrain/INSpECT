@@ -1,7 +1,7 @@
 """
-Generate a labels file from a text file, or from a Word (.docx) or Writer (.odt) document.
+Read the labels of a project from a text file, a Word (.docx) or a Writer (.odt) document.
 
-The expected structure is described in the "Labels file" section of the README.
+The expected structure is described in the "Labels" section of the README.
 """
 import codecs
 import re
@@ -9,8 +9,8 @@ import zipfile
 from pathlib import Path
 from typing import Iterator, List, NamedTuple, Optional, Union
 from xml.etree import ElementTree
-from core.crud import category_problems, save_json
-from core.models import AllGroups, Category
+from core.crud import category_problems
+from core.models import Category
 
 DOCUMENT_SUFFIXES = ('.txt', '.docx', '.odt')
 MAX_PROBLEMS = 10
@@ -23,43 +23,12 @@ class Item(NamedTuple):
     text: str
 
 
-def generate_labels_from_file(source: Union[Path, str], json_path: Union[Path, str, None] = None,
-                              overwrite: bool = False) -> Path:
-    """
-    Generate a json labels file from a text file, a Word document or a Writer document.
-
-    Parameters
-    ----------
-    source: path
-        .txt, .docx or .odt file
-    json_path: path, optional
-        File to create. Defaults to `labels.json`, in the same folder as the source
-    overwrite: bool
-        Replace the json file if it already exists
-
-    Returns
-    -------
-    json_path: Path
-        File that was created
-
-    Raises
-    ------
-    ValueError
-        The structure of the source is not the expected one. The message lists all the problems
-    FileExistsError
-        The json file already exists, and overwrite is False
-    """
-    source = Path(source)
-    json_path = source.parent / 'labels.json' if json_path is None else Path(json_path)
-    categories = read_labels(source)
-    if json_path.exists() and not overwrite:
-        raise FileExistsError(f'{json_path} already exists')
-    save_json(AllGroups(groups=categories), json_path)
-    return json_path
-
-
 def read_labels(source: Union[Path, str]) -> List[Category]:
-    "Read the categories and labels of a document, after checking that its structure is valid."
+    """
+    Read the categories and labels of a text file, a Word document or a Writer document.
+
+    Raises a ValueError if the structure is not the expected one. The message lists the problems.
+    """
     source = Path(source)
     suffix = source.suffix.lower()
     if suffix == '.txt':
