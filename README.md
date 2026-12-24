@@ -108,16 +108,16 @@ The repository includes 10 example snippets, in `data/snippets`. To try INSpECT 
 
 1. Launch INSpECT: `uv run main.py`. Enter your name in `Current user`, at the top of the window. There are no labels yet, on the right
 2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
-3. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
+3. In the menu, choose `File` > `New annotation file`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
 4. Check the boxes that describe it. There is nothing to save: this is done at each click
 5. Go to the next snippet with the `Next snippet` button or the right arrow key
 
-To continue later, open the same annotation file with `Open an annotation file`, in the menu. It contains the labels, so there is no need to import them again.
+To continue later, open the same annotation file with `File` > `Open an annotation file`. It contains the labels, so there is no need to import them again.
 
 ## GUI use
 
 1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
+2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Check or uncheck labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts)
@@ -129,7 +129,7 @@ If some videos of the annotation file are not found when it is opened, INSpECT d
 
 ### <a name="shortcuts"></a> Keyboard shortcuts of the labels
 
-Labels can be checked and unchecked with the keyboard. Use `Keyboard shortcuts of the labels`, in the [menu](#menu), click on a label, press the key of your choice, then click on `Save`. The key is displayed after the name of the label, e.g. `Walking  [W]`.
+Labels can be checked and unchecked with the keyboard. Use `Edit` > `Keyboard shortcuts`, click on a label, press the key of your choice, then click on `Save`. The key is displayed after the name of the label, e.g. `Walking  [W]`.
 
 * Keys can be used alone, or with `Shift`. Keys that are already used by INSpECT, such as the arrows, are refused
 * If the key is already the shortcut of another label, INSpECT asks if you want to replace it
@@ -138,7 +138,7 @@ Labels can be checked and unchecked with the keyboard. Use `Keyboard shortcuts o
 
 ### <a name="filter"></a> Only displaying some snippets
 
-To review some of the snippets, use `Filter the snippets by labels` in the [menu](#menu). Select one of the three buttons at the top, then click on labels:
+To review some of the snippets, use `Tools` > `Filter snippets by labels`. Select one of the three buttons at the top, then click on labels:
 
 | Button | Color |
 |---|---|
@@ -164,21 +164,21 @@ INSpECT writes what it does in the console, below the videos: files that are ope
 
 ### <a name="menu"></a> Menu
 
-The menu opens with the ☰ button, at the top left of the window:
+The menu is at the top left of the window:
 
-| Function | Shortcut | |
-|---|---|---|
-| Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
-| New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file), once there are labels |
-| Open an annotation file | `Ctrl+O` | Continue a project |
-| Filter the snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
-| Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
-| Keyboard shortcuts of the labels | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
-| Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
-| Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
-| Help | `F1` | Open this page |
-| About INSpECT | | Version, authors, license and article to cite |
-| Quit | `Ctrl+Q` | |
+| Menu | Function | Shortcut | |
+|---|---|---|---|
+| **File** | Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
+| | New annotation file | `Ctrl+N` | [Create an annotation file](#new_annotation_file) from a snippets folder, once there are labels |
+| | Open an annotation file | `Ctrl+O` | Continue a project |
+| | Quit | `Ctrl+Q` | |
+| **Edit** | Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
+| | Keyboard shortcuts | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
+| **Tools** | Filter snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
+| | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
+| | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
+| **Help** | INSpECT help | `F1` | Open this page |
+| | About INSpECT | | Version, authors, license and article to cite |
 
 On macOS, use `Cmd` instead of `Ctrl`. Functions that can not be used yet are grayed out.
 
@@ -211,7 +211,7 @@ Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv
 
 The [labels](#labels) have to be defined first: they are saved in the annotation file.
 
-`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, and all the possibilities are listed in the console. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
+`File` > `New annotation file` lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, and all the possibilities are listed in the console. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
 
 The following is also checked:
 
@@ -241,7 +241,7 @@ The file is saved next to the folder, unless you add another path. If the guess 
 
 ### <a name="update"></a> Updating an annotation file
 
-`Update from a snippets folder`, in the [menu](#menu), compares a folder with the annotation file which is open. The checks are the same as when creating a file, and the labels are not modified. Use it when:
+`Tools` > `Update from a snippets folder` compares a folder with the annotation file which is open. The checks are the same as when creating a file, and the labels are not modified. Use it when:
 
 * **You added snippets to the folder**: they are added to the annotation file, and are the next ones to be displayed
 * **You moved the snippets**, or renamed their folder: their new location is saved
@@ -282,7 +282,7 @@ If the structure is not valid, nothing is imported and the problems are listed w
 
 ##  <a name="label_edit"></a> Editing labels
 
-Use `Edit labels`, in the [menu](#menu), to change the labels of the project, before or after creating the annotation file. The window displays the categories and their labels. Select one of them, then use the buttons:
+Use `Edit` > `Edit labels` to change the labels of the project, before or after creating the annotation file. The window displays the categories and their labels. Select one of them, then use the buttons:
 
 * `Add a category`
 * `Add a label`, to the selected category
@@ -293,7 +293,7 @@ Changes are immediately saved in the annotation file, both in its list of labels
 
 The same label can be used in different categories, but not twice in the same one. The name of a category must be unique.
 
-The file is saved in the [history](#history) before each deletion. If you delete something by mistake, use `Restore a previous version`.
+The file is saved in the [history](#history) before each deletion. If you delete something by mistake, use `Tools` > `Restore a previous version`.
 
 ## <a name="annotation_file"></a> Annotation file
 
@@ -311,7 +311,7 @@ rearing_annotations.json                          Current annotations
 
 A copy is also made before an update from a folder, before deleting a label or a category, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
-To go back to a previous version, use `Restore a previous version` in the [menu](#menu). The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
+To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
 
 Files starting with a dot are hidden. You do not need to see them, but if you want to:
 * Windows: in the File Explorer, `View` > `Show` > `Hidden items`

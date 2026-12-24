@@ -84,9 +84,9 @@ class UI(QtWidgets.QMainWindow):
         self.user_cb.activated.connect(self.focus_cameras)
         self.label_editor = ctrl.LabelEditor(self)
         self.connect_label_editor()
-        self.menu_btn = ctrl.MenuButton(self)
-        self.create_menu()
-        top_bar_lyt.addWidget(self.menu_btn)
+        self.menu_bar = self.create_menu()
+        top_bar_lyt.addWidget(self.menu_bar)
+        top_bar_lyt.addSpacing(15)
         top_bar_lyt.addWidget(QtWidgets.QLabel('Working on:'))
         top_bar_lyt.addWidget(self.path_le, 3)
         top_bar_lyt.addSpacing(15)
@@ -155,39 +155,47 @@ class UI(QtWidgets.QMainWindow):
         self.left_splitter.setSizes([self.height() - 200, 200])
         self.show()
 
-    def create_menu(self):
-        "Fill the main menu. New functions can be added here"
-        def add(text, shortcut, function):
-            action = self.menu_btn.menu().addAction(text)
+    def create_menu(self) -> QtWidgets.QMenuBar:
+        "New functions can be added here"
+        menu_bar = QtWidgets.QMenuBar()
+        menu_bar.setNativeMenuBar(False)  # In the window on macOS too
+        menu_bar.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Preferred)
+
+        def add(menu, text, shortcut, function):
+            action = menu.addAction(text)
             if shortcut is not None:
                 action.setShortcut(QtGui.QKeySequence(shortcut))
             action.triggered.connect(lambda: function())  # Without the "checked" argument
             self.addAction(action)  # The shortcut is also available when the menu is closed
             return action
-        menu = self.menu_btn.menu()
-        # In the order in which they are used
-        self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
+        menu = menu_bar.addMenu('&File')
+        self.import_labels_action = add(menu, '&Import labels from a document...', 'Ctrl+I',
                                         self.import_labels)
-        self.new_action = add('&New annotation file from a snippets folder...', 'Ctrl+N',
-                              self.new_file)
-        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.choose_file)
+        self.new_action = add(menu, '&New annotation file...', 'Ctrl+N', self.new_file)
+        self.open_action = add(menu, '&Open an annotation file...', 'Ctrl+O', self.choose_file)
         menu.addSeparator()
-        self.filter_action = add('&Filter the snippets by labels...', 'Ctrl+F', self.choose_filter)
-        self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
-        self.shortcuts_action = add('&Keyboard shortcuts of the labels...', 'Ctrl+K',
+        self.quit_action = add(menu, '&Quit', 'Ctrl+Q', self.close)
+        menu = menu_bar.addMenu('&Edit')
+        self.edit_labels_action = add(menu, '&Edit labels...', 'Ctrl+E', self.edit_labels)
+        self.shortcuts_action = add(menu, '&Keyboard shortcuts...', 'Ctrl+K',
                                     self.choose_shortcuts)
-        self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
-        self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
-        menu.addSeparator()
-        self.help_action = add('&Help', 'F1', self.open_help)
-        self.about_action = add('&About INSpECT', None, self.show_about)
-        self.quit_action = add('&Quit', 'Ctrl+Q', self.close)
+        menu = menu_bar.addMenu('&Tools')
+        self.filter_action = add(menu, '&Filter snippets by labels...', 'Ctrl+F',
+                                 self.choose_filter)
+        self.update_action = add(menu, '&Update from a snippets folder...', 'Ctrl+U',
+                                 self.update_file)
+        self.restore_action = add(menu, '&Restore a previous version...', 'Ctrl+R',
+                                  self.restore_file)
+        menu = menu_bar.addMenu('&Help')
+        self.help_action = add(menu, 'INSpECT &help', 'F1', self.open_help)
+        self.about_action = add(menu, '&About INSpECT', None, self.show_about)
+        return menu_bar
 
     def update_menu(self):
         "Gray out the functions that can not be used yet"
         has_labels, has_file = len(self.categories) > 0, self._vb is not None
         self.new_action.setEnabled(has_labels)
-        self.new_action.setText('&New annotation file from a snippets folder...' if has_labels else
+        self.new_action.setText('&New annotation file...' if has_labels else
                                 '&New annotation file (import labels first)')
         self.edit_labels_action.setEnabled(has_labels)
         self.filter_action.setEnabled(has_labels and has_file)
@@ -335,7 +343,7 @@ class UI(QtWidgets.QMainWindow):
             shown.append(f'... and {len(missing) - 5} more')
         message = (f'{len(missing)} of the {n_total} videos of this annotation file were not '
                    'found:\n' + '\n'.join(shown) +
-                   '\n\nIf they were moved, use "Update from a snippets folder", in the menu, to '
+                   '\n\nIf they were moved, use "Tools > Update from a snippets folder" to '
                    'locate them again. The annotations are not affected.')
         log.warning(message)
         QtWidgets.QMessageBox.warning(self, 'Videos not found', message)
@@ -758,7 +766,7 @@ class UI(QtWidgets.QMainWindow):
         self._cwd = Path(source).parent.as_posix()
         if self._vb is None:
             self.set_categories(categories)
-            log.info('Next step: "New annotation file from a snippets folder", in the menu')
+            log.info('Next step: "File > New annotation file"')
             return
         # File from a previous version, without labels
         self.set_categories(categories)
@@ -772,7 +780,8 @@ class UI(QtWidgets.QMainWindow):
         box.setText(f'{self.c_path.name} is open, and already has its own labels.\n\n'
                     'Do you want to close it and start a new project with the labels of this '
                     'document? The annotations are already saved.\n\n'
-                    'To change the labels of the current project, use "Edit labels" instead.')
+                    'To change the labels of the current project, use "Edit > Edit labels" '
+                    'instead.')
         new = box.addButton('Start a new project', QtWidgets.QMessageBox.AcceptRole)
         box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.Cancel))
         box.exec()
@@ -854,7 +863,7 @@ class UI(QtWidgets.QMainWindow):
         if n_snippets > 0:
             text += (f'\n\nThis also removes the annotations of {n_snippets} snippet'
                      f'{"s" * (n_snippets > 1)}, for all the users. To cancel afterwards, use '
-                     '"Restore a previous version".')
+                     '"Tools > Restore a previous version".')
         Box = QtWidgets.QMessageBox
         return Box.question(self.label_editor, 'Delete', text, Box.Yes | Box.No,
                             Box.No) == Box.Yes

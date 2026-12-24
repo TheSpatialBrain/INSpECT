@@ -354,31 +354,6 @@ class UserBox(QtWidgets.QComboBox):
         event.ignore()  # The user must not change by accident
 
 
-class MenuButton(QtWidgets.QToolButton):
-    """Button with three lines, which opens a menu"""
-
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setToolTip('Menu')
-        self.setAccessibleName('Menu')
-        self.setIcon(self.create_icon())
-        self.setAutoRaise(True)
-        self.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.setStyleSheet('QToolButton::menu-indicator { image: none; }')
-        self.setMenu(QtWidgets.QMenu(self))
-
-    def create_icon(self) -> QtGui.QIcon:
-        "Drawn with the color of the text, to be visible with light and dark themes"
-        size = 64
-        pixmap = QtGui.QPixmap(size, size)
-        pixmap.fill(QtCore.Qt.transparent)
-        painter = QPainter(pixmap)
-        for y in (14, 30, 46):
-            painter.fillRect(8, y, size - 16, 5, self.palette().buttonText())
-        painter.end()
-        return QtGui.QIcon(pixmap)
-
-
 class Console(QtWidgets.QPlainTextEdit):
     """Displays the messages of a logger. Any function can write to it, see core/log.py"""
 
@@ -444,8 +419,8 @@ class NoLabels(QtWidgets.QWidget):
         lyt.addWidget(QtWidgets.QLabel('<h3>No labels yet</h3>'))
         for text, btn in [
                 ('<b>To start a project</b>, import your labels from a text, Word or Writer '
-                 'document. You can then create an annotation file from your snippets folder, with '
-                 'the menu at the top left.', self.import_btn),
+                 'document. You can then create an annotation file from your snippets folder: '
+                 '<i>File &gt; New annotation file</i>.', self.import_btn),
                 ('<b>To continue a project</b>, open its annotation file. It contains the labels.',
                  self.open_btn)]:
             label = QtWidgets.QLabel(text)
