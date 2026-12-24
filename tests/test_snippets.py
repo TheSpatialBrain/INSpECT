@@ -8,7 +8,7 @@ from core.models import Annotation, VideoBase
 from core.snippets import (Update, describe, generate_annotation_file, guess_snippets,
                            read_snippets, update_from_snippets)
 
-UIDS = ['20211213_AM-RF012-00-0275967-0276543', '20211214_PM-RF010-01-0148266-0148874']
+UIDS = ['20211213_AM-RF012-00-0275967-0276543-cam_', '20211214_PM-RF010-01-0148266-0148874-cam_']
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def folder(tmp_path, videos):
     for uid, subfolder in zip(UIDS, ['.', 'more/again'], strict=True):
         (folder / subfolder).mkdir(parents=True, exist_ok=True)
         for camera, video in zip(['imu', '02020172', '45810316'], videos, strict=True):
-            (folder / subfolder / f'{uid}-cam_{camera}.avi').write_bytes(Path(video).read_bytes())
+            (folder / subfolder / f'{uid}{camera}.avi').write_bytes(Path(video).read_bytes())
     return folder
 
 
@@ -30,7 +30,7 @@ def check_error(folder, message):
 
 def test_generate(folder, tmp_path):
     (folder / 'notes.txt').touch()
-    (folder / f'._{UIDS[0]}-cam_imu.avi').touch()  # Created by macOS on external drives
+    (folder / f'._{UIDS[0]}imu.avi').touch()  # Created by macOS on external drives
     path = generate_annotation_file(folder, tmp_path / 'annotations.json')
     vb = load_videobase(path)
     assert [s.uid for s in vb.segments] == UIDS
@@ -39,7 +39,7 @@ def test_generate(folder, tmp_path):
         'RF012', '13/12/2021', '20211213_AM-RF012-00')
     assert (first.frames.begin, first.frames.end, first.annotations) == (0, N_FRAMES, [])
     # The IMU signal is the last one
-    assert second.files == [f'snippets/more/again/{UIDS[1]}-cam_{camera}.avi'
+    assert second.files == [f'snippets/more/again/{UIDS[1]}{camera}.avi'
                             for camera in ['02020172', '45810316', 'imu']]
     # Both can be moved together
     moved = tmp_path.rename(tmp_path.with_name(tmp_path.name + '_moved'))
@@ -61,10 +61,10 @@ def test_existing_file(folder, tmp_path):
 @pytest.mark.parametrize('name, message', [
     ('video.avi', 'video.avi: the name is not like the other ones'),
     ('more/video.MP4', 'the name is not like the other ones'),
-    (f'{UIDS[0]}-cam_9.avi', f'{UIDS[0]}-cam_9.avi: the name is not like the other ones'),
-    ('20211215_AM-cam_imu.avi', '20211215_AM: no video for cam_02020172, cam_45810316'),
-    (f'more/{UIDS[0]}-cam_imu.avi', 'same name as'),
-    (f'{UIDS[0]}-cam_imu.mp4', 'same name as')])
+    (f'{UIDS[0]}9.avi', f'{UIDS[0]}9.avi: the name is not like the other ones'),
+    ('20211215_AM-cam_imu.avi', '20211215_AM-cam_: no video for 02020172, 45810316'),
+    (f'more/{UIDS[0]}imu.avi', 'same name as'),
+    (f'{UIDS[0]}imu.mp4', 'same name as')])
 def test_a_single_inconsistent_name(folder, name, message):
     # With only two snippets, an additional one is not enough to be sure
     for n in range(3):
@@ -75,12 +75,12 @@ def test_a_single_inconsistent_name(folder, name, message):
 
 
 def test_missing_video(folder):
-    (folder / f'{UIDS[0]}-cam_02020172.avi').unlink()
-    (folder / f'{UIDS[0]}-cam_45810316.avi').rename(folder / 'x.avi')
+    (folder / f'{UIDS[0]}02020172.avi').unlink()
+    (folder / f'{UIDS[0]}45810316.avi').rename(folder / 'x.avi')
     for n in range(3):
         for camera in ['imu', '02020172', '45810316']:
             (folder / f'20211216_{n}-cam_{camera}.avi').touch()
-    check_error(folder, f'{UIDS[0]}: no video for cam_02020172, cam_45810316')
+    check_error(folder, f'{UIDS[0]}: no video for 02020172, 45810316')
     check_error(folder, 'x.avi: the name is not like the other ones')
 
 
@@ -89,18 +89,19 @@ def product(*parts):
 
 
 @pytest.mark.parametrize('names, snippets, cameras', [
-    # Camera names which start the same way, and snippets too
+    # Snippets and cameras with common parts
     (product(['a-1-10', 'a-1-11', 'a-2-10'], ['-cam_02020172', '-cam_02020176', '-cam_45']),
-     ['a-1-10', 'a-1-11', 'a-2-10'], ['cam_02020172', 'cam_02020176', 'cam_45']),
-    (product(['rat A', 'rat B'], [' left', ' right']), ['rat A', 'rat B'], ['left', 'right']),
-    (product(['trial01', 'trial02'], ['camA', 'camB']), ['trial01', 'trial02'], ['camA', 'camB']),
-    (product(['x1', 'x2'], ['', '_side']), ['x1', 'x2'], ['main', 'side']),
-    (product(['x1', 'x2'], ['_imu', '_z']), ['x1', 'x2'], ['z', 'imu']),
+     ['a-1-10-cam_', 'a-1-11-cam_', 'a-2-10-cam_'], ['02020172', '02020176', '45']),
+    (product(['a', 'b'], ['-cam_02020172', '-cam_02020176']),
+     ['a-cam_0202017', 'b-cam_0202017'], ['2', '6']),
+    (product(['rat A', 'rat B'], [' left', ' right']), ['rat A ', 'rat B '], ['left', 'right']),
+    (product(['trial01', 'trial02'], ['A', 'B']), ['trial01', 'trial02'], ['A', 'B']),
+    (product(['x1', 'x2'], ['_imu', '_z']), ['x1_', 'x2_'], ['z', 'imu']),
     # All combinations of animals, trials and cameras
     (product(['m1', 'm2'], ['_t1', '_t2'], ['_a', '_b']),
-     ['m1_t1', 'm1_t2', 'm2_t1', 'm2_t2'], ['a', 'b']),
+     ['m1_t1_', 'm1_t2_', 'm2_t1_', 'm2_t2_'], ['a', 'b']),
     # A single snippet
-    (product(['x-1'], ['-cam_12', '-cam_13']), ['x-1'], ['cam_12', 'cam_13']),
+    (product(['x-1'], ['-left', '-right', '-top']), ['x-1-'], ['left', 'right', 'top']),
     (['alone'], ['alone'], [''])])
 def test_guess(tmp_path, names, snippets, cameras):
     for name in names:
@@ -121,6 +122,8 @@ def test_choosing_the_number_of_cameras(tmp_path):
     assert [describe(g) for g in guess_snippets(tmp_path)] == [
         '6 snippets, 2 cameras: bottom, top',
         '3 snippets, 4 cameras: left_bottom, left_top, right_bottom, right_top',
+        '1 snippet, 12 cameras: 1_left_bottom, 1_left_top, 1_right_bottom, 1_right_top, '
+        '2_left_bottom, 2_left_top, ...',
         '12 snippets, 1 camera']
     for n_cameras, n_snippets in [(None, 6), (4, 3), (1, 12)]:
         segments = read_snippets(tmp_path, tmp_path, n_cameras)
@@ -142,12 +145,12 @@ def test_no_videos(tmp_path):
 
 
 def test_unreadable_video(folder):
-    (folder / f'{UIDS[0]}-cam_imu.avi').write_text('not a video')
-    check_error(folder, f'{UIDS[0]}-cam_imu.avi: can not be read')
+    (folder / f'{UIDS[0]}imu.avi').write_text('not a video')
+    check_error(folder, f'{UIDS[0]}imu.avi: can not be read')
 
 
 def test_different_number_of_frames(folder):
-    make_video(folder / f'{UIDS[0]}-cam_imu.avi', 0, n_frames=30)
+    make_video(folder / f'{UIDS[0]}imu.avi', 0, n_frames=30)
     check_error(folder, f'{UIDS[0]}: the videos do not have the same number of frames')
 
 
@@ -173,7 +176,7 @@ def test_update(folder, tmp_path):
     for camera in ['imu', '02020172', '45810316']:
         make_video(folder / f'new-cam_{camera}.avi', 0, n_frames=5)
     assert update_from_snippets(vb, read_snippets(folder, tmp_path)) == Update(1, 1, 1)
-    assert [s.uid for s in vb.segments] == [*UIDS, 'new']
+    assert [s.uid for s in vb.segments] == [*UIDS, 'new-cam_']
     assert [s.annotations for s in vb.segments] == [[note], [note], []]
     assert all(file.startswith('snippets/less/again/') for file in vb.segments[1].files)
 
@@ -183,7 +186,7 @@ def test_update_recognizes_the_videos(folder, prefix):
     "Even if the snippets had another name, or were in another place"
     vb = VideoBase(segments=read_snippets(folder, folder))
     for seg in vb.segments:
-        seg.uid += '-cam'
+        seg.uid += 'x'
         seg.files = [prefix + Path(file).name for file in seg.files]
     assert update_from_snippets(vb, read_snippets(folder, folder)) == Update(0, 2, 0)
 

@@ -464,13 +464,14 @@ def test_update_from_a_folder(ui, tmp_path, monkeypatch, errors):
             make_video(folder / f'{snippet}-cam_{camera}.avi', camera)
     choose_folder(ui, monkeypatch, folder, None)
     assert len(crud.list_versions(ui.c_path)) == 2
-    assert ui.c_seg.uid == 'a' and ticked(ui) == ['move - walk']
+    assert ui.c_seg.uid == 'a-cam_' and ticked(ui) == ['move - walk']
     assert ui.stats.c_count_lbl.text() == '1 / 3'
     ui.next_seg()
-    assert ui.c_seg.uid == 'b'
+    assert ui.c_seg.uid == 'b-cam_'
     click(ui, 'run')
     content = json.loads(ui.c_path.read_text())['segments']
-    assert [(s['uid'], len(s['annotations'])) for s in content] == [('a', 1), ('b', 1), ('c', 0)]
+    assert [(s['uid'], len(s['annotations'])) for s in content] == [
+        ('a-cam_', 1), ('b-cam_', 1), ('c-cam_', 0)]
     assert errors == []
 
 
@@ -507,3 +508,17 @@ def test_annotations_are_not_a_filter(ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('b', [('me', 'd', ['move - walk'])]),
                                           segment('c')]}, 'other.json'))
     assert ui.c_seg.uid == 'c' and ui.stats.c_filter_lbl.text() == ''
+
+
+def test_folder_with_a_single_camera(ui, tmp_path, monkeypatch, errors):
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    for name in ['ab', 'cd', 'x']:
+        make_video(folder / f'{name}.avi', 0, n_frames=2)
+    Box = QtWidgets.QMessageBox
+    monkeypatch.setattr(Box, 'question', lambda *args: Box.No)
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert ui.c_seg is None
+    monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert [s.uid for s in ui._vb.segments] == ['ab', 'cd', 'x'] and errors == []

@@ -10,8 +10,8 @@ from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
 from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
-from core.snippets import (describe, generate_annotation_file, guess_snippets, n_cameras_of,
-                           read_snippets, update_from_snippets)
+from core.snippets import (InconsistentNames, describe, generate_annotation_file, guess_snippets,
+                           n_cameras_of, read_snippets, update_from_snippets)
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -262,6 +262,13 @@ class UI(QtWidgets.QMainWindow):
         try:
             with wait_cursor():
                 guesses = guess_snippets(folder)
+        except InconsistentNames as e:
+            answer = QtWidgets.QMessageBox.question(
+                self, 'Inconsistent names',
+                f'{e}\n\nDo all the videos come from a single camera? In this case, each video is '
+                'a snippet, and the folder can be used.',
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            return (Path(folder), 1) if answer == QtWidgets.QMessageBox.Yes else None
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return None
