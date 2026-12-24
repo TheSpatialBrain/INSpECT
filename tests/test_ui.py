@@ -5,13 +5,14 @@ import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QImage, QWheelEvent
-from conftest import N_FRAMES, make_video
+from conftest import N_FRAMES, frame_id, make_video
 from core import about, crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
+from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, ShortcutDialog,
-                          VideoTab)
+                          VideoTab, best_grid)
 from gui.ui import UI
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -440,7 +441,7 @@ def test_invalid_file(ui, segment, write_json, errors, content):
 def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
     ui.open_file(write_json({'segments': [segment('a'), segment('b', files=videos[:1])]}))
     tabs = ui.video_tabs.tabs
-    assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['0', '1', '2']
+    assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['0', '1', '2', 'All cameras']
     tabs.setCurrentIndex(1)
     ui.video_tabs.next_tab()  # From the tab which is displayed
     assert tabs.currentIndex() == ui.video_reader.camera == 2
@@ -448,7 +449,65 @@ def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
     assert tabs.count() == 1 and ui.video_reader.camera == 0
     assert tabs.tabText(0) == 'Camera 1'  # No other video to compare with
     ui.prev_seg()
-    assert tabs.count() == 3
+    assert tabs.count() == 4
+
+
+def test_all_the_cameras(ui, qtbot, segment, write_json, videos):
+    ui.open_file(write_json({'segments': [
+        segment('a'), segment('b', files=[videos[0], 'missing.avi']),
+        segment('c', files=videos[:1])]}))
+    tabs, mosaic = ui.video_tabs.tabs, ui.video_tabs.mosaic
+    ui.video_reader.stop()
+    ui.video_reader.c_frame = 7
+
+    def shown():
+        "Number written in each image of the mosaic"
+        ids = []
+        for image in mosaic._images:
+            pixels = [image.pixelColor(b * 16 + 8, 32).lightness() for b in range(8)
+                      ] if not image.isNull() else None
+            ids.append(pixels and sum((value > 127) << b for b, value in enumerate(pixels)))
+        return ids
+    qtbot.keyClick(ui, Qt.Key_4, Qt.AltModifier)
+    assert ui.video_tabs.shows_all() and ui.video_reader.camera == ALL_CAMERAS
+    assert shown() == [frame_id(camera, 7) for camera in range(3)]
+    ui.player.next_frame_btn.click()
+    assert shown() == [frame_id(camera, 8) for camera in range(3)]
+    mosaic.grab()  # Paints it
+    # Kept for the next snippets, even if a video is missing
+    ui.next_seg()
+    ui.video_reader.stop()
+    ui.video_reader.c_frame = 3
+    assert ui.video_tabs.shows_all() and shown() == [frame_id(0, 3), None]
+    mosaic.grab()
+    # Images as large as possible, without overlap
+    cells = mosaic.cells()
+    assert all(mosaic.rect().toRectF().contains(cell) for cell in cells)
+    assert not cells[0].intersects(cells[1])
+    # A single camera
+    ui.next_seg()
+    assert tabs.count() == 1 and ui.video_reader.camera == 0
+    ui.prev_seg()
+    assert tabs.count() == 3 and tabs.currentIndex() == 0
+    # Double-click to enlarge a camera
+    ui.seg_ix = 0
+    tabs.setCurrentWidget(mosaic)
+    qtbot.wait(50)
+    qtbot.mouseDClick(mosaic, Qt.LeftButton, pos=mosaic.cells()[1].center().toPoint())
+    assert tabs.currentIndex() == 1 and ui.video_reader.camera == 1
+    # Kept when opening a file
+    tabs.setCurrentWidget(mosaic)
+    ui.open_file(str(ui.c_path))
+    assert ui.video_tabs.shows_all() and None not in shown()
+    ui.close_file()
+    assert tabs.count() == 0
+
+
+@pytest.mark.parametrize('n, size, expected', [
+    (1, (800, 600), (1, 1)), (2, (800, 600), (1, 2)), (2, (1200, 600), (2, 1)),
+    (4, (800, 600), (2, 2)), (6, (1000, 600), (3, 2)), (6, (300, 1500), (1, 6))])
+def test_best_grid(n, size, expected):
+    assert best_grid(n, 4 / 3, *size) == expected
 
 
 def test_missing_video(ui, segment, write_json, videos, warnings):
@@ -837,7 +896,7 @@ def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
     assert ui.c_seg is None
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new')
     assert ui.c_path == tmp_path / 'new.json' and ui.video_reader.playing
-    assert ui.video_tabs.tabs.count() == 2
+    assert ui.video_tabs.tabs.count() == 3
     click(ui, 'walk')
     # Replacing the file: the annotations are in the history
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
@@ -1150,14 +1209,16 @@ def test_list_of_users(ui, qtbot, segment, write_json):
     assert users(ui) == [] and ui.user == 'mari'
 
 
-def test_the_user_is_empty_at_launch(qtbot, segment, write_json, errors):
+def test_the_user_is_empty_at_launch(qtbot, segment, write_json, monkeypatch, errors):
+    monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
     ui = UI()
     qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
 
     def highlighted():
         return ui.user_cb.lineEdit().styleSheet() != ''
     assert ui.user == '' and highlighted()
-    source = write_json({'segments': [segment('a', [('marie', 'd', ['move - walk'])])]})
+    source = write_json({'segments': [segment('a', [('marie', 'd', ['move - walk'])]),
+                                      segment('b', [('zoe', 'd', ['move - run'])])]})
     ui.open_file(source)
     # The snippets can be viewed, but not annotated
     assert ui.video_reader.playing and not ui.panel.isEnabled()
@@ -1167,6 +1228,34 @@ def test_the_user_is_empty_at_launch(qtbot, segment, write_json, errors):
         assert len(errors) == n and errors[-1][0] == 'No user name'
     ui.user_cb.setCurrentIndex(0)
     assert ui.panel.isEnabled() and ticked(ui) == ['move - walk'] and not highlighted()
+
+
+def test_single_user(ui, segment, write_json):
+    def make_file(name, *users):
+        segments = [segment(user, [(user, 'd', ['move - walk'])]) for user in users]
+        return write_json({'segments': segments or [segment('x')]}, name)
+    marie, zoe = make_file('marie.json', 'marie'), make_file('zoe.json', 'zoe')
+    both, nobody = make_file('both.json', 'marie', 'zoe'), make_file('nobody.json')
+    # The name entered by the user is kept
+    ui.open_file(marie)
+    assert ui.user == 'me' and 'the only one' not in ui.console.toPlainText()
+    ui.user_cb.setEditText('')
+    ui.open_file(marie)
+    assert ui.user == 'marie' and ticked(ui) == ['move - walk'] and ui.panel.isEnabled()
+    assert 'WARNING: Current user: marie, the only one in this file' in ui.console.toPlainText()
+    # A name that INSpECT chose is not used for someone else
+    ui.open_file(zoe)
+    assert ui.user == 'zoe'
+    ui.open_file(both)
+    assert ui.user == ''
+    ui.open_file(marie)
+    ui.open_file(nobody)
+    assert ui.user == 'marie'
+    # Confirmed by choosing it in the list
+    ui.open_file(marie)
+    ui.user_cb.activated.emit(0)
+    ui.open_file(both)
+    assert ui.user == 'marie'
 
 
 def test_the_wheel_does_not_change_the_user(ui, segment, write_json):

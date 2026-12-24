@@ -1,6 +1,6 @@
 import pytest
 from conftest import N_FRAMES, decode, frame_id, make_video
-from core.video_reader import VideoReader
+from core.video_reader import ALL_CAMERAS, VideoReader
 
 
 @pytest.fixture
@@ -56,6 +56,16 @@ def test_playing(qtbot, reader, videos):
     reader.start()
     qtbot.waitUntil(lambda: len(reader.shown) > N_FRAMES + 2)
     assert [f for _, f in reader.shown[:N_FRAMES + 2]] == [*range(N_FRAMES), 0, 1]
+
+
+def test_all_cameras(reader, videos):
+    reader.open([*videos, None])
+    reader.camera = ALL_CAMERAS
+    reader.shown.clear()
+    for frame in [0, 20, 5, N_FRAMES - 1]:
+        reader.c_frame = frame
+    assert reader.shown == [(camera, frame_id(camera, frame)) for frame in [0, 20, 5, N_FRAMES - 1]
+                            for camera in range(3)]
 
 
 def test_unavailable_cameras(reader, videos, tmp_path):

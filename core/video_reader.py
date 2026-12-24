@@ -1,15 +1,20 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import List, Optional, Sequence, Union
+from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from pims import PyAVReaderTimed
 from PySide6 import QtCore
+
+
+ALL_CAMERAS = -2  # -1 is used by Qt when there are no tabs
 
 
 class VideoReader(QtCore.QObject):
     """
     Play synchronized videos of the same segment, one per camera.
 
-    Only the frames of the active camera are decoded, as it is the only one on display.
+    Only the frames that are displayed are decoded: the ones of the active camera, or of all the
+    cameras if it is ALL_CAMERAS.
     """
     # Index of the camera, and its image as an array of shape (height, width, 3)
     frame_ready = QtCore.Signal(int, object)
@@ -20,6 +25,7 @@ class VideoReader(QtCore.QObject):
         self._videos: List[Optional[PyAVReaderTimed]] = []
         self._c_frame = 0
         self._camera = 0
+        self._pool = ThreadPoolExecutor(thread_name_prefix='videos')
         self._timer = QtCore.QTimer(self)
         self._timer.setTimerType(QtCore.Qt.PreciseTimer)
         self._timer.setInterval(interval)
@@ -117,18 +123,26 @@ class VideoReader(QtCore.QObject):
         self.show_frame()
 
     def show_frame(self):
-        "Send the current frame of the active camera"
-        if not 0 <= self._camera < len(self._videos):
-            return
-        video = self._videos[self._camera]
-        if video is None:
-            return
+        "Send the current frame of the active camera, or of all of them"
+        cameras = range(len(self._videos)) if self._camera == ALL_CAMERAS else [self._camera]
+        cameras = [c for c in cameras
+                   if 0 <= c < len(self._videos) and self._videos[c] is not None]
+        # Each video is only read by one thread. They really run at the same time, as the videos
+        # are not decoded by Python
+        read = map if len(cameras) == 1 else self._pool.map
+        for camera, (frame, error) in zip(cameras, read(self._read_frame, cameras), strict=True):
+            if frame is None:
+                self.stop()
+                self.read_error.emit(error)
+            else:
+                self.frame_ready.emit(camera, frame)
+
+    def _read_frame(self, camera: int) -> Tuple[Optional[np.ndarray], str]:
+        "Current frame of a camera, or None and an error message"
+        video = self._videos[camera]
         # A camera can be a few frames shorter than the other ones: stay on its last frame
         ix = min(self._c_frame, len(video) - 1)
         try:
-            frame = np.ascontiguousarray(video[ix])
+            return np.ascontiguousarray(video[ix]), ''
         except Exception as e:  # Depends on what is wrong with the file
-            self.stop()
-            self.read_error.emit(f'Can not read frame {ix} of {video.file}: {e}')
-            return
-        self.frame_ready.emit(self._camera, frame)
+            return None, f'Can not read frame {ix} of {video.file}: {e}'
