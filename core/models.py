@@ -83,8 +83,10 @@ class VideoBase(_Model):
         "Shortcuts were first shared by all the users: give them to each user of the file"
         shortcuts = content.get('shortcuts') if isinstance(content, dict) else None
         if isinstance(shortcuts, dict) and any(isinstance(k, str) for k in shortcuts.values()):
-            users = {an['user'] for seg in content.get('segments', [])
-                     for an in seg.get('annotations', [])}
+            try:
+                users = {an['user'] for seg in content['segments'] for an in seg['annotations']}
+            except (KeyError, TypeError):  # Not a valid file, which is reported afterwards
+                return content
             content = {**content, 'shortcuts': {user: dict(shortcuts) for user in users} or None}
         return content
 

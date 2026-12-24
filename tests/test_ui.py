@@ -12,8 +12,8 @@ from core.log import log
 from core.models import Category
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, ShortcutDialog,
-                          VideoTab, best_grid)
-from gui.ui import UI
+                          VideoTab, best_grid, simplify_key)
+from gui.ui import UI, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
 
@@ -1269,12 +1269,73 @@ def test_single_user(ui, segment, write_json):
     assert ui.user == ''
     ui.open_file(marie)
     ui.open_file(nobody)
-    assert ui.user == 'marie'
+    assert ui.user == ''
+    ui.open_file(marie)
+    ui.close_file()
+    assert ui.user == ''
     # Confirmed by choosing it in the list
     ui.open_file(marie)
     ui.user_cb.activated.emit(0)
     ui.open_file(both)
     assert ui.user == 'marie'
+
+
+def test_opening_the_same_file_keeps_the_single_user(ui, segment, write_json):
+    path = write_json({'segments': [segment('a')], 'shortcuts': {'marie': {'move - walk': 'W'}}})
+    ui.user_cb.setEditText('')
+    ui.open_file(path)
+    assert ui.user == 'marie'
+    ui._vb.set_user_shortcuts('marie', {})
+    ui._unsaved = True
+    ui.save_annotations()
+    ui.open_file(path)  # There is no user in the file anymore
+    assert ui.user == 'marie'
+
+
+def test_removed_camera_tab(ui, segment, write_json, videos):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b', files=videos[:2])]}))
+    ui.video_tabs.tabs.setCurrentIndex(2)
+    ui.next_seg()
+    assert not ui.video_tabs.shows_all() and ui.video_tabs.tabs.currentIndex() == 1
+    assert ui.video_reader.camera == 1
+    ui.video_tabs.tabs.setCurrentIndex(2)
+    ui.prev_seg()
+    assert ui.video_tabs.shows_all() and ui.video_reader.camera == ALL_CAMERAS
+
+
+def test_corrupted_video_is_reported(ui, segment, write_json, videos, tmp_path):
+    (tmp_path / 'corrupted.avi').write_bytes(b'not a video')
+    ui.open_file(write_json({'segments': [segment('a', files=[videos[0], 'corrupted.avi'])]}))
+    text = ui.console.toPlainText()
+    assert 'WARNING: Can not read' in text and 'corrupted.avi' in text
+
+
+@pytest.mark.parametrize('key, expected', [
+    ('W', 'W'), ('Shift+W', 'Shift+W'), ('1', '1'), ('Shift+1', '1'), ('Shift+.', '.'),
+    ('Shift++', '+'), ('Shift+É', 'Shift+É'), ('Shift+F5', 'Shift+F5')])
+def test_simplify_key(key, expected):
+    assert simplify_key(key) == expected
+
+
+def test_digits_that_need_shift(qtbot, ui, segment, write_json):
+    "On a French keyboard. Files can contain Shift+1, from the first version of the shortcuts"
+    walk = 'move - walk'
+    ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {'me': {walk: 'Shift+1'}}}))
+    assert checkbox_text(ui, 'move', 'walk') == 'walk  [1]'
+    dialog = ShortcutDialog(ui.categories, {})
+    qtbot.addWidget(dialog)
+    dialog.select(walk)
+    qtbot.keyClick(dialog, Qt.Key_1, Qt.ShiftModifier)
+    assert dialog.shortcuts == {walk: '1'}
+
+
+def test_unexpected_errors_are_displayed(ui, capsys):
+    try:
+        raise KeyError('oops')
+    except KeyError as e:
+        show_exception(type(e), e, e.__traceback__)
+    assert "Unexpected problem: KeyError: 'oops'" in ui.console.toPlainText()
+    assert 'Traceback' in capsys.readouterr().err
 
 
 def test_the_wheel_does_not_change_the_user(ui, segment, write_json):
