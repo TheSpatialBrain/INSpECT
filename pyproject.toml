@@ -1,6 +1,6 @@
 [project]
 name = "inspect-annotator"
-version = "0.1.0"
+version = "0.1.0.dev0"
 description = "Interface for Navigating Spates of video Excerpts and Categorizing Them"
 readme = "README.md"
 license = "MIT"

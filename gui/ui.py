@@ -1,4 +1,5 @@
 import argparse
+import platform
 import sys
 from contextlib import contextmanager
 from datetime import datetime
@@ -9,7 +10,7 @@ from typing import Callable, List, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
-from core import crud
+from core import about, crud
 from core.log import log
 from core.label_import import DOCUMENT_SUFFIXES, read_labels
 from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets,
@@ -20,7 +21,7 @@ from core.video_reader import VideoReader
 import gui.controls as ctrl
 
 GUI_DIR = Path(__file__).resolve().parent
-HELP_URL = 'https://github.com/TheSpatialBrain/INSpECT#gui-use'
+HELP_URL = f'{about.REPOSITORY}#gui-use'
 
 
 @contextmanager
@@ -171,6 +172,7 @@ class UI(QtWidgets.QMainWindow):
         self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
         menu.addSeparator()
         self.help_action = add('&Help', 'F1', self.open_help)
+        self.about_action = add('&About INSpECT', None, self.show_about)
         self.quit_action = add('&Quit', 'Ctrl+Q', self.close)
 
     def update_menu(self):
@@ -187,6 +189,22 @@ class UI(QtWidgets.QMainWindow):
     @staticmethod
     def open_help():
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(HELP_URL))
+
+    def show_about(self):
+        version = about.get_version()
+        if not about.is_released(version):
+            version += ' (development version, not released yet)'
+        QtWidgets.QMessageBox.about(self, 'About INSpECT', (
+            '<h3>INSpECT</h3>'
+            '<p>Interface for Navigating Spates of video Excerpts and Categorizing Them</p>'
+            f'<p><b>Version:</b> {version}<br>'
+            f'<b>Authors:</b> {about.get_authors()}<br>'
+            '<b>License:</b> MIT<br>'
+            f'<b>Website:</b> <a href="{about.REPOSITORY}">{about.REPOSITORY}</a></p>'
+            '<p>If you use INSpECT in a scientific publication, please cite '
+            f'<a href="{about.ARTICLE}">Fayat et al. 2024</a>.</p>'
+            f'<p><small>Python {platform.python_version()}, Qt {QtCore.qVersion()}, '
+            f'{platform.system()}</small></p>'))
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if not self.save_annotations() and not self.confirm_close():

@@ -6,7 +6,7 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES, make_video
-from core import crud
+from core import about, crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
@@ -474,7 +474,7 @@ def test_keyboard_and_player(ui, qtbot, segment, write_json):
     assert ui.video_reader.camera == 2
     ui.player.next_frame_btn.click()
     frame = ui.video_reader.c_frame
-    ui.player.speed_sl.setValue(-200)
+    ui.player.speed_sl.setValue(0)
     assert not ui.video_reader.playing
     ui.player.next_frame_btn.click()
     assert ui.video_reader.c_frame == frame + 1
@@ -498,21 +498,20 @@ def test_open_from_the_start_screen(ui, segment, write_json, monkeypatch):
     assert ui.c_seg.uid == 'a' and not ui.no_labels.isVisible()
 
 
-def test_normal_speed(ui, segment, write_json):
-    player = ui.player
-    assert not player.normal_speed_btn.isEnabled()
+def test_playback_speed(ui, segment, write_json):
+    player, timer = ui.player, ui.video_reader._timer
     ui.open_file(write_json({'segments': [segment('a')]}))  # Videos at 30 fps
-    player.speed_sl.setValue(-200)
-    assert player.speed_lbl.text() == '5 fps' and ui.video_reader._timer.interval() == 200
+    assert player.speed_lbl.text() == '×1 (30 fps)' and timer.interval() == 33
+    assert not player.normal_speed_btn.isEnabled()
     ui.video_reader.stop()
+    seen = []
+    for position in range(player.speed_sl.minimum(), player.speed_sl.maximum() + 1):
+        player.speed_sl.setValue(position)
+        seen.append((player.speed_lbl.text(), timer.interval()))
+    assert (seen[0], seen[4], seen[-1]) == (
+        ('×0.1 (3 fps)', 333), ('×0.75 (22.5 fps)', 44), ('×4 (120 fps)', 8))
     player.normal_speed_btn.click()
-    assert player.speed_lbl.text() == '30 fps' and ui.video_reader._timer.interval() == 33
-    assert not ui.video_reader.playing
-    # Outside of the usual range of the slider
-    for frame_rate, interval in [(500, 2), (1, 1000)]:
-        player.set_frame_rate(frame_rate)
-        player.normal_speed_btn.click()
-        assert ui.video_reader._timer.interval() == interval
+    assert timer.interval() == 33 and not ui.video_reader.playing
 
 
 def test_videos_start_at_normal_speed(ui, segment, write_json, tmp_path):
@@ -529,18 +528,29 @@ def test_videos_start_at_normal_speed(ui, segment, write_json, tmp_path):
             ui.next_seg()
             seen.append(ui.player.speed_lbl.text())
         return seen
-    # The one of each video. Nothing changes if it is not known
-    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
+    # The one of each video, or 30 fps if it is not known
+    normal = ['×1 (30 fps)', '×1 (10 fps)', '×1 (30 fps)', '×1 (30 fps)']
+    assert speeds() == normal
     # The speed that the user chose is kept for the next snippets
-    ui.player.speed_sl.setValue(-100)
-    ui.player.speed_sl.setValue(-200)
-    assert speeds() == ['5 fps'] * 4
+    ui.player.speed_sl.setValue(ui.player.SPEEDS.index(.5))
+    assert speeds() == ['×0.5 (15 fps)', '×0.5 (5 fps)', '×0.5 (15 fps)', '×0.5 (15 fps)']
     # Until going back to the normal one, or opening a file
     ui.player.normal_speed_btn.click()
-    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
-    ui.player.speed_sl.setValue(-200)
+    assert speeds() == normal
+    ui.player.speed_sl.setValue(0)
     ui.open_file(source)
-    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
+    assert speeds() == normal
+
+
+def test_about(ui, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'about', lambda *args: shown.append(args[2]))
+    ui.about_action.trigger()
+    assert f'{about.get_version()} (development version' in shown[0]
+    assert 'Romain Fayat, Rémi Proville, Guillaume Dugué' in shown[0]
+    monkeypatch.setattr(about, 'get_version', lambda: '1.0.0')
+    ui.about_action.trigger()
+    assert '1.0.0<br>' in shown[1]
 
 
 def test_cameras_can_be_changed_after_opening_a_file(ui, qtbot, segment, write_json):
@@ -741,7 +751,7 @@ def test_renaming_a_category(ui, segment, write_json):
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 9
+    assert len(set(shortcuts)) == len(actions) == 10  # Including one without shortcut
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()

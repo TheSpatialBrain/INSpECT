@@ -134,45 +134,74 @@ class Player(QtWidgets.QWidget):
     next = Signal()
     speed_adjusted = Signal(int)
 
+    # Positions of the slider, relative to the speed of the recording. The differences between them
+    # are perceived as similar, unlike the ones of a linear scale
+    SPEEDS = (.1, .2, .3, .5, .75, 1, 1.5, 2, 3, 4)
+    DEFAULT_FRAME_RATE = 30  # If the one of the videos is not known
+
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
+        self._frame_rate: float = self.DEFAULT_FRAME_RATE
         self.play_btn = QtWidgets.QPushButton('&Play')
         self.stop_btn = QtWidgets.QPushButton('&Stop')
         self.speed_sl = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-        self.speed_sl.setRange(-500, -5)  # Large value = large interval = slow speed
-        self.speed_sl.setSingleStep(1)
-        self.speed_sl.setValue(-30)
+        self.speed_sl.setRange(0, len(self.SPEEDS) - 1)
+        self.speed_sl.setPageStep(1)
+        self.speed_sl.setTickPosition(QtWidgets.QSlider.TicksBelow)
+        self.speed_sl.setTickInterval(1)
+        self.speed_sl.setFixedWidth(180)
+        self.speed_sl.setValue(self.SPEEDS.index(1))
         self.speed_lbl = QtWidgets.QLabel()
-        self.speed_lbl.setMinimumWidth(self.speed_lbl.fontMetrics().horizontalAdvance('000 fps'))
+        width = self.speed_lbl.fontMetrics().horizontalAdvance('×0.75 (000 fps)')
+        self.speed_lbl.setMinimumWidth(width)
         self.normal_speed_btn = QtWidgets.QPushButton('&Normal speed')
-        self.prev_frame_btn = QtWidgets.QPushButton('&Backward')
-        self.next_frame_btn = QtWidgets.QPushButton('&Forward')
+        self.prev_frame_btn = QtWidgets.QPushButton('Pre&vious frame')
+        self.next_frame_btn = QtWidgets.QPushButton('Ne&xt frame')
         # Otherwise the slider moves instead of changing segment with the arrow keys
         self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
         lyt.addWidget(self.play_btn)
         lyt.addWidget(self.stop_btn)
+        lyt.addWidget(self.prev_frame_btn)
+        lyt.addWidget(self.next_frame_btn)
+        lyt.addStretch()
         lyt.addWidget(QtWidgets.QLabel('Playback speed'))
         lyt.addWidget(self.speed_sl)
         lyt.addWidget(self.speed_lbl)
         lyt.addWidget(self.normal_speed_btn)
-        lyt.addWidget(self.prev_frame_btn)
-        lyt.addWidget(self.next_frame_btn)
 
         self.play_btn.clicked.connect(self.play_clicked)
         self.stop_btn.clicked.connect(self.stop_clicked)
         self.prev_frame_btn.clicked.connect(self.prev_frame)
         self.next_frame_btn.clicked.connect(self.next_frame)
-        self.speed_sl.valueChanged.connect(self.speed_adjustment)
+        self.speed_sl.valueChanged.connect(self.update_speed)
         self.normal_speed_btn.clicked.connect(self.set_normal_speed)
-        self.show_speed()
-        self._normal_speed = True  # Follow the frame rate of the videos, until the user changes it
-        self.set_frame_rate(None)
+        self.update_speed()
+
+    @property
+    def speed(self) -> float:
+        "Relative to the speed of the recording"
+        return self.SPEEDS[self.speed_sl.value()]
 
     @property
     def interval(self) -> int:
         "Time between two frames, in ms"
-        return abs(self.speed_sl.value())
+        return max(1, round(1000 / (self._frame_rate * self.speed)))
+
+    def set_frame_rate(self, frame_rate: Optional[float]):
+        "Frame rate at which the videos were recorded. None if it is not known"
+        self._frame_rate = frame_rate or self.DEFAULT_FRAME_RATE
+        self.update_speed()
+
+    @Slot()
+    def set_normal_speed(self):
+        self.speed_sl.setValue(self.SPEEDS.index(1))
+
+    @Slot()
+    def update_speed(self):
+        self.speed_lbl.setText(f'×{self.speed:g} ({self._frame_rate * self.speed:.3g} fps)')
+        self.normal_speed_btn.setEnabled(self.speed != 1)
+        self.speed_adjusted.emit(self.interval)
 
     @Slot()
     def play_clicked(self):
@@ -191,37 +220,6 @@ class Player(QtWidgets.QWidget):
     def next_frame(self):
         self.stop.emit()
         self.next.emit()
-
-    @Slot(int)
-    def speed_adjustment(self, value):
-        self._normal_speed = False
-        self.speed_adjusted.emit(abs(value))
-        self.show_speed()
-
-    def show_speed(self):
-        self.speed_lbl.setText(f'{1000 / self.interval:.0f} fps')
-
-    def set_frame_rate(self, frame_rate: Optional[float]):
-        "Frame rate at which the videos were recorded. None if it is not known"
-        self._frame_rate = frame_rate
-        self.normal_speed_btn.setEnabled(frame_rate is not None)
-        self.normal_speed_btn.setToolTip('' if frame_rate is None else
-                                         f'Speed of the recording: {frame_rate:g} fps')
-        if self._normal_speed:
-            self.set_normal_speed()
-
-    @Slot()
-    def set_normal_speed(self):
-        "Use the frame rate of the videos, for the next snippets too"
-        if self._frame_rate is None:
-            self._normal_speed = True
-            return
-        interval = max(1, round(1000 / self._frame_rate))
-        # The slider may not go that far
-        self.speed_sl.setRange(min(self.speed_sl.minimum(), -interval),
-                               max(self.speed_sl.maximum(), -interval))
-        self.speed_sl.setValue(-interval)
-        self._normal_speed = True  # After the slider has moved
 
 
 class LabelGroup(QtWidgets.QWidget):
@@ -328,8 +326,8 @@ class Navigator(QtWidgets.QWidget):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
-        self.prev_btn = QtWidgets.QPushButton('Previous')
-        self.next_btn = QtWidgets.QPushButton('Next')
+        self.prev_btn = QtWidgets.QPushButton('Previous snippet')
+        self.next_btn = QtWidgets.QPushButton('Next snippet')
         lyt.addWidget(self.prev_btn)
         lyt.addWidget(self.next_btn)
         self.prev_btn.clicked.connect(self._previous_clicked)
