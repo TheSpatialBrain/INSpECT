@@ -1,6 +1,7 @@
+import html
 import logging
 from functools import partial
-from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
@@ -14,6 +15,7 @@ class VideoTab(QtWidgets.QWidget):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         main_lyt = QtWidgets.QVBoxLayout(self)
+        main_lyt.setContentsMargins(0, 0, 0, 0)
         self.display = Display(self)
         main_lyt.addWidget(self.display)
         self.setMinimumWidth(480)
@@ -89,6 +91,7 @@ class MultiVid(QtWidgets.QWidget):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
+        lyt.setContentsMargins(0, 0, 0, 0)  # Aligned with the other widgets
         self.tabs = QtWidgets.QTabWidget(self)
         self.tabs.currentChanged.connect(self.camera_changed)
         lyt.addWidget(self.tabs)
@@ -127,6 +130,34 @@ class MultiVid(QtWidgets.QWidget):
         self.tabs.widget(camera).on_new_image(self.np_to_qimage(frame))
 
 
+class GripSplitter(QtWidgets.QSplitter):
+    """Splitter with a visible grip in the middle of its handle, to show that it can be moved"""
+
+    def __init__(self, orientation: QtCore.Qt.Orientation,
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(orientation, parent)
+        self.setHandleWidth(10)
+
+    def createHandle(self) -> QtWidgets.QSplitterHandle:
+        return Grip(self.orientation(), self)
+
+
+class Grip(QtWidgets.QSplitterHandle):
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        length, thickness = 80, 4
+        if self.orientation() == QtCore.Qt.Vertical:
+            size = QtCore.QSizeF(length, thickness)
+        else:
+            size = QtCore.QSizeF(thickness, length)
+        rect = QRectF(QtCore.QPointF(0, 0), size)
+        rect.moveCenter(QRectF(self.rect()).center())
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(self.palette().mid())
+        painter.drawRoundedRect(rect, thickness / 2, thickness / 2)
+
+
 class Player(QtWidgets.QWidget):
     play = Signal()
     stop = Signal()
@@ -160,6 +191,7 @@ class Player(QtWidgets.QWidget):
         # Otherwise the slider moves instead of changing segment with the arrow keys
         self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
+        lyt.setContentsMargins(0, 0, 0, 0)
         lyt.addWidget(self.play_btn)
         lyt.addWidget(self.stop_btn)
         lyt.addWidget(self.prev_frame_btn)
@@ -232,12 +264,21 @@ class LabelGroup(QtWidgets.QWidget):
         cb_grp = QtWidgets.QGroupBox(category.name, self)
         grp_lyt = QtWidgets.QVBoxLayout(cb_grp)
         self.checkboxes = {lbl: QtWidgets.QCheckBox(lbl, self) for lbl in category.labels}
+        self.category = category
         self._full_label = category.full_label
         for lbl, cb in self.checkboxes.items():
             cb.toggled.connect(partial(self.label_toggled.emit, category.full_label(lbl)))
             grp_lyt.addWidget(cb)
+        self.show_shortcuts({})
         grp_lyt.addStretch()
         lyt.addWidget(cb_grp)
+
+    def show_shortcuts(self, shortcuts: Dict[str, str]):
+        "Display the key of each full label"
+        for lbl, cb in self.checkboxes.items():
+            key = shortcuts.get(self._full_label(lbl), '')
+            text = f'{lbl}  [{key}]' if key else lbl
+            cb.setText(text.replace('&', '&&'))  # Otherwise, defines a shortcut
 
     def checked_labels(self) -> List[str]:
         "Full labels that are checked"
@@ -266,6 +307,17 @@ class LabelPanel(QtWidgets.QWidget):
     def set_checked(self, labels: Iterable[str]):
         for gp in self.groups.values():
             gp.set_checked(labels)
+
+    def show_shortcuts(self, shortcuts: Dict[str, str]):
+        for gp in self.groups.values():
+            gp.show_shortcuts(shortcuts)
+
+    def checkbox(self, full_label: str) -> Optional[QtWidgets.QCheckBox]:
+        for gp in self.groups.values():
+            for lbl, cb in gp.checkboxes.items():
+                if gp.category.full_label(lbl) == full_label:
+                    return cb
+        return None
 
 
 class MenuButton(QtWidgets.QToolButton):
@@ -507,22 +559,54 @@ MUST_NOT_HAVE = Condition('Must not have this label', '✕', '#ef9a9a', '#c62828
 CONDITIONS = (MUST_HAVE, AT_LEAST_ONE, MUST_NOT_HAVE)
 
 
-class FilterLabel(QtWidgets.QPushButton):
-    """Label of the filter dialog, with a condition or None"""
+class DialogLabel(QtWidgets.QPushButton):
+    """Label that can be clicked in a dialog, with a color and a text before its name"""
 
     def __init__(self, label: str, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.label = label
+        self.condition: Optional[Condition] = None
         self.setAutoDefault(False)
-        self.set_condition(None)
+        self.show_state()
+
+    def show_state(self, prefix: str = '', style: str = 'border: 1px solid transparent;'):
+        text = f'{prefix}  {self.label}' if prefix else self.label
+        self.setText(text.replace('&', '&&'))
+        self.setStyleSheet('QPushButton { text-align: left; padding: 3px 6px; border-radius: 3px; '
+                           f'{style} }} QPushButton:hover {{ border: 1px solid gray; }}')
 
     def set_condition(self, condition: Optional[Condition]):
         self.condition = condition
-        text = self.label if condition is None else f'{condition.symbol}  {self.label}'
-        self.setText(text.replace('&', '&&'))
-        style = 'border: 1px solid transparent;' if condition is None else condition.style()
-        self.setStyleSheet('QPushButton { text-align: left; padding: 3px 6px; border-radius: 3px; '
-                           f'{style} }} QPushButton:hover {{ border: 1px solid gray; }}')
+        if condition is None:
+            self.show_state()
+        else:
+            self.show_state(condition.symbol, condition.style())
+
+
+class LabelGrid(QtWidgets.QScrollArea):
+    """Labels of all the categories, to choose them in a dialog"""
+    label_clicked = Signal(str)  # Full label
+
+    def __init__(self, categories: List[Category],
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.labels: Dict[str, DialogLabel] = {}  # By full label
+        labels_wdg = QtWidgets.QWidget()
+        labels_lyt = QtWidgets.QGridLayout(labels_wdg)
+        for ix, cat in enumerate(categories):
+            box = QtWidgets.QGroupBox(cat.name)
+            box_lyt = QtWidgets.QVBoxLayout(box)
+            box_lyt.setSpacing(2)
+            for label in cat.labels:
+                btn = DialogLabel(label)
+                full_label = cat.full_label(label)
+                btn.clicked.connect(partial(self.label_clicked.emit, full_label))
+                box_lyt.addWidget(btn)
+                self.labels[full_label] = btn
+            box_lyt.addStretch()
+            labels_lyt.addWidget(box, ix // 3, ix % 3)
+        self.setWidget(labels_wdg)
+        self.setWidgetResizable(True)
 
 
 class FilterDialog(QtWidgets.QDialog):
@@ -563,24 +647,9 @@ class FilterDialog(QtWidgets.QDialog):
             self.condition_btns[condition] = btn
         self.condition_btns[MUST_HAVE].setChecked(True)
         condition_lyt.addStretch()
-        # Labels
-        self.labels = {}
-        labels_wdg = QtWidgets.QWidget()
-        labels_lyt = QtWidgets.QGridLayout(labels_wdg)
-        for ix, cat in enumerate(categories):
-            box = QtWidgets.QGroupBox(cat.name)
-            box_lyt = QtWidgets.QVBoxLayout(box)
-            box_lyt.setSpacing(2)
-            for label in cat.labels:
-                btn = FilterLabel(label)
-                btn.clicked.connect(partial(self.label_clicked, btn))
-                box_lyt.addWidget(btn)
-                self.labels[cat.full_label(label)] = btn
-            box_lyt.addStretch()
-            labels_lyt.addWidget(box, ix // 3, ix % 3)
-        self.area = QtWidgets.QScrollArea()
-        self.area.setWidget(labels_wdg)
-        self.area.setWidgetResizable(True)
+        self.area = LabelGrid(categories)
+        self.area.label_clicked.connect(self.label_clicked)
+        self.labels = self.area.labels
         self.not_annotated_cb = QtWidgets.QCheckBox('Only the snippets that are not annotated &yet')
         # Result
         self.description_lbl = QtWidgets.QLabel()
@@ -623,7 +692,9 @@ class FilterDialog(QtWidgets.QDialog):
         return LabelFilter(*(tuple(label for label, btn in self.labels.items()
                                    if btn.condition == condition) for condition in CONDITIONS))
 
-    def label_clicked(self, btn: FilterLabel, *_):
+    @Slot(str)
+    def label_clicked(self, full_label: str):
+        btn = self.labels[full_label]
         condition = next(c for c, b in self.condition_btns.items() if b.isChecked())
         btn.set_condition(None if btn.condition == condition else condition)
         self.update_result()
@@ -645,13 +716,153 @@ class FilterDialog(QtWidgets.QDialog):
         self.result_lbl.setText(text)
 
 
+class ShortcutDialog(QtWidgets.QDialog):
+    """
+    Choice of a keyboard key for each label: click on a label, then press a key.
+
+    Parameters
+    ----------
+    categories: list of Category
+    shortcuts: dict
+        Current key of the full labels that have one
+    reserved: collection of str
+        Keys that are already used by the application
+    """
+    # They are needed to use the interface with the keyboard
+    NAVIGATION_KEYS = (QtCore.Qt.Key_Space, QtCore.Qt.Key_Tab, QtCore.Qt.Key_Backtab,
+                       QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter, QtCore.Qt.Key_Up,
+                       QtCore.Qt.Key_Down, QtCore.Qt.Key_Left, QtCore.Qt.Key_Right,
+                       QtCore.Qt.Key_Escape)
+    MODIFIER_KEYS = (QtCore.Qt.Key_Shift, QtCore.Qt.Key_Control, QtCore.Qt.Key_Alt,
+                     QtCore.Qt.Key_AltGr, QtCore.Qt.Key_Meta, QtCore.Qt.Key_CapsLock,
+                     QtCore.Qt.Key_NumLock, QtCore.Qt.Key_unknown, 0)
+
+    def __init__(self, categories: List[Category], shortcuts: Dict[str, str],
+                 reserved: Iterable[str] = (),
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Keyboard shortcuts of the labels')
+        self._reserved = set(reserved)
+        self.selected = ''  # Full label
+        self.area = LabelGrid(categories)
+        self.area.label_clicked.connect(self.select)
+        self.labels = self.area.labels
+        self.shortcuts = {lb: key for lb, key in shortcuts.items() if lb in self.labels}
+        self.message_lbl = QtWidgets.QLabel()
+        self.message_lbl.setWordWrap(True)
+        self.remove_btn = QtWidgets.QPushButton('&Remove the shortcut')
+        self.remove_all_btn = QtWidgets.QPushButton('Remove &all')
+        self.cancel_btn = QtWidgets.QPushButton('&Cancel')
+        self.save_btn = QtWidgets.QPushButton('&Save')
+        self.remove_btn.clicked.connect(self.remove)
+        self.remove_all_btn.clicked.connect(self.remove_all)
+        self.cancel_btn.clicked.connect(self.reject)
+        self.save_btn.clicked.connect(self.accept)
+        btn_lyt = QtWidgets.QHBoxLayout()
+        btn_lyt.addWidget(self.remove_btn)
+        btn_lyt.addWidget(self.remove_all_btn)
+        btn_lyt.addStretch()
+        btn_lyt.addWidget(self.cancel_btn)
+        btn_lyt.addWidget(self.save_btn)
+        lyt = QtWidgets.QVBoxLayout(self)
+        lyt.addWidget(QtWidgets.QLabel('Click on a label, then press the key that will check or '
+                                       'uncheck it, alone or with Shift.'))
+        lyt.addWidget(self.area, 1)
+        lyt.addWidget(self.message_lbl)
+        lyt.addLayout(btn_lyt)
+        # The dialog itself receives the keys
+        self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        for widget in self.findChildren(QtWidgets.QWidget):
+            widget.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.resize(780, 720)
+        self.select('')
+
+    @Slot(str)
+    def select(self, full_label: str):
+        self.selected = full_label
+        if not full_label:
+            text = 'No label is selected'
+        elif full_label in self.shortcuts:
+            text = f'<b>{html.escape(full_label)}</b>: press a new key'
+        else:
+            text = f'<b>{html.escape(full_label)}</b>: press a key'
+        self.show_shortcuts(text)
+        self.setFocus()
+
+    def show_shortcuts(self, message: str):
+        for full_label, btn in self.labels.items():
+            key = self.shortcuts.get(full_label, '')
+            style = {'style': AT_LEAST_ONE.style()} if full_label == self.selected else {}
+            btn.show_state(f'[{key}]' if key else '', **style)
+        self.message_lbl.setText(message)
+        self.remove_btn.setEnabled(self.selected in self.shortcuts)
+        self.remove_all_btn.setEnabled(len(self.shortcuts) > 0)
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.ShortcutOverride and self.selected:
+            event.accept()  # The key is for this dialog, even if it is a shortcut elsewhere
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.key() == QtCore.Qt.Key_Escape or not self.selected:
+            super().keyPressEvent(event)
+        elif event.key() in (QtCore.Qt.Key_Delete, QtCore.Qt.Key_Backspace):
+            self.remove()
+        elif event.key() not in self.MODIFIER_KEYS and not event.isAutoRepeat():
+            self.set_key(event)
+
+    def set_key(self, event: QtGui.QKeyEvent):
+        "Use a key for the selected label, if it is possible"
+        shift = event.modifiers() & QtCore.Qt.ShiftModifier
+        others = event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
+                                      | QtCore.Qt.MetaModifier)
+        name = QtGui.QKeySequence(event.key()).toString()
+        key = f'Shift+{name}' if shift else name
+        if others:
+            self.show_shortcuts('Ctrl, Alt and Cmd are used by other functions. Press a key alone, '
+                                'or with Shift')
+            return
+        if event.key() in self.NAVIGATION_KEYS or key in self._reserved or not name:
+            self.show_shortcuts(f'<b>{html.escape(key)}</b> is already used by INSpECT. Press '
+                                'another key')
+            return
+        owner = next((lb for lb, k in self.shortcuts.items()
+                      if k == key and lb != self.selected), None)
+        if owner is not None:
+            if not self.confirm_overwrite(key, owner):
+                self.select(self.selected)
+                return
+            del self.shortcuts[owner]
+        self.shortcuts[self.selected] = key
+        self.show_shortcuts(f'<b>{html.escape(self.selected)}</b>: {html.escape(key)}')
+
+    def confirm_overwrite(self, key: str, owner: str) -> bool:
+        Box = QtWidgets.QMessageBox
+        return Box.warning(self, 'Shortcut already used',
+                           f'"{key}" is already the shortcut of "{owner}".\n\n'
+                           f'Use it for "{self.selected}" instead? "{owner}" will not have a '
+                           'shortcut anymore.', Box.Yes | Box.No, Box.No) == Box.Yes
+
+    @Slot()
+    def remove(self):
+        if self.shortcuts.pop(self.selected, None) is not None:
+            self.select(self.selected)
+
+    @Slot()
+    def remove_all(self):
+        self.shortcuts.clear()
+        self.select(self.selected)
+
+
 class Status(QtWidgets.QWidget):
     remove_filter = Signal()
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         h_lyt = QtWidgets.QHBoxLayout(self)
-        h_lyt.addWidget(QtWidgets.QLabel('Viewing:'))
+        h_lyt.setContentsMargins(0, 0, 0, 0)
+        h_lyt.addWidget(QtWidgets.QLabel('Viewing snippet:'))
         self.c_viewing_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_viewing_lbl)
         h_lyt.addSpacing(50)
@@ -676,7 +887,7 @@ class Status(QtWidgets.QWidget):
         self.filter_btn.setVisible(text != '')
 
     def set_counts(self, n_labeled: int, n_total: int):
-        self.c_count_lbl.setText(f'{n_labeled} / {n_total}')
+        self.c_count_lbl.setText(f'{n_labeled} / {n_total} ({n_total - n_labeled} more to go)')
 
     def clear(self):
         self.c_viewing_lbl.clear()

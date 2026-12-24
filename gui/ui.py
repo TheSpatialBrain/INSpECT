@@ -6,7 +6,7 @@ from datetime import datetime
 from functools import partial
 from getpass import getuser
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Set, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
@@ -45,6 +45,7 @@ class UI(QtWidgets.QMainWindow):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
         self.categories: List[Category] = []
+        self._label_shortcuts: List[QtGui.QShortcut] = []
         # Annotations
         self._vb: Optional[VideoBase] = None
         self._order: np.ndarray = np.array([], dtype=int)  # Segments to show
@@ -59,14 +60,16 @@ class UI(QtWidgets.QMainWindow):
         self._has_version = False  # Previous version saved in the history, for this session
         self._unsaved = False
 
-        self.setWindowTitle('INSpECT - Video Annotator Multi-Angles')
+        self.setWindowTitle('INSpECT - Multi-view video annotation tool')
         self.setWindowIcon(QtGui.QIcon(str(GUI_DIR / 'icon.svg')))
         self.setAttribute(Qt.WA_DeleteOnClose)
         splitter = QtWidgets.QSplitter(Qt.Horizontal)
         self.setCentralWidget(splitter)
         # Left
-        left_wdg = QtWidgets.QWidget()
-        left_lyt = QtWidgets.QVBoxLayout(left_wdg)
+        videos_wdg = QtWidgets.QWidget()
+        videos_lyt = QtWidgets.QVBoxLayout(videos_wdg)
+        controls_wdg = QtWidgets.QWidget()
+        controls_lyt = QtWidgets.QVBoxLayout(controls_wdg)
         top_bar_lyt = QtWidgets.QHBoxLayout()
         self.path_le = QtWidgets.QLineEdit(self)
         self.path_le.setReadOnly(True)  # The text can still be selected and copied
@@ -78,6 +81,8 @@ class UI(QtWidgets.QMainWindow):
         self._last_user = self.user
         # Display the name as it is saved
         self.user_le.editingFinished.connect(lambda: self.user_le.setText(self.user))
+        # Otherwise, the shortcuts of the labels would be typed in the name
+        self.user_le.returnPressed.connect(self.focus_cameras)
         self.label_editor = ctrl.LabelEditor(self)
         self.connect_label_editor()
         self.menu_btn = ctrl.MenuButton(self)
@@ -92,17 +97,19 @@ class UI(QtWidgets.QMainWindow):
         self.player = ctrl.Player(self)
         self.stats = ctrl.Status(self)
         self.stats.remove_filter.connect(self.remove_filter)
-        left_lyt.addLayout(top_bar_lyt)
-        left_lyt.addWidget(self.video_tabs, 1)
-        left_lyt.addWidget(self.player)
-        left_lyt.addWidget(self.stats)
-        # Videos above, messages below
-        self.left_splitter = QtWidgets.QSplitter(Qt.Vertical)
-        self.left_splitter.setChildrenCollapsible(False)
+        videos_lyt.addLayout(top_bar_lyt)
+        videos_lyt.addWidget(self.video_tabs, 1)
         self.console = ctrl.Console(log)
-        self.left_splitter.addWidget(left_wdg)
-        self.left_splitter.addWidget(self.console)
+        controls_lyt.addWidget(self.player)
+        controls_lyt.addWidget(self.stats)
+        controls_lyt.addWidget(self.console, 1)
+        # Videos above, controls and messages below. The limit can be moved
+        self.left_splitter = ctrl.GripSplitter(Qt.Vertical)
+        self.left_splitter.setChildrenCollapsible(False)
+        self.left_splitter.addWidget(videos_wdg)
+        self.left_splitter.addWidget(controls_wdg)
         self.left_splitter.setStretchFactor(0, 1)
+        self.left_splitter.handle(1).setToolTip('Drag to change the size of the videos')
         splitter.addWidget(self.left_splitter)
         # Right
         right_wdg = QtWidgets.QWidget(self)
@@ -146,7 +153,7 @@ class UI(QtWidgets.QMainWindow):
                             partial(self.video_tabs.tabs.setCurrentIndex, n))
         # Open main window, making sure that it fits in the screen
         self.resize(QtCore.QSize(1500, 1000).boundedTo(self.screen().availableSize()))
-        self.left_splitter.setSizes([self.height() - 120, 120])
+        self.left_splitter.setSizes([self.height() - 200, 200])
         self.show()
 
     def create_menu(self):
@@ -168,6 +175,8 @@ class UI(QtWidgets.QMainWindow):
         menu.addSeparator()
         self.filter_action = add('&Filter the snippets by labels...', 'Ctrl+F', self.choose_filter)
         self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
+        self.shortcuts_action = add('&Keyboard shortcuts of the labels...', 'Ctrl+K',
+                                    self.choose_shortcuts)
         self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
         self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
         menu.addSeparator()
@@ -183,6 +192,7 @@ class UI(QtWidgets.QMainWindow):
                                 '&New annotation file (import labels first)')
         self.edit_labels_action.setEnabled(has_labels)
         self.filter_action.setEnabled(has_labels and has_file)
+        self.shortcuts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.restore_action.setEnabled(has_file)
 
@@ -304,7 +314,29 @@ class UI(QtWidgets.QMainWindow):
         self.player.set_normal_speed()
         # Start with the first camera, ready to be changed with the keyboard
         self.video_tabs.tabs.setCurrentIndex(0)
+        self.focus_cameras()
+        self.warn_missing_videos()
+
+    @Slot()
+    def focus_cameras(self):
+        "The keyboard shortcuts can then be used"
         self.video_tabs.tabs.tabBar().setFocus()
+
+    def warn_missing_videos(self):
+        with wait_cursor():
+            missing = crud.missing_videos(self._vb, self.c_path)
+        if not missing:
+            return
+        n_total = sum(len(seg.files) for seg in self._vb.segments)
+        shown = [f'- {file}' for file in missing[:5]]
+        if len(missing) > 5:
+            shown.append(f'... and {len(missing) - 5} more')
+        message = (f'{len(missing)} of the {n_total} videos of this annotation file were not '
+                   'found:\n' + '\n'.join(shown) +
+                   '\n\nIf they were moved, use "Update from a snippets folder", in the menu, to '
+                   'locate them again. The annotations are not affected.')
+        log.warning(message)
+        QtWidgets.QMessageBox.warning(self, 'Videos not found', message)
 
     def close_file(self) -> bool:
         "Go back to an empty window. Return False if the annotations could not be saved."
@@ -630,6 +662,50 @@ class UI(QtWidgets.QMainWindow):
         self.no_labels.setVisible(len(categories) == 0)
         self.update_menu()
         self.show_annotations()
+        self.set_shortcuts()
+
+    # Keyboard shortcuts of the labels
+    def set_shortcuts(self):
+        "Activate the shortcuts of the current file"
+        for shortcut in self._label_shortcuts:
+            shortcut.setEnabled(False)
+            shortcut.deleteLater()
+        self._label_shortcuts = []
+        active = {}
+        reserved = self.reserved_keys()
+        for full_label, key in ((self._vb.shortcuts if self._vb is not None else None)
+                                or {}).items():
+            checkbox = self.panel.checkbox(full_label)
+            # With the same key twice, none of them would work
+            if checkbox is None or key in active.values() or key in reserved:
+                continue
+            shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)  # If the key is held down
+            shortcut.activated.connect(checkbox.click)  # Does nothing if it is disabled
+            self._label_shortcuts.append(shortcut)
+            active[full_label] = key
+        self.panel.show_shortcuts(active)
+
+    def reserved_keys(self) -> Set[str]:
+        "Keys that are used by the other functions"
+        others = [shortcut.key() for shortcut in self.findChildren(QtGui.QShortcut)
+                  if shortcut not in self._label_shortcuts and shortcut.isEnabled()]
+        others += [action.shortcut() for action in self.actions()]
+        return {key.toString() for key in others if not key.isEmpty()}
+
+    @Slot()
+    def choose_shortcuts(self):
+        if self._vb is None or not self.categories:
+            return
+        dialog = ctrl.ShortcutDialog(self.categories, self._vb.shortcuts or {},
+                                     self.reserved_keys(), self)
+        if dialog.exec() and dialog.shortcuts != (self._vb.shortcuts or {}):
+            self._vb.shortcuts = dict(dialog.shortcuts) or None
+            self.set_shortcuts()
+            self._unsaved = True
+            self.save_annotations()
+            log.info(f'Keyboard shortcuts saved: {len(dialog.shortcuts)} labels')
+        dialog.deleteLater()
 
     def warn_undefined_labels(self):
         undefined = crud.undefined_labels(self._vb, self.categories)

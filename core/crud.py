@@ -213,6 +213,18 @@ def resolve_video_path(file: str, folder: str, json_path: Union[Path, str]) -> P
     raise FileNotFoundError(f'Video not found: {file}')
 
 
+def missing_videos(vb: VideoBase, json_path: Union[Path, str]) -> List[str]:
+    """Videos of an annotation file that can not be found."""
+    missing = []
+    for seg in vb.segments:
+        for file in seg.files:
+            try:
+                resolve_video_path(file, seg.folder, json_path)
+            except FileNotFoundError:
+                missing.append(file)
+    return missing
+
+
 def find_category(categories: List[Category], category: str) -> Union[Tuple[int, Category], None]:
     """
     Find a category, and its index, by its name
@@ -355,6 +367,9 @@ def rename_label(categories: List[Category], vb: Optional[VideoBase], category: 
         for an in seg.annotations:
             renamed = [new_full if lb == old_full else lb for lb in an.labels]
             an.labels = list(dict.fromkeys(renamed))
+    if vb is not None and vb.shortcuts:
+        vb.shortcuts = {new_full if lb == old_full else lb: key
+                        for lb, key in vb.shortcuts.items()}
     return categories, vb
 
 
@@ -390,6 +405,8 @@ def rename_category(categories: List[Category], vb: Optional[VideoBase], old_nam
     for seg in (vb.segments if vb is not None else []):
         for an in seg.annotations:
             an.labels = list(dict.fromkeys(new_label(lb) for lb in an.labels))
+    if vb is not None and vb.shortcuts:
+        vb.shortcuts = {new_label(lb): key for lb, key in vb.shortcuts.items()}
     categories[ix] = renamed
     return categories, vb
 
@@ -419,6 +436,10 @@ def delete_category(categories: List[Category], vb: Optional[VideoBase],
 
 
 def remove_from_annotations(vb: Optional[VideoBase], full_labels: Set[str]) -> None:
+    """Remove labels from the annotations of all the users, and from the shortcuts."""
+    if vb is not None and vb.shortcuts:
+        vb.shortcuts = {lb: key for lb, key in vb.shortcuts.items()
+                        if lb not in full_labels} or None
     for seg in (vb.segments if vb is not None else []):
         for user in {an.user for an in seg.annotations}:
             for label in full_labels:

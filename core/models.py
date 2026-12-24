@@ -72,6 +72,7 @@ class VideoBase(_Model):
     (segments) with their annotations.
     """
     labels: Optional[Dict[str, List[str]]] = None  # None in files from previous versions
+    shortcuts: Optional[Dict[str, str]] = None  # Key of each full label, e.g. "W" or "Shift+W"
     segments: List[Segment]
     notes: Optional[str] = None
 
