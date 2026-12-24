@@ -1,11 +1,18 @@
 import json
 import os
+import re
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Union, Tuple, Optional
 from pydantic import BaseModel
 from core.models import Category, VideoBase, AllGroups, Segment, Annotation
 import numpy as np
+
+# Number of versions of an annotation file that are kept, in addition to the first one
+MAX_VERSIONS = 20
+VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
 
 
 def create_order(vb: VideoBase,
@@ -143,25 +150,65 @@ def add_categories(vb: VideoBase, categories: List[Category]) -> bool:
     return changed
 
 
-def annotated_path(source: Union[Path, str], date: str) -> Path:
-    """Path of a new file, next to the source one, in which to save the annotations."""
+def dated_path(source: Union[Path, str], date: str, prefix: str = '') -> Path:
+    """Path of a new file, next to the source one, with the date in its name."""
     source = Path(source)
-    path = source.parent / f'{source.stem}_{date}.json'
+    path = source.parent / f'{prefix}{source.stem}_{date}.json'
     n = 2
     while path.exists():
-        path = source.parent / f'{source.stem}_{date}_{n}.json'
+        path = source.parent / f'{prefix}{source.stem}_{date}_{n}.json'
         n += 1
     return path
+
+
+def list_versions(json_path: Union[Path, str]) -> List[Path]:
+    """Previous versions of an annotation file, from the oldest to the newest."""
+    json_path = Path(json_path)
+    versions = []
+    for path in json_path.parent.iterdir():
+        match = re.fullmatch(re.escape(f'.{json_path.stem}') + VERSION_REGEX + r'\.json', path.name)
+        if match is not None:
+            versions.append((match[1], int(match[2] or 1), path))
+    return [path for _, _, path in sorted(versions)]
+
+
+def is_version(json_path: Union[Path, str]) -> bool:
+    """Return True for a file of the history."""
+    return re.fullmatch(r'\..+' + VERSION_REGEX + r'\.json', Path(json_path).name) is not None
+
+
+def save_version(json_path: Union[Path, str], date: str, max_versions: int = MAX_VERSIONS) -> Path:
+    """
+    Copy an annotation file to its history, before modifying it: `.<name>_<date>.json`, in the same
+    folder. The first version is always kept, and only the last ones (max_versions) after it.
+    """
+    version = dated_path(json_path, date, prefix='.')
+    shutil.copyfile(json_path, version)
+    if sys.platform == 'win32':  # The dot is not enough to hide it
+        import ctypes
+        ctypes.windll.kernel32.SetFileAttributesW(str(version), 2)
+    for old in list_versions(json_path)[1:-max_versions]:
+        old.unlink()
+    return version
+
+
+def file_signature(json_path: Union[Path, str]) -> Optional[Tuple[int, int]]:
+    """Changes when the file is modified. None if it does not exist."""
+    try:
+        stat = Path(json_path).stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
 
 
 def resolve_video_path(file: str, folder: str, json_path: Union[Path, str]) -> Path:
     """
     Find a video file. Relative paths are searched for, in this order, from:
-    the current directory, the `folder` of the segment, the directory of the json file, and
-    the `folder` of the segment relative to the directory of the json file.
+    the directory of the json file, the `folder` of the segment relative to this directory,
+    the `folder` of the segment, and the current directory.
     """
     json_dir = Path(json_path).parent
-    candidates = [Path(file), Path(folder) / file, json_dir / file, json_dir / folder / file]
+    candidates = [json_dir / file, json_dir / folder / file, Path(folder) / file, Path(file)]
     for path in candidates:
         if path.is_file():
             return path

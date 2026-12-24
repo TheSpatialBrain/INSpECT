@@ -1,5 +1,6 @@
 import argparse
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 from getpass import getuser
 from pathlib import Path
@@ -9,6 +10,7 @@ from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
 from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
+from core.snippets import generate_annotation_file, read_snippets
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -16,6 +18,15 @@ import gui.controls as ctrl
 GUI_DIR = Path(__file__).resolve().parent
 DEFAULT_LABELS = GUI_DIR.parent / 'labels.json'
 HELP_URL = 'https://github.com/TheSpatialBrain/INSpECT#gui-use'
+
+
+@contextmanager
+def wait_cursor():
+    QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        yield
+    finally:
+        QtWidgets.QApplication.restoreOverrideCursor()
 
 
 class UI(QtWidgets.QMainWindow):
@@ -38,7 +49,8 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
-        self.save_path: Optional[Path] = None
+        self._signature = None  # Of the file as it was last read or saved
+        self._has_version = False  # Previous version saved in the history, for this session
         self._unsaved = False
 
         self.setWindowTitle('INSpECT - Video Annotator Multi-Angles')
@@ -115,7 +127,9 @@ class UI(QtWidgets.QMainWindow):
             self.addAction(action)  # The shortcut is also available when the menu is closed
             return action
         menu = self.menu_btn.menu()
-        self.open_action = add('&Open a video base file...', 'Ctrl+O', self.path_picker.get_path)
+        self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
+        self.new_action = add('&New annotation file from a snippets folder...', 'Ctrl+N',
+                              self.choose_folder)
         menu.addSeparator()
         self.load_labels_action = add('&Load labels...', 'Ctrl+L', self.choose_labels)
         self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
@@ -182,6 +196,10 @@ class UI(QtWidgets.QMainWindow):
         if not self.save_annotations():
             return
         try:
+            if crud.is_version(new_path):
+                raise ValueError('This file belongs to the history of an annotation file. To use '
+                                 'it, make a copy with a name that does not start with a dot')
+            signature = crud.file_signature(new_path)
             vb = crud.load_videobase(new_path)
             if len(vb.segments) == 0:
                 raise ValueError('There are no segments in this file')
@@ -192,14 +210,14 @@ class UI(QtWidgets.QMainWindow):
         labels_ticked = self.get_labels_ticked()
         self._vb = vb
         # Annotations of previous versions have no category. They are only completed when the
-        # user edits the annotations, as the right label file may not be loaded yet
+        # user edits the annotations, as the right labels file may not be loaded yet
         vb_full = vb.model_copy(deep=True)
         crud.add_categories(vb_full, self.categories)
         self._order, n_first = crud.create_order(vb_full, labels_ticked)
         self.c_path = Path(new_path)
         self._now = datetime.now().strftime('%Y_%m_%d-%H_%M_%S')
-        # Always a new file, so that opening the same one twice does not overwrite annotations
-        self.save_path = crud.annotated_path(self.c_path, self._now)
+        self._signature = signature
+        self._has_version = False
         self.stats.set_filter(labels_ticked, n_first)
         self.update_counts()
         self.seg_ix = 0
@@ -223,6 +241,38 @@ class UI(QtWidgets.QMainWindow):
     @Slot(int)
     def change_camera(self, camera: int):
         self.video_reader.camera = camera
+
+    @Slot()
+    def choose_folder(self):
+        "Let the user choose a snippets folder, create an annotation file from it and open it"
+        if not self.save_annotations():
+            return
+        folder = QtWidgets.QFileDialog.getExistingDirectory(
+            self, 'Choose a snippets folder', self.path_picker.cwd)
+        if folder == '':
+            return
+        folder = Path(folder)
+        try:
+            with wait_cursor():
+                read_snippets(folder, folder)  # Before asking where to save the file
+        except (OSError, ValueError) as e:
+            self.show_error('Can not use this folder', e)
+            return
+        target, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, 'Save the annotation file as',
+            str(folder.parent / f'{folder.name}_annotations.json'), 'JSON files (*.json)')
+        if target == '':
+            return
+        # The dialog asks before replacing a file, but only knows about the name as typed
+        has_suffix = target.lower().endswith('.json')
+        try:
+            with wait_cursor():
+                path = generate_annotation_file(
+                    folder, target if has_suffix else f'{target}.json', overwrite=has_suffix)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not create the annotation file', e)
+            return
+        self.path_picker.path = str(path)
 
     # Annotations
     @Slot()
@@ -257,7 +307,25 @@ class UI(QtWidgets.QMainWindow):
         if not self._unsaved:
             return True
         try:
-            crud.save_json(self._vb, self.save_path)
+            signature = crud.file_signature(self.c_path)
+            if signature is not None and signature != self._signature:
+                # Modified by someone else: do not overwrite their annotations
+                other = self.c_path
+                path = crud.dated_path(other, self._now)
+                crud.save_json(self._vb, path)
+                self.c_path = path
+                self._has_version = True  # This file only contains the current session
+                self.path_picker.show_path(str(path))
+                self.show_error('Annotations saved in another file',
+                                f'{other.name} was modified by another program or user since you '
+                                f'opened it. To keep both, your annotations are now saved in '
+                                f'{path.name}, in the same folder.')
+            else:
+                if not self._has_version and signature is not None:
+                    crud.save_version(self.c_path, self._now)
+                    self._has_version = True
+                crud.save_json(self._vb, self.c_path)
+            self._signature = crud.file_signature(self.c_path)
         except OSError as e:
             self.show_error('Annotations not saved', e)
             return False
@@ -266,7 +334,7 @@ class UI(QtWidgets.QMainWindow):
 
     # Labels
     def reset_panel(self):
-        self.labels_file_lbl.setText(f'Label file: {self.json_path.name}')
+        self.labels_file_lbl.setText(f'Labels file: {self.json_path.name}')
         self.labels_file_lbl.setToolTip(str(self.json_path))
         self.panel = ctrl.LabelPanel(self.categories)
         self.panel.label_toggled.connect(self.new_annotation)
@@ -275,15 +343,15 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def choose_labels(self):
-        "Let the user choose another label file"
+        "Let the user choose another labels file"
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, 'Choose a label file', str(self.json_path.parent), 'JSON files (*.json)')
+            self, 'Choose a labels file', str(self.json_path.parent), 'JSON files (*.json)')
         if path != '':
             self.load_labels(path)
 
     @Slot()
     def choose_document(self):
-        "Let the user choose a document, generate a label file from it and use it"
+        "Let the user choose a document, generate a labels file from it and use it"
         patterns = ' '.join(f'*{suffix}' for suffix in DOCUMENT_SUFFIXES)
         source, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, 'Choose a document', str(self.json_path.parent), f'Documents ({patterns})')
@@ -294,7 +362,7 @@ class UI(QtWidgets.QMainWindow):
             self.load_labels(path)
 
     def import_labels(self, source: str) -> Optional[Path]:
-        "Generate a label file from a document. Return None if it was not possible or cancelled."
+        "Generate a labels file from a document. Return None if it was not possible or cancelled."
         try:
             read_labels(source)  # Before asking where to save the labels
             target, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -311,11 +379,11 @@ class UI(QtWidgets.QMainWindow):
             return None
 
     def load_labels(self, path):
-        "Use another label file. Annotations are not modified."
+        "Use another labels file. Annotations are not modified."
         try:
             categories = crud.load_labels(path)
         except (OSError, ValueError) as e:
-            self.show_error('Can not use this label file', f'{path}\n\n{e}')
+            self.show_error('Can not use this labels file', f'{path}\n\n{e}')
             return
         self.categories = categories
         self.json_path = Path(path).resolve()

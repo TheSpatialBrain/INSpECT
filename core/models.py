@@ -54,6 +54,7 @@ class Segment(_Model):
 
 
 class VideoBase(_Model):
+    "Content of an annotation file: list of the snippets (segments), and their annotations"
     segments: List[Segment]
     notes: Optional[str] = None
 

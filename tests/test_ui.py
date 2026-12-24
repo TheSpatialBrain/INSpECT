@@ -4,7 +4,7 @@ import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices, QImage
-from conftest import N_FRAMES
+from conftest import N_FRAMES, make_video
 from core import crud
 from gui.controls import VideoTab
 from gui.ui import UI
@@ -53,7 +53,7 @@ def annotations(ui, ix=0):
 
 
 def saved(ui, ix=0):
-    content = json.loads(ui.save_path.read_text())
+    content = json.loads(ui.c_path.read_text())
     return [(a['user'], a['labels']) for a in content['segments'][ix]['annotations']]
 
 
@@ -66,13 +66,16 @@ def test_annotations_are_saved_when_clicking(ui, segment, write_json):
     source = write_json({'segments': [segment()]})
     before = Path(source).read_text()
     ui.open_file(source)
-    assert not ui.save_path.exists()  # Nothing to save yet
     click(ui, 'walk')
     click(ui, 'groom')
     assert saved(ui) == [('me', ['move - walk', 'other - groom'])]
     click(ui, 'walk')
     assert saved(ui) == [('me', ['other - groom'])]
-    assert Path(source).read_text() == before
+    # Same file, with its previous version in the history
+    assert ui.c_path == Path(source)
+    versions = crud.list_versions(source)
+    assert [v.read_text() for v in versions] == [before]
+    assert versions[0].name == f'.base_{ui._now}.json'
 
 
 def test_previous_sessions_are_preserved(ui, segment, write_json):
@@ -125,15 +128,39 @@ def test_changing_user(ui, segment, write_json):
     assert ui.panel.isEnabled() and ticked(ui) == ['move - walk']
 
 
-def test_opening_the_same_file_again_does_not_overwrite(ui, segment, write_json):
+def test_one_version_per_session(ui, segment, write_json, errors):
     source = write_json({'segments': [segment()]})
+    for n, label in enumerate(['walk', 'run', 'groom']):
+        ui.open_file(source)
+        assert len(crud.list_versions(source)) == n  # Nothing modified yet
+        click(ui, label)
+        click(ui, label)
+        click(ui, label)
+        assert len(crud.list_versions(source)) == n + 1
+    labels = [label for _, labels in saved(ui) for label in labels]
+    assert labels == ['move - walk', 'move - run', 'other - groom']
+    assert errors == []
+
+
+def test_file_modified_by_someone_else(ui, segment, write_json, errors):
+    source = write_json({'segments': [segment('a')]})
     ui.open_file(source)
     click(ui, 'walk')
-    first = ui.save_path
-    ui.open_file(source)
-    click(ui, 'walk')  # Ticked in the filter only, not in this segment
-    assert ui.save_path != first
-    assert first.exists() and ui.save_path.exists()
+    other = json.dumps({'segments': [segment('a', [('you', 'd', ['other - groom'])])]})
+    Path(source).write_text(other)
+    click(ui, 'run')
+    # Both are kept
+    assert Path(source).read_text() == other
+    assert ui.c_path.name == f'base_{ui._now}.json' and len(errors) == 1
+    assert ui.path_picker.path_le.text() == str(ui.c_path)
+    click(ui, 'groom')
+    assert saved(ui) == [('me', ['move - walk', 'move - run', 'other - groom'])]
+    assert len(errors) == 1
+
+
+def test_history_can_not_be_modified(ui, segment, write_json, errors):
+    ui.open_file(write_json({'segments': [segment()]}, '.base_2026_12_24-11_00_00.json'))
+    assert len(errors) == 1 and ui.c_seg is None
 
 
 def test_failed_save(ui, segment, write_json, monkeypatch, errors):
@@ -281,7 +308,7 @@ def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypat
     other = write_json({'groups': [{'name': 'new', 'labels': ['jump', 'sniff']}]},
                        'elsewhere/other.json')
     choose(ui, monkeypatch, other)
-    assert ui.labels_file_lbl.text() == 'Label file: other.json'
+    assert ui.labels_file_lbl.text() == 'Labels file: other.json'
     assert ticked(ui) == ['new - jump']
     click(ui, 'sniff')
     assert annotations(ui) == [*old, ('me', 'new', ['new - sniff'])]
@@ -330,7 +357,7 @@ def test_annotations_of_previous_versions(ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a', old), segment('b', old)]}))
     # Displayed, without any modification
     assert ticked(ui) == ['move - walk']
-    assert annotations(ui) == old and not ui.save_path.exists()
+    assert annotations(ui) == old and crud.list_versions(ui.c_path) == []
     # The whole file is completed when it is saved
     click(ui, 'walk')
     assert saved(ui) == [('me', ['unknown']), ('you', ['other - groom'])]
@@ -373,7 +400,7 @@ def test_renaming_a_category(ui, segment, write_json, monkeypatch):
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 6
+    assert len(set(shortcuts)) == len(actions) == 7
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
@@ -387,3 +414,29 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     ui.setAttribute(Qt.WA_DeleteOnClose, False)  # Done by qtbot
     ui.quit_action.trigger()
     assert not ui.isVisible()
+
+
+def choose_folder(ui, monkeypatch, folder, save_as):
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getExistingDirectory', lambda *args: str(folder))
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
+    ui.new_action.trigger()
+
+
+def test_new_annotation_file(ui, tmp_path, monkeypatch, errors):
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert len(errors) == 1 and 'there are no videos' in str(errors[0][1])
+    name = '20211213_AM-RF012-00-0275967-0276543-cam_{}.avi'
+    for camera, cam_id in enumerate(['1', 'imu']):
+        make_video(folder / name.format(cam_id), camera)
+    choose_folder(ui, monkeypatch, folder, '')  # Cancelled
+    assert ui.c_seg is None
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new')
+    assert ui.c_path == tmp_path / 'new.json' and ui.video_reader.playing
+    assert ui.video_tabs.tabs.count() == 2
+    click(ui, 'walk')
+    # Replacing the file: the annotations are in the history
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert ui.c_seg.annotations == [] and len(errors) == 1
+    assert 'move - walk' in crud.list_versions(ui.c_path)[-1].read_text()
