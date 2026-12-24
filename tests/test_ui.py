@@ -216,11 +216,11 @@ def test_missing_video(ui, segment, write_json, videos):
     assert ui.video_reader.playing and ui.statusBar().currentMessage() == ''
 
 
-@pytest.mark.parametrize('use_frame_range, end', [(False, N_FRAMES), (True, 20)])
-def test_frame_range(make_ui, segment, write_json, use_frame_range, end):
-    ui = make_ui(use_frame_range=use_frame_range)
+def test_whole_videos_are_played(ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment(begin=10, end=20)]}))
-    assert (ui.video_reader.begin, ui.video_reader.end) == (10, end)
+    assert ui.video_reader.c_frame == 0
+    ui.video_reader.prev_frame()
+    assert ui.video_reader.c_frame == N_FRAMES - 1
 
 
 def test_keyboard_and_player(ui, qtbot, segment, write_json):
