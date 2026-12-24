@@ -4,6 +4,7 @@ import re
 import shutil
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Union, Tuple, Optional
 from pydantic import BaseModel
@@ -12,6 +13,7 @@ import numpy as np
 
 # Number of versions of an annotation file that are kept, in addition to the first one
 MAX_VERSIONS = 20
+DATE_FORMAT = '%Y_%m_%d-%H_%M_%S'
 VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
 
 
@@ -177,11 +179,15 @@ def is_version(json_path: Union[Path, str]) -> bool:
     return re.fullmatch(r'\..+' + VERSION_REGEX + r'\.json', Path(json_path).name) is not None
 
 
-def save_version(json_path: Union[Path, str], date: str, max_versions: int = MAX_VERSIONS) -> Path:
+def save_version(json_path: Union[Path, str], date: Optional[str] = None,
+                 max_versions: int = MAX_VERSIONS) -> Path:
     """
     Copy an annotation file to its history, before modifying it: `.<name>_<date>.json`, in the same
     folder. The first version is always kept, and only the last ones (max_versions) after it.
+    The date is the current one by default.
     """
+    if date is None:
+        date = datetime.now().strftime(DATE_FORMAT)
     version = dated_path(json_path, date, prefix='.')
     shutil.copyfile(json_path, version)
     if sys.platform == 'win32':  # The dot is not enough to hide it
@@ -190,6 +196,23 @@ def save_version(json_path: Union[Path, str], date: str, max_versions: int = MAX
     for old in list_versions(json_path)[1:-max_versions]:
         old.unlink()
     return version
+
+
+def version_date(version: Union[Path, str]) -> datetime:
+    """Date at which a version was replaced by a newer one."""
+    match = re.search(VERSION_REGEX + r'\.json$', Path(version).name)
+    return datetime.strptime(match[1], DATE_FORMAT)
+
+
+def restore_version(json_path: Union[Path, str], version: Union[Path, str]) -> None:
+    """
+    Replace an annotation file by one of its previous versions. The current one is saved in the
+    history, to be able to cancel.
+    """
+    content = load_videobase(version)  # Before saving the current one, which can delete old ones
+    if Path(json_path).exists():
+        save_version(json_path)
+    save_json(content, json_path)
 
 
 def file_signature(json_path: Union[Path, str]) -> Optional[Tuple[int, int]]:

@@ -1,9 +1,12 @@
+import itertools
 import json
 from pathlib import Path
 import pytest
 from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
-from core.snippets import generate_annotation_file, read_snippets
+from core.models import Annotation, VideoBase
+from core.snippets import (Update, describe, generate_annotation_file, guess_snippets,
+                           read_snippets, update_from_snippets)
 
 UIDS = ['20211213_AM-RF012-00-0275967-0276543', '20211214_PM-RF010-01-0148266-0148874']
 
@@ -56,17 +59,82 @@ def test_existing_file(folder, tmp_path):
 
 
 @pytest.mark.parametrize('name, message', [
-    ('video.avi', 'the name is not like'),
-    ('more/video.MP4', 'the name is not like'),
-    ('20211213_AM-RF012-00-0275967-0276543.avi', 'the name is not like'),
-    ('20211213_AM-RF012-00-0275967-0276543-cam_1 (1).avi', 'the name is not like'),
-    ('20211313_AM-RF012-00-0275967-0276543-cam_1.avi', '20211313 is not a date'),
-    ('20211213_AM-RF012-00-0276543-0275967-cam_1.avi', 'START is not smaller than END'),
-    (f'more/{UIDS[0]}-cam_imu.avi', 'same snippet and camera as'),
-    (f'{UIDS[0]}-cam_9.avi', f'{UIDS[1]}: no video for cam_9')])
+    ('video.avi', 'video.avi: the name is not like the other ones'),
+    ('more/video.MP4', 'the name is not like the other ones'),
+    (f'{UIDS[0]}-cam_9.avi', f'{UIDS[0]}-cam_9.avi: the name is not like the other ones'),
+    ('20211215_AM-cam_imu.avi', '20211215_AM: no video for cam_02020172, cam_45810316'),
+    (f'more/{UIDS[0]}-cam_imu.avi', 'same name as'),
+    (f'{UIDS[0]}-cam_imu.mp4', 'same name as')])
 def test_a_single_inconsistent_name(folder, name, message):
+    # With only two snippets, an additional one is not enough to be sure
+    for n in range(3):
+        for camera in ['imu', '02020172', '45810316']:
+            (folder / f'20211216_{n}-cam_{camera}.avi').touch()
     (folder / name).touch()
     check_error(folder, message)
+
+
+def test_missing_video(folder):
+    (folder / f'{UIDS[0]}-cam_02020172.avi').unlink()
+    (folder / f'{UIDS[0]}-cam_45810316.avi').rename(folder / 'x.avi')
+    for n in range(3):
+        for camera in ['imu', '02020172', '45810316']:
+            (folder / f'20211216_{n}-cam_{camera}.avi').touch()
+    check_error(folder, f'{UIDS[0]}: no video for cam_02020172, cam_45810316')
+    check_error(folder, 'x.avi: the name is not like the other ones')
+
+
+def product(*parts):
+    return [''.join(p) for p in itertools.product(*parts)]
+
+
+@pytest.mark.parametrize('names, snippets, cameras', [
+    # Camera names which start the same way, and snippets too
+    (product(['a-1-10', 'a-1-11', 'a-2-10'], ['-cam_02020172', '-cam_02020176', '-cam_45']),
+     ['a-1-10', 'a-1-11', 'a-2-10'], ['cam_02020172', 'cam_02020176', 'cam_45']),
+    (product(['rat A', 'rat B'], [' left', ' right']), ['rat A', 'rat B'], ['left', 'right']),
+    (product(['trial01', 'trial02'], ['camA', 'camB']), ['trial01', 'trial02'], ['camA', 'camB']),
+    (product(['x1', 'x2'], ['', '_side']), ['x1', 'x2'], ['main', 'side']),
+    (product(['x1', 'x2'], ['_imu', '_z']), ['x1', 'x2'], ['z', 'imu']),
+    # All combinations of animals, trials and cameras
+    (product(['m1', 'm2'], ['_t1', '_t2'], ['_a', '_b']),
+     ['m1_t1', 'm1_t2', 'm2_t1', 'm2_t2'], ['a', 'b']),
+    # A single snippet
+    (product(['x-1'], ['-cam_12', '-cam_13']), ['x-1'], ['cam_12', 'cam_13']),
+    (['alone'], ['alone'], [''])])
+def test_guess(tmp_path, names, snippets, cameras):
+    for name in names:
+        (tmp_path / f'{name}.avi').touch()
+    guesses = guess_snippets(tmp_path)
+    assert list(guesses[0]) == snippets
+    assert [list(videos) for videos in guesses[0].values()] == [cameras] * len(snippets)
+    # All the guesses contain all the videos once, and the last one is a single camera
+    for guess in guesses:
+        assert sorted(n for videos in guess.values() for n in videos.values()) == sorted(names)
+    assert len(guesses[-1]) == len(names)
+    assert len({len(guess) for guess in guesses}) == len(guesses)
+
+
+def test_choosing_the_number_of_cameras(tmp_path):
+    for name in product(['x1', 'x2', 'x3'], ['_left', '_right'], ['_top', '_bottom']):
+        make_video(tmp_path / f'{name}.avi', 0, n_frames=2)
+    assert [describe(g) for g in guess_snippets(tmp_path)] == [
+        '6 snippets, 2 cameras: bottom, top',
+        '3 snippets, 4 cameras: left_bottom, left_top, right_bottom, right_top',
+        '12 snippets, 1 camera']
+    for n_cameras, n_snippets in [(None, 6), (4, 3), (1, 12)]:
+        segments = read_snippets(tmp_path, tmp_path, n_cameras)
+        assert len(segments) == n_snippets
+        assert (segments[0].subject, segments[0].date, segments[0].session) == ('', '', '')
+    with pytest.raises(ValueError, match='do not match 5 cameras'):
+        read_snippets(tmp_path, tmp_path, 5)
+
+
+def test_single_camera_has_to_be_specified(tmp_path):
+    for name in ['ab', 'cd_e', 'kk']:
+        make_video(tmp_path / f'{name}.avi', 0, n_frames=2)
+    check_error(tmp_path, 'the names do not have a common pattern')
+    assert len(read_snippets(tmp_path, tmp_path, n_cameras=1)) == 3
 
 
 def test_no_videos(tmp_path):
@@ -86,4 +154,44 @@ def test_different_number_of_frames(folder):
 def test_long_list_of_problems(tmp_path):
     for n in range(15):
         (tmp_path / f'{n}.avi').touch()
+        (tmp_path / f'{n}.mp4').touch()
     check_error(tmp_path, '... and 5 more')
+
+
+def test_update(folder, tmp_path):
+    path = generate_annotation_file(folder, tmp_path / 'annotations.json')
+    vb = load_videobase(path)
+    note = Annotation(user='me', date='d', labels=['a - b'])
+    for seg in vb.segments:
+        seg.annotations.append(note)
+    same = read_snippets(folder, tmp_path)
+    assert update_from_snippets(vb, same) == Update(added=0, moved=0, missing=0)
+    # The first snippet is deleted, the second one is moved, and there is a new one
+    for file in folder.glob(f'{UIDS[0]}*'):
+        file.unlink()
+    (folder / 'more').rename(folder / 'less')
+    for camera in ['imu', '02020172', '45810316']:
+        make_video(folder / f'new-cam_{camera}.avi', 0, n_frames=5)
+    assert update_from_snippets(vb, read_snippets(folder, tmp_path)) == Update(1, 1, 1)
+    assert [s.uid for s in vb.segments] == [*UIDS, 'new']
+    assert [s.annotations for s in vb.segments] == [[note], [note], []]
+    assert all(file.startswith('snippets/less/again/') for file in vb.segments[1].files)
+
+
+@pytest.mark.parametrize('prefix', ['/mnt/data/', 'C:\\\\data\\\\'])
+def test_update_recognizes_the_videos(folder, prefix):
+    "Even if the snippets had another name, or were in another place"
+    vb = VideoBase(segments=read_snippets(folder, folder))
+    for seg in vb.segments:
+        seg.uid += '-cam'
+        seg.files = [prefix + Path(file).name for file in seg.files]
+    assert update_from_snippets(vb, read_snippets(folder, folder)) == Update(0, 2, 0)
+
+
+@pytest.mark.parametrize('before, after', [(1, 3), (3, 1)])
+def test_update_with_another_number_of_cameras(folder, before, after):
+    vb = VideoBase(segments=read_snippets(folder, folder, before))
+    copy = vb.model_copy(deep=True)
+    with pytest.raises(ValueError, match='Check the number of cameras'):
+        update_from_snippets(vb, read_snippets(folder, folder, after))
+    assert vb == copy

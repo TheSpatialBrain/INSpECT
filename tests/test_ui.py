@@ -17,6 +17,7 @@ LABELS = {'groups': [{'name': 'move', 'labels': ['walk', 'run']},
 def errors(monkeypatch):
     "Error messages shown to the user"
     shown = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'information', lambda *args: None)
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: shown.append(args[1:]))
     return shown
 
@@ -75,7 +76,7 @@ def test_annotations_are_saved_when_clicking(ui, segment, write_json):
     assert ui.c_path == Path(source)
     versions = crud.list_versions(source)
     assert [v.read_text() for v in versions] == [before]
-    assert versions[0].name == f'.base_{ui._now}.json'
+    assert crud.is_version(versions[0])
 
 
 def test_previous_sessions_are_preserved(ui, segment, write_json):
@@ -400,7 +401,7 @@ def test_renaming_a_category(ui, segment, write_json, monkeypatch):
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 7
+    assert len(set(shortcuts)) == len(actions) == 9
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
@@ -416,10 +417,13 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     assert not ui.isVisible()
 
 
-def choose_folder(ui, monkeypatch, folder, save_as):
+def choose_folder(ui, monkeypatch, folder, save_as, guess=0):
+    def get_item(parent, title, text, choices, *args):
+        return choices[guess], True
+    monkeypatch.setattr(QtWidgets.QInputDialog, 'getItem', get_item)
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getExistingDirectory', lambda *args: str(folder))
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
-    ui.new_action.trigger()
+    (ui.new_action if save_as is not None else ui.update_action).trigger()
 
 
 def test_new_annotation_file(ui, tmp_path, monkeypatch, errors):
@@ -440,3 +444,66 @@ def test_new_annotation_file(ui, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     assert ui.c_seg.annotations == [] and len(errors) == 1
     assert 'move - walk' in crud.list_versions(ui.c_path)[-1].read_text()
+    # Another reading of the names
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'other.json', guess=-1)
+    assert len(ui._vb.segments) == 2 and ui.video_tabs.tabs.count() == 1
+
+
+def test_update_from_a_folder(ui, tmp_path, monkeypatch, errors):
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    for camera in range(2):
+        make_video(folder / f'a-cam_{camera}.avi', camera)
+    assert not ui.update_action.isEnabled()
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    click(ui, 'walk')
+    choose_folder(ui, monkeypatch, folder, None)
+    assert len(crud.list_versions(ui.c_path)) == 1  # Nothing new
+    for snippet in 'bc':
+        for camera in range(2):
+            make_video(folder / f'{snippet}-cam_{camera}.avi', camera)
+    choose_folder(ui, monkeypatch, folder, None)
+    assert len(crud.list_versions(ui.c_path)) == 2
+    assert ui.c_seg.uid == 'a' and ticked(ui) == ['move - walk']
+    assert ui.stats.c_count_lbl.text() == '1 / 3'
+    ui.next_seg()
+    assert ui.c_seg.uid == 'b'
+    click(ui, 'run')
+    content = json.loads(ui.c_path.read_text())['segments']
+    assert [(s['uid'], len(s['annotations'])) for s in content] == [('a', 1), ('b', 1), ('c', 0)]
+    assert errors == []
+
+
+def test_restore(ui, segment, write_json, monkeypatch, errors):
+    proposed = []
+
+    def get_item(parent, title, text, choices, *args):
+        proposed.append(choices)
+        return choices[0], True
+    monkeypatch.setattr(QtWidgets.QInputDialog, 'getItem', get_item)
+    assert not ui.restore_action.isEnabled()
+    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])]),
+                                          segment('b')]}))
+    ui.next_seg()
+    source = ui.c_path
+    ui.restore_action.trigger()
+    assert proposed == []  # No previous version
+    click(ui, 'walk')
+    click(ui, 'run')
+    ui.restore_action.trigger()
+    assert ui.c_path == source and ticked(ui) == ['move - walk']
+    assert saved(ui) == [('me', ['move - walk'])]
+    assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets labeled')
+    ui.restore_action.trigger()  # Cancel
+    assert ticked(ui) == ['move - run'] and len(proposed[1]) == 2
+    click(ui, 'groom')
+    assert ticked(ui) == ['move - run', 'other - groom']
+    assert errors == []
+
+
+def test_annotations_are_not_a_filter(ui, segment, write_json):
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    click(ui, 'walk')
+    ui.open_file(write_json({'segments': [segment('b', [('me', 'd', ['move - walk'])]),
+                                          segment('c')]}, 'other.json'))
+    assert ui.c_seg.uid == 'c' and ui.stats.c_filter_lbl.text() == ''
