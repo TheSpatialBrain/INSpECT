@@ -1,7 +1,7 @@
 """
-Generate a label file from a text file, or from a Word (.docx) or Writer (.odt) document.
+Generate a labels file from a text file, or from a Word (.docx) or Writer (.odt) document.
 
-The expected structure is described in the "Label files" section of the README.
+The expected structure is described in the "Labels file" section of the README.
 """
 import codecs
 import re
@@ -26,7 +26,7 @@ class Item(NamedTuple):
 def generate_labels_from_file(source: Union[Path, str], json_path: Union[Path, str, None] = None,
                               overwrite: bool = False) -> Path:
     """
-    Generate a json label file from a text file, a Word document or a Writer document.
+    Generate a json labels file from a text file, a Word document or a Writer document.
 
     Parameters
     ----------

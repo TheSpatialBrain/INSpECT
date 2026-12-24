@@ -268,7 +268,7 @@ class PathPicker(QtWidgets.QWidget):
         lyt = QtWidgets.QHBoxLayout(self)
         self.path_le = QtWidgets.QLineEdit(parent=parent)
         self.path_le.setText("")
-        self.path_le.setPlaceholderText('Choose a video base file')
+        self.path_le.setPlaceholderText('Choose an annotation file')
         self.btn = QtWidgets.QPushButton('Choose...')
         lyt.addWidget(self.path_le)
         lyt.addWidget(self.btn)
@@ -287,13 +287,17 @@ class PathPicker(QtWidgets.QWidget):
 
     @path.setter
     def path(self, value):
+        self.show_path(value)
+        self.new_path.emit(value)
+
+    def show_path(self, value: str):
+        "Display a path, without opening it"
         self._path = value
         self.path_le.setText(value)
         self.cwd = Path(value).parent.as_posix()
-        self.new_path.emit(value)
 
     def get_path(self):
-        dpath, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose a Video Base file",
+        dpath, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose an annotation file",
                                                          self.cwd, "JSON files (*.json)")
         if dpath != '':
             self.path = dpath
