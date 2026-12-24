@@ -221,12 +221,13 @@ def test_invalid_file(ui, segment, write_json, errors, content):
 def test_tabs_follow_the_number_of_cameras(ui, segment, write_json, videos):
     ui.open_file(write_json({'segments': [segment('a'), segment('b', files=videos[:1])]}))
     tabs = ui.video_tabs.tabs
-    assert tabs.count() == 3
+    assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['0', '1', '2']
     tabs.setCurrentIndex(1)
     ui.video_tabs.next_tab()  # From the tab which is displayed
     assert tabs.currentIndex() == ui.video_reader.camera == 2
     ui.next_seg()
     assert tabs.count() == 1 and ui.video_reader.camera == 0
+    assert tabs.tabText(0) == 'Camera 1'  # No other video to compare with
     ui.prev_seg()
     assert tabs.count() == 3
 
@@ -260,6 +261,8 @@ def test_keyboard_and_player(ui, qtbot, segment, write_json):
     assert ui.c_seg.uid == 'b'
     qtbot.keyClick(ui, Qt.Key_PageDown)
     assert ui.video_reader.camera == 1
+    qtbot.keyClick(ui, Qt.Key_3, Qt.AltModifier)
+    assert ui.video_reader.camera == 2
     ui.player.next_frame_btn.click()
     frame = ui.video_reader.c_frame
     ui.player.speed_sl.setValue(-200)

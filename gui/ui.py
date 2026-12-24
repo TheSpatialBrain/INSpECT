@@ -2,6 +2,7 @@ import argparse
 import sys
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from getpass import getuser
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -11,8 +12,9 @@ from PySide6.QtCore import Slot, Qt
 from core import crud
 from core.log import log
 from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
-from core.snippets import (InconsistentNames, Snippets, choose_snippets, describe, guess_snippets,
-                           read_snippets, update_from_snippets, write_annotation_file)
+from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets, describe,
+                           guess_snippets, read_snippets, update_from_snippets,
+                           write_annotation_file)
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -122,6 +124,9 @@ class UI(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageDown), self, self.video_tabs.next_tab)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageUp), self, self.video_tabs.prev_tab)
+        for n in range(9):
+            QtGui.QShortcut(QtGui.QKeySequence(f'Alt+{n + 1}'), self,
+                            partial(self.video_tabs.tabs.setCurrentIndex, n))
         # Open main window, making sure that it fits in the screen
         self.resize(QtCore.QSize(1500, 1000).boundedTo(self.screen().availableSize()))
         self.left_splitter.setSizes([self.height() - 120, 120])
@@ -253,7 +258,7 @@ class UI(QtWidgets.QMainWindow):
                 paths.append(None)
                 errors.append(str(e))
         self.video_reader.close()
-        self.video_tabs.set_cameras(len(paths))
+        self.video_tabs.set_cameras(camera_names(seg.files))
         errors += self.video_reader.open(paths)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
