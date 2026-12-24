@@ -116,8 +116,8 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 
 ## GUI use
 
-1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
+1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Labeled / Total`, so that several people can annotate the same snippets independently
+2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not labeled yet
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Check or uncheck labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts)
@@ -311,7 +311,7 @@ rearing_annotations.json                          Current annotations
 
 A copy is also made before an update from a folder, before deleting a label or a category, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
-To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of labeled snippets. The current version is saved in the history first, so that you can cancel by restoring it.
+To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of snippets labeled by at least one user. The current version is saved in the history first, so that you can cancel by restoring it.
 
 Files starting with a dot are hidden. You do not need to see them, but if you want to:
 * Windows: in the File Explorer, `View` > `Show` > `Hidden items`

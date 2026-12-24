@@ -17,9 +17,9 @@ DATE_FORMAT = '%Y_%m_%d-%H_%M_%S'
 VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
 
 
-def create_order(vb: VideoBase) -> np.ndarray:
-    """Random order in which to show the segments: the ones without annotations come first."""
-    annotated = np.array(vb.segments_have_annotations(), dtype=bool)
+def create_order(vb: VideoBase, user: str) -> np.ndarray:
+    """Random order in which to show the segments: the ones not labeled by this user come first."""
+    annotated = np.array(vb.segments_labeled_by(user), dtype=bool)
     return np.append(np.random.permutation(np.flatnonzero(~annotated)),
                      np.random.permutation(np.flatnonzero(annotated)))
 

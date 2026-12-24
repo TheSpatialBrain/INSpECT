@@ -1052,7 +1052,11 @@ class Status(QtWidgets.QWidget):
         self.filter_lbl.setToolTip(text)
         self.filter_btn.setVisible(text != '')
 
-    def set_counts(self, n_labeled: int, n_total: int):
+    def set_counts(self, n_labeled: Optional[int], n_total: int):
+        "n_labeled depends on the user. None if there is no user"
+        if n_labeled is None:
+            self.c_count_lbl.setText(f'- / {n_total}')
+            return
         self.c_count_lbl.setText(f'{n_labeled} / {n_total} ({n_total - n_labeled} more to go)')
 
     def clear(self):
