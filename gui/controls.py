@@ -166,6 +166,7 @@ class Player(QtWidgets.QWidget):
         self.speed_sl.valueChanged.connect(self.speed_adjustment)
         self.normal_speed_btn.clicked.connect(self.set_normal_speed)
         self.show_speed()
+        self._normal_speed = True  # Follow the frame rate of the videos, until the user changes it
         self.set_frame_rate(None)
 
     @property
@@ -193,6 +194,7 @@ class Player(QtWidgets.QWidget):
 
     @Slot(int)
     def speed_adjustment(self, value):
+        self._normal_speed = False
         self.speed_adjusted.emit(abs(value))
         self.show_speed()
 
@@ -205,14 +207,21 @@ class Player(QtWidgets.QWidget):
         self.normal_speed_btn.setEnabled(frame_rate is not None)
         self.normal_speed_btn.setToolTip('' if frame_rate is None else
                                          f'Speed of the recording: {frame_rate:g} fps')
+        if self._normal_speed:
+            self.set_normal_speed()
 
     @Slot()
     def set_normal_speed(self):
+        "Use the frame rate of the videos, for the next snippets too"
+        if self._frame_rate is None:
+            self._normal_speed = True
+            return
         interval = max(1, round(1000 / self._frame_rate))
         # The slider may not go that far
         self.speed_sl.setRange(min(self.speed_sl.minimum(), -interval),
                                max(self.speed_sl.maximum(), -interval))
         self.speed_sl.setValue(-interval)
+        self._normal_speed = True  # After the slider has moved
 
 
 class LabelGroup(QtWidgets.QWidget):
