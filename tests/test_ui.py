@@ -515,6 +515,34 @@ def test_normal_speed(ui, segment, write_json):
         assert ui.video_reader._timer.interval() == interval
 
 
+def test_videos_start_at_normal_speed(ui, segment, write_json, tmp_path):
+    slow = tmp_path / 'slow.avi'
+    make_video(slow, 0, frame_rate=10)
+    source = write_json({'segments': [segment('a'), segment('b', files=[str(slow)]),
+                                      segment('c', files=['missing.avi']), segment('d')]})
+    ui.open_file(source)
+
+    def speeds():
+        ui.seg_ix = 0
+        seen = [ui.player.speed_lbl.text()]
+        for _ in range(3):
+            ui.next_seg()
+            seen.append(ui.player.speed_lbl.text())
+        return seen
+    # The one of each video. Nothing changes if it is not known
+    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
+    # The speed that the user chose is kept for the next snippets
+    ui.player.speed_sl.setValue(-100)
+    ui.player.speed_sl.setValue(-200)
+    assert speeds() == ['5 fps'] * 4
+    # Until going back to the normal one, or opening a file
+    ui.player.normal_speed_btn.click()
+    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
+    ui.player.speed_sl.setValue(-200)
+    ui.open_file(source)
+    assert speeds() == ['30 fps', '10 fps', '10 fps', '30 fps']
+
+
 def test_cameras_can_be_changed_after_opening_a_file(ui, qtbot, segment, write_json):
     source = write_json({'segments': [segment('a')]})
     ui.activateWindow()

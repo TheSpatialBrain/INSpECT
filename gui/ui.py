@@ -283,6 +283,7 @@ class UI(QtWidgets.QMainWindow):
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
         self.seg_ix = 0
+        self.player.set_normal_speed()
         # Start with the first camera, ready to be changed with the keyboard
         self.video_tabs.tabs.setCurrentIndex(0)
         self.video_tabs.tabs.tabBar().setFocus()
