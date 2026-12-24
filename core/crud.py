@@ -395,11 +395,13 @@ def rename_category(categories: List[Category], vb: Optional[VideoBase], old_nam
                    if c.name.startswith(cat.full_label('')))
 
     def new_label(label: str) -> str:
-        if label in own or (label.startswith(cat.full_label('')) and not label.startswith(longer)):
+        if label in own or (label.startswith(cat.full_label('')) and not label.startswith(longer)
+                            and label not in others):
             return renamed.full_label(label[len(cat.full_label('')):])
         return label
 
     own = set(cat.full_labels())
+    others = {full for c in categories for full in c.full_labels()} - own
     for seg in (vb.segments if vb is not None else []):
         for an in seg.annotations:
             an.labels = list(dict.fromkeys(new_label(lb) for lb in an.labels))

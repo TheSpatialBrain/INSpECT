@@ -210,7 +210,9 @@ class MultiVid(QtWidgets.QWidget):
 
     def set_cameras(self, names: List[str]):
         "Create the tabs, and remove the images of the previous snippet"
+        current = self.tabs.currentIndex()
         has_mosaic = self.tabs.indexOf(self.mosaic) >= 0
+        showed_all = self.shows_all()
         n_cameras = self.tabs.count() - has_mosaic
         for ix in reversed(range(len(names), n_cameras)):
             tab = self.tabs.widget(ix)
@@ -226,6 +228,9 @@ class MultiVid(QtWidgets.QWidget):
             self.tabs.addTab(self.mosaic, 'All cameras')
         elif len(names) <= 1 and has_mosaic:
             self.tabs.removeTab(self.tabs.indexOf(self.mosaic))
+        # If the tab of the current camera was removed, Qt selects the one of all the cameras
+        if names and not showed_all and self.shows_all():
+            self.tabs.setCurrentIndex(min(current, len(names) - 1))
 
     def move_tab(self, step: int):
         if self.tabs.count() > 0:
@@ -867,6 +872,15 @@ class FilterDialog(QtWidgets.QDialog):
         self.result_lbl.setText(text)
 
 
+def simplify_key(key: str) -> str:
+    """
+    Name of a key, without Shift if it is only used to type a digit or a symbol: which ones need it
+    depends on the keyboard. "Shift+1" is "1" on a French keyboard, and "Shift+W" is not modified.
+    """
+    symbol = key.removeprefix('Shift+')
+    return symbol if len(symbol) == 1 and not symbol.isalpha() else key
+
+
 class ShortcutDialog(QtWidgets.QDialog):
     """
     Choice of a keyboard key for each label: click on a label, then press a key.
@@ -898,7 +912,8 @@ class ShortcutDialog(QtWidgets.QDialog):
         self.area = LabelGrid(categories)
         self.area.label_clicked.connect(self.select)
         self.labels = self.area.labels
-        self.shortcuts = {lb: key for lb, key in shortcuts.items() if lb in self.labels}
+        self.shortcuts = {lb: simplify_key(key) for lb, key in shortcuts.items()
+                          if lb in self.labels}
         self.message_lbl = QtWidgets.QLabel()
         self.message_lbl.setWordWrap(True)
         self.remove_btn = QtWidgets.QPushButton('&Remove the shortcut')
@@ -969,7 +984,7 @@ class ShortcutDialog(QtWidgets.QDialog):
         others = event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
                                       | QtCore.Qt.MetaModifier)
         name = QtGui.QKeySequence(event.key()).toString()
-        key = f'Shift+{name}' if shift else name
+        key = simplify_key(f'Shift+{name}' if shift else name)
         if others:
             self.show_shortcuts('Ctrl, Alt and Cmd are used by other functions. Press a key alone, '
                                 'or with Shift')
