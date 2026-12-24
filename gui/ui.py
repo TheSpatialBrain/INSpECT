@@ -25,16 +25,11 @@ class UI(QtWidgets.QMainWindow):
     ----------
     json_path: path
         File with the available labels
-    use_frame_range: bool
-        If True, only play each segment from its `begin` frame until its `end` frame,
-        excluded. By default, play the videos until their end
     """
 
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None, json_path=DEFAULT_LABELS,
-                 use_frame_range: bool = False):
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None, json_path=DEFAULT_LABELS):
         super().__init__(parent)
         self.json_path = Path(json_path).resolve()
-        self.use_frame_range = use_frame_range
         self.categories = crud.load_labels(self.json_path)
         # Annotations
         self._vb: Optional[VideoBase] = None
@@ -200,8 +195,7 @@ class UI(QtWidgets.QMainWindow):
                 errors.append(str(e))
         self.video_reader.close()
         self.video_tabs.set_cameras(len(paths))
-        end = seg.frames.end if self.use_frame_range else None
-        errors += self.video_reader.open(paths, seg.frames.begin, end)
+        errors += self.video_reader.open(paths)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
 
@@ -341,13 +335,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         description='Interface for Navigating Spates of video Excerpts and Categorizing Them')
     parser.add_argument('labels', nargs='?', default=DEFAULT_LABELS,
                         help='json file with the available labels (default: %(default)s)')
-    parser.add_argument('--use-frame-range', action='store_true',
-                        help='only play each segment from its "begin" frame until its "end" frame '
-                             '(excluded), instead of playing the videos until their end')
     args = parser.parse_args(argv)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     try:
-        w = UI(json_path=args.labels, use_frame_range=args.use_frame_range)  # noqa: F841
+        w = UI(json_path=args.labels)  # noqa: F841
     except (OSError, ValueError) as e:
         parser.error(f'can not load the labels from {args.labels}: {e}')
     return app.exec()

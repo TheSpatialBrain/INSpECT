@@ -35,19 +35,6 @@ def test_changing_camera_while_stopped_shows_it(reader, videos):
     assert reader.shown[-1] == (2, frame_id(2, 12))
 
 
-@pytest.mark.parametrize('begin, end, expected', [
-    (10, 20, (10, 20)),
-    (10, None, (10, N_FRAMES)),
-    (10, 1000, (10, N_FRAMES)),
-    (1000, 2000, (0, N_FRAMES))])  # Clip already cut from a longer video
-def test_frame_range(reader, videos, begin, end, expected):
-    reader.open(videos, begin, end)
-    assert (reader.begin, reader.end) == expected
-    assert reader.shown[-1] == (0, frame_id(0, expected[0]))
-    reader.prev_frame()
-    assert reader.shown[-1] == (0, frame_id(0, expected[1] - 1))
-
-
 def test_speed_does_not_start_the_video(reader, videos):
     reader.open(videos)
     reader.change_speed(100)
