@@ -1,11 +1,12 @@
 import logging
 from functools import partial
 from pathlib import Path
-from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Callable, Iterable, List, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
+from core.crud import LabelFilter
 from core.models import Category
 
 
@@ -232,10 +233,6 @@ class LabelPanel(QtWidgets.QWidget):
     def set_checked(self, labels: Iterable[str]):
         for gp in self.groups.values():
             gp.set_checked(labels)
-
-    def checked_labels(self) -> List[str]:
-        "Full labels that are checked"
-        return [label for gp in self.groups.values() for label in gp.checked_labels()]
 
 
 class MenuButton(QtWidgets.QToolButton):
@@ -498,19 +495,40 @@ class LabelEditor(QtWidgets.QDialog):
             self.delete_category.emit(category)
 
 
-class LabelFilter(NamedTuple):
-    labels: List[str]  # Full labels ("category - label")
-    match_all: bool  # Otherwise, at least one
+# Conditions of a filter, with the color of the labels: background, border
+CONDITIONS = {'AND': ('#a5d6a7', '#2e7d32'), 'OR': ('#90caf9', '#1565c0'),
+              'NOT': ('#ef9a9a', '#c62828')}
 
-    def describe(self) -> str:
-        if len(self.labels) == 1:
-            return self.labels[0]
-        return ('all of ' if self.match_all else 'any of ') + ', '.join(self.labels)
+
+def condition_style(condition: str) -> str:
+    background, border = CONDITIONS[condition]
+    return f'background-color: {background}; border: 1px solid {border}; color: black;'
+
+
+class FilterLabel(QtWidgets.QPushButton):
+    """Label of the filter dialog. Its condition is one of CONDITIONS, or empty"""
+
+    def __init__(self, label: str, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.label = label
+        self.setAutoDefault(False)
+        self.set_condition('')
+
+    def set_condition(self, condition: str):
+        self.condition = condition
+        # Also written, not to only rely on colors
+        text = f'{condition}  {self.label}' if condition else self.label
+        self.setText(text.replace('&', '&&'))
+        style = condition_style(condition) if condition else 'border: 1px solid transparent;'
+        self.setStyleSheet('QPushButton { text-align: left; padding: 3px 6px; border-radius: 3px; '
+                           f'{style} }} QPushButton:hover {{ border: 1px solid gray; }}')
 
 
 class FilterDialog(QtWidgets.QDialog):
     """
-    Choice of the labels that the snippets must have to be displayed.
+    Choice of the snippets to display, from their labels.
+
+    Clicking on a label gives it the condition of the button which is selected at the top.
 
     Parameters
     ----------
@@ -527,53 +545,101 @@ class FilterDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle('Filter the snippets')
         self._count = count
-        self.panel = LabelPanel(categories)
-        area = QtWidgets.QScrollArea()
-        area.setWidget(self.panel)
-        area.setWidgetResizable(True)
-        area.setMinimumWidth(self.panel.sizeHint().width() + 30)
-        self.all_btn = QtWidgets.QRadioButton('&All of these labels')
-        self.any_btn = QtWidgets.QRadioButton('At &least one of these labels')
+        # Conditions
+        help_lbl = QtWidgets.QLabel('Select AND, OR or NOT, then click on the labels. Click again '
+                                    'on a label to remove it from the filter.')
+        self.condition_btns = {}
+        condition_lyt = QtWidgets.QHBoxLayout()
+        group = QtWidgets.QButtonGroup(self)
+        for name, info in {'AND': 'must have the label', 'OR': 'must have at least one of these',
+                           'NOT': 'must not have the label'}.items():
+            btn = QtWidgets.QPushButton(name)
+            btn.setCheckable(True)
+            btn.setAutoDefault(False)
+            btn.setStyleSheet('QPushButton { padding: 5px 16px; font-weight: bold; } '
+                              f'QPushButton:checked {{ {condition_style(name)} }}')
+            group.addButton(btn)
+            condition_lyt.addWidget(btn)
+            condition_lyt.addWidget(QtWidgets.QLabel(info))
+            condition_lyt.addSpacing(15)
+            self.condition_btns[name] = btn
+        self.condition_btns['AND'].setChecked(True)
+        condition_lyt.addStretch()
+        # Labels
+        self.labels = {}
+        labels_wdg = QtWidgets.QWidget()
+        labels_lyt = QtWidgets.QGridLayout(labels_wdg)
+        for ix, cat in enumerate(categories):
+            box = QtWidgets.QGroupBox(cat.name)
+            box_lyt = QtWidgets.QVBoxLayout(box)
+            box_lyt.setSpacing(2)
+            for label in cat.labels:
+                btn = FilterLabel(label)
+                btn.clicked.connect(partial(self.label_clicked, btn))
+                box_lyt.addWidget(btn)
+                self.labels[cat.full_label(label)] = btn
+            box_lyt.addStretch()
+            labels_lyt.addWidget(box, ix // 3, ix % 3)
+        self.area = QtWidgets.QScrollArea()
+        self.area.setWidget(labels_wdg)
+        self.area.setWidgetResizable(True)
+        self.not_annotated_cb = QtWidgets.QCheckBox('Only the snippets that are not annotated &yet')
+        # Result
+        self.description_lbl = QtWidgets.QLabel()
+        self.description_lbl.setWordWrap(True)
         self.result_lbl = QtWidgets.QLabel()
+        self.clear_btn = QtWidgets.QPushButton('C&lear')
+        self.cancel_btn = QtWidgets.QPushButton('&Cancel')
         self.apply_btn = QtWidgets.QPushButton('Apply &filter')
         self.apply_btn.setDefault(True)
-        self.cancel_btn = QtWidgets.QPushButton('&Cancel')
-        self.all_btn.setChecked(current is None or current.match_all)
-        self.any_btn.setChecked(current is not None and not current.match_all)
-        if current is not None:
-            self.panel.set_checked(current.labels)
-        self.panel.label_toggled.connect(self.update_result)
-        self.all_btn.toggled.connect(self.update_result)
-        self.apply_btn.clicked.connect(self.accept)
+        self.clear_btn.clicked.connect(partial(self.show_filter, LabelFilter()))
         self.cancel_btn.clicked.connect(self.reject)
-        choice_lyt = QtWidgets.QHBoxLayout()
-        choice_lyt.addWidget(QtWidgets.QLabel('Only show the snippets with:'))
-        choice_lyt.addWidget(self.all_btn)
-        choice_lyt.addWidget(self.any_btn)
-        choice_lyt.addStretch()
+        self.apply_btn.clicked.connect(self.accept)
         btn_lyt = QtWidgets.QHBoxLayout()
         btn_lyt.addWidget(self.result_lbl)
         btn_lyt.addStretch()
-        btn_lyt.addWidget(self.cancel_btn)
-        btn_lyt.addWidget(self.apply_btn)
+        for btn in (self.clear_btn, self.cancel_btn, self.apply_btn):
+            btn_lyt.addWidget(btn)
         lyt = QtWidgets.QVBoxLayout(self)
-        lyt.addLayout(choice_lyt)
-        lyt.addWidget(area)
+        lyt.addWidget(help_lbl)
+        lyt.addLayout(condition_lyt)
+        lyt.addWidget(self.area, 1)
+        lyt.addWidget(self.not_annotated_cb)
+        lyt.addWidget(self.description_lbl)
         lyt.addLayout(btn_lyt)
-        self.resize(self.sizeHint().width(), 850)
+        self.resize(780, 760)
+        self.not_annotated_cb.toggled.connect(self.update_result)
+        self.show_filter(current or LabelFilter())
+
+    def show_filter(self, label_filter: LabelFilter, *_):
+        for full_label, btn in self.labels.items():
+            btn.set_condition('AND' if full_label in label_filter.all_of else
+                              'OR' if full_label in label_filter.any_of else
+                              'NOT' if full_label in label_filter.none_of else '')
+        self.not_annotated_cb.setChecked(label_filter.not_annotated)
         self.update_result()
 
     def filter(self) -> LabelFilter:
-        return LabelFilter(self.panel.checked_labels(), self.all_btn.isChecked())
+        if self.not_annotated_cb.isChecked():
+            return LabelFilter(not_annotated=True)
+        return LabelFilter(*(tuple(label for label, btn in self.labels.items()
+                                   if btn.condition == condition) for condition in CONDITIONS))
+
+    def label_clicked(self, btn: FilterLabel, *_):
+        condition = next(name for name, b in self.condition_btns.items() if b.isChecked())
+        btn.set_condition('' if btn.condition == condition else condition)
+        self.update_result()
 
     @Slot()
     def update_result(self):
         "Display the number of matching snippets. There must be some to apply the filter"
+        self.area.setEnabled(not self.not_annotated_cb.isChecked())
         chosen = self.filter()
-        n_matching = self._count(chosen) if chosen.labels else 0
+        n_matching = 0 if chosen.is_empty() else self._count(chosen)
         self.apply_btn.setEnabled(n_matching > 0)
-        if not chosen.labels:
-            text = 'Check at least one label'
+        self.description_lbl.setText(chosen.describe())
+        if chosen.is_empty():
+            text = 'Choose at least one label'
         elif n_matching == 0:
             text = '<b>No snippet matches</b>'
         else:

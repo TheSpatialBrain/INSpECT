@@ -6,7 +6,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
 from pydantic import BaseModel
 from core.models import Category, VideoBase, Segment, Annotation
 import numpy as np
@@ -430,16 +430,39 @@ def count_snippets(vb: Optional[VideoBase], full_labels: Iterable[str]) -> int:
                for seg in (vb.segments if vb is not None else []))
 
 
+class LabelFilter(NamedTuple):
+    """Conditions on the labels of a snippet. Labels are full labels ("category - label")"""
+    all_of: Tuple[str, ...] = ()  # AND
+    any_of: Tuple[str, ...] = ()  # OR
+    none_of: Tuple[str, ...] = ()  # NOT
+    not_annotated: bool = False  # Without any label. The other conditions are then not used
+
+    @property
+    def labels(self) -> Tuple[str, ...]:
+        return self.all_of + self.any_of + self.none_of
+
+    def is_empty(self) -> bool:
+        return not self.not_annotated and not self.labels
+
+    def describe(self) -> str:
+        if self.not_annotated:
+            return 'not annotated yet'
+        any_of = ' OR '.join(self.any_of)
+        if len(self.any_of) > 1 and len(self.labels) > len(self.any_of):
+            any_of = f'({any_of})'
+        return ' AND '.join([*self.all_of, *([any_of] if any_of else []),
+                             *(f'NOT {label}' for label in self.none_of)])
+
+    def matches(self, labels: Set[str]) -> bool:
+        if self.not_annotated:
+            return not labels
+        return (labels.issuperset(self.all_of) and labels.isdisjoint(self.none_of)
+                and (not self.any_of or not labels.isdisjoint(self.any_of)))
+
+
 def filter_segments(vb: VideoBase, categories: List[Category], user: str,
-                    full_labels: Iterable[str], match_all: bool) -> List[int]:
-    """
-    Indexes of the segments to which a user gave all of these labels, or at least one of them.
-    """
+                    label_filter: LabelFilter) -> List[int]:
+    """Indexes of the segments that match a filter, from the labels given by a user."""
     full = missing_categories(categories)
-    wanted = set(full_labels)
-    matching = []
-    for ix, seg in enumerate(vb.segments):
-        found = wanted.intersection(full.get(lb, lb) for lb in seg.user_labels(user))
-        if found == wanted if match_all else found:
-            matching.append(ix)
-    return matching
+    return [ix for ix, seg in enumerate(vb.segments)
+            if label_filter.matches({full.get(lb, lb) for lb in seg.user_labels(user)})]

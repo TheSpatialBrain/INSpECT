@@ -6,7 +6,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES, make_video
 from core import crud
+from core.crud import LabelFilter
 from core.log import log
+from core.models import Category
 from gui.controls import FilterDialog, VideoTab
 from gui.ui import UI
 
@@ -204,17 +206,18 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     assert file_labels(ui) is None and ui.no_labels.isVisible() and errors == []
 
 
-def use_filter(ui, monkeypatch, *labels, match_all=True):
-    "Return the text of the dialog, and whether the filter could be applied"
+def use_filter(ui, monkeypatch, all_of=(), any_of=(), none_of=(), not_annotated=False):
+    "Return the result displayed in the dialog, and whether the filter could be applied"
     result = []
 
     def fill(dialog):
-        (dialog.all_btn if match_all else dialog.any_btn).click()
-        dialog.panel.set_checked(labels[1:])
-        for gp in dialog.panel.groups.values():
-            for label, cb in gp.checkboxes.items():
-                if labels and f'{gp.findChild(QtWidgets.QGroupBox).title()} - {label}' == labels[0]:
-                    cb.click()
+        dialog.clear_btn.click()
+        for condition, labels in {'AND': all_of, 'OR': any_of, 'NOT': none_of}.items():
+            dialog.condition_btns[condition].click()
+            for label in labels:
+                dialog.labels[label].click()
+        if not_annotated:
+            dialog.not_annotated_cb.click()
         result.extend([dialog.result_lbl.text(), dialog.apply_btn.isEnabled()])
         return dialog.apply_btn.isEnabled()
     monkeypatch.setattr(FilterDialog, 'exec', fill)
@@ -243,20 +246,27 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     walk, run, groom = 'move - walk', 'move - run', 'other - groom'
     assert scroll(ui) == 'dabc'
     # Nothing to apply
-    assert use_filter(ui, monkeypatch) == ['Check at least one label', False]
-    assert use_filter(ui, monkeypatch, run) == ['<b>No snippet matches</b>', False]
-    assert use_filter(ui, monkeypatch, walk, run)[1] is False
+    assert use_filter(ui, monkeypatch) == ['Choose at least one label', False]
+    assert use_filter(ui, monkeypatch, [run]) == ['<b>No snippet matches</b>', False]
+    assert use_filter(ui, monkeypatch, [walk, run])[1] is False
     assert scroll(ui) == 'dabc' and not ui.stats.filter_btn.isVisible()
     # Another snippet is displayed if the current one does not match
-    assert use_filter(ui, monkeypatch, walk, groom) == ['1 snippet matches', True]
+    assert use_filter(ui, monkeypatch, [walk, groom]) == ['1 snippet matches', True]
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'b'
-    assert ui.stats.filter_lbl.text() == f'Filter: 1 / 1 with all of {walk}, {groom}'
+    assert ui.stats.filter_lbl.text() == f'Filter: 1 / 1, {walk} AND {groom}'
     # Filters are applied to all the snippets, not to the previous filter
-    assert use_filter(ui, monkeypatch, walk, groom, match_all=False) == ['3 snippets match', True]
-    assert ui.c_seg.uid == 'b' and ui.stats.filter_lbl.text().startswith('Filter: 2 / 3 with any')
+    assert use_filter(ui, monkeypatch, any_of=[walk, groom]) == ['3 snippets match', True]
+    assert ui.c_seg.uid == 'b'
+    assert ui.stats.filter_lbl.text() == f'Filter: 2 / 3, {walk} OR {groom}'
     assert scroll(ui) == 'abc'
-    use_filter(ui, monkeypatch, walk)
-    assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2 with {walk}'
+    use_filter(ui, monkeypatch, none_of=[walk])
+    assert scroll(ui) == 'dc'
+    use_filter(ui, monkeypatch, [walk], none_of=[groom])
+    assert scroll(ui) == 'a'
+    use_filter(ui, monkeypatch, not_annotated=True)
+    assert scroll(ui) == 'd'
+    use_filter(ui, monkeypatch, [walk])
+    assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2, {walk}'
     # The snippet does not disappear while it is edited
     ui.seg_ix = 0
     click(ui, 'walk')
@@ -272,28 +282,49 @@ def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json,
 
     def filtered():
         return ui.stats.filter_btn.isVisible() and scroll(ui) == 'a'
-    use_filter(ui, monkeypatch, 'move - walk')
+    use_filter(ui, monkeypatch, ['move - walk'])
     edit(ui, monkeypatch, 'move', '', 'jump')
     assert filtered()
     edit(ui, monkeypatch, 'move', 'walk', 'stroll')
     assert not filtered() and scroll(ui) == 'ba'
-    use_filter(ui, monkeypatch, 'move - stroll')
+    use_filter(ui, monkeypatch, ['move - stroll'])
     assert filtered()
     ui.user_le.setText('you')
     assert not filtered() and scroll(ui) == 'ba'
     ui.user_le.setText('me')
-    use_filter(ui, monkeypatch, 'move - stroll')
+    use_filter(ui, monkeypatch, ['move - stroll'])
     ui.open_file(str(ui.c_path))
     assert not filtered() and scroll(ui) == 'ba'
 
 
-def test_filter_dialog_remembers_the_filter(ui, segment, write_json, monkeypatch):
-    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])])]}))
-    use_filter(ui, monkeypatch, 'move - walk', match_all=False)
-    current = []
-    monkeypatch.setattr(FilterDialog, 'exec', lambda dialog: current.append(dialog.filter()))
-    ui.filter_action.trigger()
-    assert current == [(['move - walk'], False)]
+def test_filter_dialog(qtbot):
+    walk, run, groom = 'move - walk', 'move - run', 'other - groom'
+    categories = [Category(name=name, labels=labels) for name, labels in LABELS.items()]
+    current = LabelFilter(all_of=(walk,), none_of=(groom,))
+    dialog = FilterDialog(categories, lambda f: 3, current)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.filter() == current and dialog.apply_btn.isEnabled()
+
+    def color(label):
+        image = dialog.labels[label].grab().toImage()
+        return image.pixelColor(image.width() - 8, image.height() // 2).name()
+    assert (color(walk), color(groom)) == ('#a5d6a7', '#ef9a9a')
+    assert dialog.labels[walk].text() == 'AND  walk' and dialog.labels[run].text() == 'run'
+    # AND is selected first. A label has a single condition
+    dialog.labels[groom].click()
+    assert dialog.filter() == LabelFilter(all_of=(walk, groom)) and color(groom) == '#a5d6a7'
+    dialog.condition_btns['NOT'].click()
+    dialog.labels[walk].click()
+    dialog.labels[run].click()
+    dialog.labels[run].click()  # Cancel
+    assert dialog.filter() == LabelFilter(all_of=(groom,), none_of=(walk,))
+    assert dialog.description_lbl.text() == f'{groom} AND NOT {walk}'
+    dialog.not_annotated_cb.click()
+    assert dialog.filter() == LabelFilter(not_annotated=True) and not dialog.area.isEnabled()
+    dialog.clear_btn.click()
+    assert dialog.filter().is_empty() and dialog.area.isEnabled()
+    assert not dialog.apply_btn.isEnabled()
 
 
 def test_changing_user(ui, segment, write_json):
