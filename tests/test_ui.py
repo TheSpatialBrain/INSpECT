@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
@@ -365,7 +366,7 @@ def test_file_modified_by_someone_else(ui, segment, write_json, errors):
     # Both are kept
     assert Path(source).read_text() == other
     assert ui.c_path.name == f'base_{ui._now}.json' and len(errors) == 1
-    assert ui.path_picker.path_le.text() == str(ui.c_path)
+    assert ui.path_le.text() == str(ui.c_path)
     click(ui, 'groom')
     assert saved(ui) == [('me', ['move - walk', 'move - run', 'other - groom'])]
     assert len(errors) == 1
@@ -481,11 +482,49 @@ def test_keyboard_and_player(ui, qtbot, segment, write_json):
     assert ui.video_reader.playing
 
 
-def test_typed_path(ui, qtbot, segment, write_json):
+def test_top_bar(ui, segment, write_json):
+    assert ui.path_le.isReadOnly() and ui.path_le.text() == ''
     source = write_json({'segments': [segment('a')]})
-    ui.path_picker.path_le.setText(source)
-    qtbot.keyClick(ui.path_picker.path_le, Qt.Key_Return)
-    assert ui.c_path == Path(source)
+    ui.open_file(source)
+    assert ui.path_le.text() == str(Path(source))
+    ui.open_file('missing.json')
+    assert ui.path_le.text() == str(Path(source))  # Still the one which is open
+
+
+def test_cameras_can_be_changed_after_opening_a_file(ui, qtbot, segment, write_json):
+    source = write_json({'segments': [segment('a')]})
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    ui.open_file(source)
+    ui.video_tabs.tabs.setCurrentIndex(2)
+    ui.open_file(source)
+    assert ui.video_reader.camera == 0 and ui.video_tabs.tabs.tabBar().hasFocus()
+    # From the tabs, then from anywhere
+    key = Qt.MetaModifier if sys.platform == 'darwin' else Qt.ControlModifier
+    qtbot.keyClick(ui.video_tabs.tabs.tabBar(), Qt.Key_Tab, key)
+    assert ui.video_reader.camera == 1
+    checkbox = ui.panel.groups['move'].checkboxes['walk']
+    checkbox.setFocus()
+    qtbot.keyClick(checkbox, Qt.Key_Tab, key)
+    assert ui.video_reader.camera == 2
+
+
+def test_user_names_are_not_case_sensitive(ui, qtbot, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [
+        segment('a', [('Marie', 'd1', ['move - walk']), ('MARIE', 'd2', ['other - groom'])]),
+        segment('b')]}))
+    ui.next_seg()
+    ui.user_le.setText(' MaRie')
+    assert ticked(ui) == ['move - walk', 'other - groom']
+    click(ui, 'run')
+    click(ui, 'walk')
+    assert saved(ui) == [('marie', ['other - groom']), ('marie', ['move - run'])]
+    use_filter(ui, monkeypatch, ['move - run'])
+    ui.user_le.setText('marie')
+    assert ui.stats.filter_btn.isVisible()  # Same user
+    ui.user_le.setText('MARIE')
+    qtbot.keyClick(ui.user_le, Qt.Key_Return)
+    assert ui.user_le.text() == 'marie'
 
 
 @pytest.mark.parametrize('size', [(600, 800), (1200, 500)])
@@ -562,7 +601,7 @@ def test_importing_labels_with_an_open_file(ui, import_labels, segment, write_js
     assert list(ui.panel.groups) == ['move', 'other'] and ui.c_path == Path(source)
     monkeypatch.setattr(ui, 'confirm_new_project', lambda: True)
     import_labels({'new': ['x']})
-    assert ui.c_seg is None and ui.c_path is None and ui.path_picker.path_le.text() == ''
+    assert ui.c_seg is None and ui.c_path is None and ui.path_le.text() == ''
     assert ui.video_tabs.tabs.count() == 0 and ui.stats.c_count_lbl.text() == ''
     assert list(ui.panel.groups) == ['new'] and not ui.panel.isEnabled()
     assert ui.new_action.isEnabled() and not ui.restore_action.isEnabled()

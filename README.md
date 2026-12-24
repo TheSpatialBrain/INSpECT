@@ -112,14 +112,14 @@ The repository includes 10 example snippets, in `data/snippets`. To try INSpECT 
 4. Check the boxes that describe it. There is nothing to save: this is done at each click
 5. Go to the next snippet with the `Next` button or the right arrow key
 
-To continue later, open the same annotation file with the `Choose...` button. It contains the labels, so there is no need to import them again.
+To continue later, open the same annotation file with `Open an annotation file`, in the menu. It contains the labels, so there is no need to import them again.
 
 ## GUI use
 
-1. Set your user name, at the top of the window, if the automatic one is not right. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) with the `Choose...` button, or import labels and create one. Snippets are shown in a random order, starting with the ones without annotations
+1. Check the `Current user`, at the top of the window, and change it if the automatic one is not right. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
+2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
 3. Videos are played automatically, in a loop. Adjust the playback speed with the slider, or use the `Backward` and `Forward` buttons to view them frame by frame
-4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
+4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Check or uncheck labels to annotate the snippet
 6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
 
@@ -157,7 +157,7 @@ The menu opens with the ☰ button, at the top left of the window:
 |---|---|---|
 | Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
 | New annotation file from a snippets folder | `Ctrl+N` | [Create an annotation file](#new_annotation_file), once there are labels |
-| Open an annotation file | `Ctrl+O` | Same as the `Choose...` button |
+| Open an annotation file | `Ctrl+O` | Continue a project |
 | Filter the snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
 | Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
 | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
@@ -347,7 +347,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
 * `frames`: `end` is the number of frames, of the longest video if they are different. Not used by INSpECT, which always plays the entire videos
-* `annotations`: one element per user and session of work, `date` being the time at which the annotation file was opened
+* `annotations`: one element per user (in lower case) and session of work, `date` being the time at which the annotation file was opened
 * `annotations` > `labels`: each label with its category, `"category - label"`
 
 Other fields can be added, they are kept when saving the annotations.

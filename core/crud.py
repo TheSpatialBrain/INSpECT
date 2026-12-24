@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
 from pydantic import BaseModel
-from core.models import Category, VideoBase, Segment, Annotation
+from core.models import Category, VideoBase, Segment, Annotation, normalize_user
 import numpy as np
 
 # Number of versions of an annotation file that are kept, in addition to the first one
@@ -296,6 +296,7 @@ def create_annotation(segment: Segment, user: str, date: str, label: str) -> Seg
     segment: models.Segment
         Updated segment
     """
+    user = normalize_user(user)
     if label in segment.user_labels(user):
         return segment
     for an in segment.annotations:
@@ -323,6 +324,7 @@ def remove_annotation(segment: Segment, user: str, label: str) -> Segment:
     segment: models.Segment
         Updated segment
     """
+    user = normalize_user(user)
     kept = []
     for an in segment.annotations:
         if an.user == user and label in an.labels:
