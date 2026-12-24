@@ -763,7 +763,18 @@ def test_renaming_a_category(ui, segment, write_json):
 
 
 def test_menu(ui, qtbot, segment, write_json, monkeypatch):
-    actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
+    # QAction.menu() deletes the menu afterwards in old versions of PySide
+    all_menus = ui.menu_bar.findChildren(QtWidgets.QMenu)
+    menus = {menu.title().replace('&', ''): [a.text().replace('&', '') for a in menu.actions()
+                                             if not a.isSeparator()] for menu in all_menus}
+    assert menus == {
+        'File': ['Import labels from a document...', 'New annotation file (import labels first)',
+                 'Open an annotation file...', 'Quit'],
+        'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
+        'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
+                  'Restore a previous version...'],
+        'Help': ['INSpECT help', 'About INSpECT']}
+    actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
     assert len(set(shortcuts)) == len(actions) == 11  # Including one without shortcut
     source = write_json({'segments': [segment('a')]})
@@ -771,7 +782,7 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     ui.activateWindow()
     qtbot.waitUntil(ui.isActiveWindow)
     qtbot.keyClick(ui, Qt.Key_O, Qt.ControlModifier)  # While the menu is closed
-    assert ui.c_seg.uid == 'a'
+    assert ui.c_seg.uid == 'a' and ui.new_action.text() == '&New annotation file...'
     opened = []
     monkeypatch.setattr(QDesktopServices, 'openUrl', opened.append)
     ui.help_action.trigger()
