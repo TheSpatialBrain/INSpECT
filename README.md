@@ -107,6 +107,10 @@ To continue later, open the same annotation file with the `Choose...` button.
 5. Check or uncheck labels to annotate the snippet. The name of the [labels file](#labels_file) in use is displayed above them
 6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
 
+### Console
+
+INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder, errors... Drag its upper edge to change its size. The text can be selected and copied, e.g. to report a problem.
+
 ![UI example](INSpECT_ui.gif)
 
 ### <a name="menu"></a> Menu
@@ -154,7 +158,7 @@ Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv
 
 ### <a name="new_annotation_file"></a> Creating an annotation file
 
-`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
+`New annotation file from a snippets folder`, in the [menu](#menu), lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, and all the possibilities are listed in the console. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
 
 The following is also checked:
 
@@ -323,6 +327,14 @@ In files from previous versions of INSpECT, labels are saved without their categ
 ```bash
 $ uv run pytest
 $ uv run ruff check .
+```
+
+To display a message in the console from any function:
+
+```python
+from core.log import log
+
+log.info('10 snippets were found')
 ```
 
 To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.

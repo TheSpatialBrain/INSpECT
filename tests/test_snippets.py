@@ -24,7 +24,7 @@ def folder(tmp_path, videos):
 
 def check_error(folder, message):
     with pytest.raises(ValueError) as error:
-        read_snippets(folder, folder)
+        read_snippets(folder)
     assert message in str(error.value)
 
 
@@ -126,18 +126,18 @@ def test_choosing_the_number_of_cameras(tmp_path):
         '2_left_bottom, 2_left_top, ...',
         '12 snippets, 1 camera']
     for n_cameras, n_snippets in [(None, 6), (4, 3), (1, 12)]:
-        segments = read_snippets(tmp_path, tmp_path, n_cameras)
+        segments = read_snippets(tmp_path, n_cameras)
         assert len(segments) == n_snippets
         assert (segments[0].subject, segments[0].date, segments[0].session) == ('', '', '')
     with pytest.raises(ValueError, match='do not match 5 cameras'):
-        read_snippets(tmp_path, tmp_path, 5)
+        read_snippets(tmp_path, 5)
 
 
 def test_single_camera_has_to_be_specified(tmp_path):
     for name in ['ab', 'cd_e', 'kk']:
         make_video(tmp_path / f'{name}.avi', 0, n_frames=2)
     check_error(tmp_path, 'the names do not have a common pattern')
-    assert len(read_snippets(tmp_path, tmp_path, n_cameras=1)) == 3
+    assert len(read_snippets(tmp_path, n_cameras=1)) == 3
 
 
 def test_no_videos(tmp_path):
@@ -167,15 +167,15 @@ def test_update(folder, tmp_path):
     note = Annotation(user='me', date='d', labels=['a - b'])
     for seg in vb.segments:
         seg.annotations.append(note)
-    same = read_snippets(folder, tmp_path)
-    assert update_from_snippets(vb, same) == Update(added=0, moved=0, missing=0)
+    same = read_snippets(folder)
+    assert update_from_snippets(vb, same, tmp_path) == Update(added=0, moved=0, missing=0)
     # The first snippet is deleted, the second one is moved, and there is a new one
     for file in folder.glob(f'{UIDS[0]}*'):
         file.unlink()
     (folder / 'more').rename(folder / 'less')
     for camera in ['imu', '02020172', '45810316']:
         make_video(folder / f'new-cam_{camera}.avi', 0, n_frames=5)
-    assert update_from_snippets(vb, read_snippets(folder, tmp_path)) == Update(1, 1, 1)
+    assert update_from_snippets(vb, read_snippets(folder), tmp_path) == Update(1, 1, 1)
     assert [s.uid for s in vb.segments] == [*UIDS, 'new-cam_']
     assert [s.annotations for s in vb.segments] == [[note], [note], []]
     assert all(file.startswith('snippets/less/again/') for file in vb.segments[1].files)
@@ -184,17 +184,28 @@ def test_update(folder, tmp_path):
 @pytest.mark.parametrize('prefix', ['/mnt/data/', 'C:\\\\data\\\\'])
 def test_update_recognizes_the_videos(folder, prefix):
     "Even if the snippets had another name, or were in another place"
-    vb = VideoBase(segments=read_snippets(folder, folder))
+    vb = VideoBase(segments=read_snippets(folder))
     for seg in vb.segments:
         seg.uid += 'x'
         seg.files = [prefix + Path(file).name for file in seg.files]
-    assert update_from_snippets(vb, read_snippets(folder, folder)) == Update(0, 2, 0)
+    assert update_from_snippets(vb, read_snippets(folder), folder) == Update(0, 2, 0)
 
 
 @pytest.mark.parametrize('before, after', [(1, 3), (3, 1)])
 def test_update_with_another_number_of_cameras(folder, before, after):
-    vb = VideoBase(segments=read_snippets(folder, folder, before))
+    vb = VideoBase(segments=read_snippets(folder, before))
     copy = vb.model_copy(deep=True)
     with pytest.raises(ValueError, match='Check the number of cameras'):
-        update_from_snippets(vb, read_snippets(folder, folder, after))
+        update_from_snippets(vb, read_snippets(folder, after), folder)
     assert vb == copy
+
+
+def test_messages(folder, tmp_path, caplog):
+    generate_annotation_file(folder, tmp_path / 'annotations.json')
+    assert [line.partition(':')[0] for line in caplog.messages[1:]] == [
+        'Number of cameras guessed from the names', 'Guess', 'Other possibility',
+        'Other possibility', 'Checking 6 videos', 'All the videos are valid',
+        'Annotation file created']
+    assert caplog.messages[0].endswith('snippets: 6')
+    assert caplog.messages[1].endswith(': 3')
+    assert caplog.messages[2] == 'Guess: 2 snippets, 3 cameras: 02020172, 45810316, imu'

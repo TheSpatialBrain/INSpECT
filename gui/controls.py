@@ -1,3 +1,4 @@
+import logging
 from functools import partial
 from pathlib import Path
 from typing import Iterable, List, NamedTuple, Optional
@@ -256,6 +257,32 @@ class MenuButton(QtWidgets.QToolButton):
             painter.fillRect(8, y, size - 16, 5, self.palette().buttonText())
         painter.end()
         return QtGui.QIcon(pixmap)
+
+
+class Console(QtWidgets.QPlainTextEdit):
+    """Displays the messages of a logger. Any function can write to it, see core/log.py"""
+
+    def __init__(self, logger: logging.Logger, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setReadOnly(True)
+        self.setMaximumBlockCount(5000)
+        self.setMinimumHeight(50)
+        self.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
+        self._logger = logger
+        self._handler = logging.Handler()
+        self._handler.emit = self.write
+        logger.addHandler(self._handler)
+
+    def write(self, record: logging.LogRecord):
+        level = '' if record.levelno < logging.WARNING else f'{record.levelname}: '
+        time = QtCore.QTime.currentTime().toString('HH:mm:ss')
+        lines = f'{level}{record.getMessage()}'.splitlines()
+        # Lines after the first one are aligned with it
+        self.appendPlainText(f'{time}  ' + f'\n{" " * 10}'.join(lines))
+        self.viewport().repaint()  # Also displayed during a long function
+
+    def disconnect_logger(self):
+        self._logger.removeHandler(self._handler)
 
 
 class PathPicker(QtWidgets.QWidget):

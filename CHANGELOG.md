@@ -26,6 +26,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Relative paths are relative to the annotation file first.
 
 ## Interface
+- A console displays what INSpECT does, below the videos.
 - Annotation files can be created from a folder of snippets, whatever the names of the videos, and updated when snippets are added or moved.
 - Previous versions of an annotation file can be restored.
 - The functions about labels are in a menu, with keyboard shortcuts.
