@@ -110,7 +110,7 @@ The repository includes 10 example snippets, in `data/snippets`. To try INSpECT 
 2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
 3. Open the ☰ menu, at the top left, and choose `New annotation file from a snippets folder`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
 4. Check the boxes that describe it. There is nothing to save: this is done at each click
-5. Go to the next snippet with the `Next` button or the right arrow key
+5. Go to the next snippet with the `Next snippet` button or the right arrow key
 
 To continue later, open the same annotation file with `Open an annotation file`, in the menu. It contains the labels, so there is no need to import them again.
 
@@ -118,10 +118,10 @@ To continue later, open the same annotation file with `Open an annotation file`,
 
 1. Check the `Current user`, at the top of the window, and change it if the automatic one is not right. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed and edited, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) from the [menu](#menu), or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones without annotations
-3. Videos are played automatically, in a loop, at the speed at which they were recorded. Adjust the playback speed with the slider: the current one is displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Backward` and `Forward` buttons to view them frame by frame
+3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. Change it by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Check or uncheck labels to annotate the snippet
-6. Change snippet with the `Previous` and `Next` buttons, or the left and right arrow keys
+6. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys
 
 ### <a name="filter"></a> Only displaying some snippets
 
@@ -137,7 +137,7 @@ A snippet is displayed if it meets all of these conditions. For example, with `R
 
 The number of matching snippets is displayed while you choose. If there are none, the filter can not be applied. Then, click on `Apply filter`:
 
-* Only the matching snippets are then displayed with `Previous` and `Next`. The filter, and your position, are written below the videos
+* Only the matching snippets are then displayed with `Previous snippet` and `Next snippet`. The filter, and your position, are written below the videos
 * Snippets that are not annotated yet do not have any label. They match a filter that only has red labels
 * The filter uses the labels of the current user. It is removed if you change the user name
 * If you uncheck a label that is part of the filter, the snippet stays in the list until you apply a filter again
@@ -163,6 +163,7 @@ The menu opens with the ☰ button, at the top left of the window:
 | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
 | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
 | Help | `F1` | Open this page |
+| About INSpECT | | Version, authors, license and article to cite |
 | Quit | `Ctrl+Q` | |
 
 On macOS, use `Cmd` instead of `Ctrl`. Functions that can not be used yet are grayed out.
@@ -374,6 +375,8 @@ from core.log import log
 
 log.info('10 snippets were found')
 ```
+
+The version is only written in `pyproject.toml`, from which `About INSpECT` reads it. For a release, remove `.dev0` (e.g. `1.0.0`), then run `uv lock`.
 
 To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.
 
