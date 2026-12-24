@@ -20,14 +20,11 @@ class VideoReader(QtCore.QObject):
         self._videos: List[Optional[PyAVReaderTimed]] = []
         self._c_frame = 0
         self._camera = 0
-        self.begin = 0
-        self.end = 0  # Excluded
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(interval)
         self._timer.timeout.connect(self.next_frame)
 
-    def open(self, video_files: Sequence[Optional[Union[Path, str]]], begin: int = 0,
-             end: Optional[int] = None) -> List[str]:
+    def open(self, video_files: Sequence[Optional[Union[Path, str]]]) -> List[str]:
         """
         Open the videos of a segment and show its first frame.
 
@@ -35,10 +32,6 @@ class VideoReader(QtCore.QObject):
         ----------
         video_files: list of path or None
             One per camera, None for the ones which are not available
-        begin: int
-            First frame. Ignored if the videos are shorter than that
-        end: int, optional
-            Last frame, excluded. Defaults to the end of the videos
 
         Returns
         -------
@@ -55,12 +48,7 @@ class VideoReader(QtCore.QObject):
                 except Exception as e:  # Depends on what is wrong with the file
                     errors.append(f'{vf}: {e}')
             self._videos.append(video)
-        n_frames = self.n_frames
-        self.begin = begin if 0 <= begin < n_frames else 0
-        self.end = n_frames if end is None else min(end, n_frames)
-        if self.end <= self.begin:
-            self.end = n_frames
-        self.c_frame = self.begin
+        self.c_frame = 0
         return errors
 
     def close(self):
@@ -69,7 +57,7 @@ class VideoReader(QtCore.QObject):
             if video is not None:
                 video.close()
         self._videos = []
-        self.begin = self.end = self._c_frame = 0
+        self._c_frame = 0
 
     @property
     def n_frames(self) -> int:
@@ -81,7 +69,7 @@ class VideoReader(QtCore.QObject):
         return self._timer.isActive()
 
     def start(self):
-        if self.end > self.begin:
+        if self.n_frames > 0:
             self._timer.start()
 
     def stop(self):
@@ -112,10 +100,10 @@ class VideoReader(QtCore.QObject):
 
     @c_frame.setter
     def c_frame(self, value: int):
-        if value < self.begin:
-            value = self.end - 1
-        elif value >= self.end:
-            value = self.begin
+        if value < 0:
+            value = self.n_frames - 1
+        elif value >= self.n_frames:
+            value = 0
         self._c_frame = value
         self.show_frame()
 

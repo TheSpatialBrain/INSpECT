@@ -183,14 +183,7 @@ Other fields can be added, they are kept when saving the annotations.
 
 In files from previous versions, labels are saved without their category. They can be opened, and the categories are added to the new file as soon as an annotation is modified, using the label file in use: load the right one before annotating. Labels which are not in this file, or which are in several of its categories, are kept as they are and are not displayed.
 
-By default, the software works with different video clips, pre-cut: `end` is ignored and the videos are played until their end.
-To work with long video files instead, and only play each segment from its `begin` frame until its `end` frame (excluded), use:
-
-```bash
-$ uv run main.py --use-frame-range
-```
-
-It can be slower, and going back and forth in a large video largely depends on the video format.
+INSpECT works with video clips that are already cut, one per segment and per camera: they are always played entirely. `begin` and `end` are part of the file but have no effect on the display.
 
 ## Development
 
