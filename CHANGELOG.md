@@ -2,6 +2,9 @@
 
 Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/37a4183). Existing _VideoBase_ and label files can be used as they are.
 
+## Format of the annotations
+- **Annotations are saved with their category**, e.g. `"Locomotion - Walking"` instead of `"Walking"`. The same label can be used in different categories. Existing files can still be opened: categories are added to the new file when an annotation is modified.
+
 ## Annotations that could be lost or modified
 - After adding or renaming a label, all boxes were unticked: ticking one then deleted the other annotations of the same category.
 - Annotations made since the last change of segment were lost when opening another file.
@@ -24,8 +27,8 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 ## Interface
 - Another label file can be loaded from the interface, from any folder.
 - Label files can be generated from a text file, a Word document or a Writer document.
-- Label files with empty or duplicated names are refused.
-- Empty or duplicated labels are refused. Invalid files are reported.
+- Label files with empty names, or with the same label twice in a category, are refused.
+- Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled segments. A segment with no label left counts as unlabeled.
 - The window fits in smaller screens.
 - A path can be typed in the file field.

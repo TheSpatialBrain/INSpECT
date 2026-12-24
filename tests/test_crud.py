@@ -92,11 +92,11 @@ def test_missing_video(tmp_path):
 @pytest.mark.parametrize('ticked, first', [
     (None, {0, 1, 2, 3}),
     ([], {0, 2}),
-    ([['move', 'walk']], {1}),
-    ([['move', 'walk'], ['other', 'groom']], {1, 3}),
-    ([['move', 'run']], set())])
+    (['move - walk'], {1}),
+    (['move - walk', 'other - groom'], {1, 3}),
+    (['move - run'], set())])
 def test_order(make_vb, ticked, first):
-    vb = make_vb([], [('me', 'd', ['walk'])], [], [('you', 'd', ['groom'])])
+    vb = make_vb([], [('me', 'd', ['move - walk'])], [], [('you', 'd', ['other - groom'])])
     order, n_first = crud.create_order(vb, ticked)
     assert n_first == len(first)
     assert set(order[:n_first]) == first
@@ -129,25 +129,55 @@ def test_create_label(categories):
     assert [c.labels for c in categories] == [['walk', 'run', 'jump'], ['groom'], ['sniff']]
 
 
-@pytest.mark.parametrize('category, label', [('move', ' '), ('', 'jump'), ('move', 'groom')])
+@pytest.mark.parametrize('category, label', [('move', ' '), ('', 'jump')])
 def test_create_invalid_label(categories, category, label):
     with pytest.raises(ValueError):
         crud.create_label(categories, category, label)
     assert [c.labels for c in categories] == [['walk', 'run'], ['groom']]
 
 
+def test_same_label_in_two_categories(categories):
+    crud.create_label(categories, 'other', 'walk')
+    assert [c.labels for c in categories] == [['walk', 'run'], ['groom', 'walk']]
+    assert crud.category_problems(categories) == []
+
+
+def test_ambiguous_full_label():
+    categories = [Category(name='a', labels=['b - c']), Category(name='a - b', labels=['d'])]
+    with pytest.raises(ValueError, match='already exists'):
+        crud.create_label(categories, 'a - b', 'c')
+    categories[1].labels.append('c')
+    assert len(crud.category_problems(categories)) == 1
+
+
 def test_rename_label(categories, make_vb):
-    vb = make_vb([('me', 'd', ['walk', 'run'])], [('you', 'd', ['walk'])])
-    crud.rename_label(categories, vb, 'walk', 'stroll')
-    assert categories[0].labels == ['stroll', 'run']
-    assert [content(s)[0][2] for s in vb.segments] == [['stroll', 'run'], ['stroll']]
-    crud.rename_label(categories, None, 'stroll', 'walk')
+    crud.create_label(categories, 'other', 'walk')
+    vb = make_vb([('me', 'd', ['move - walk', 'other - walk'])], [('you', 'd', ['move - walk'])])
+    crud.rename_label(categories, vb, 'move', 'walk', 'stroll')
+    assert [c.labels for c in categories] == [['stroll', 'run'], ['groom', 'walk']]
+    assert [content(s)[0][2] for s in vb.segments] == [
+        ['move - stroll', 'other - walk'], ['move - stroll']]
+    crud.rename_label(categories, None, 'move', 'stroll', 'walk')
     assert categories[0].labels == ['walk', 'run']
 
 
-@pytest.mark.parametrize('old, new', [('unknown', 'x'), ('walk', ''), ('walk', 'groom')])
-def test_invalid_rename(categories, make_vb, old, new):
-    vb = make_vb([('me', 'd', ['walk', 'groom'])])
+@pytest.mark.parametrize('category, old, new', [
+    ('move', 'unknown', 'x'), ('unknown', 'walk', 'x'), ('other', 'walk', 'x'),
+    ('move', 'walk', ''), ('move', 'walk', 'run')])
+def test_invalid_rename(categories, make_vb, category, old, new):
+    labels = ['move - walk', 'move - run']
+    vb = make_vb([('me', 'd', labels)])
     with pytest.raises(ValueError):
-        crud.rename_label(categories, vb, old, new)
-    assert vb.segments[0].annotations == [Annotation(user='me', date='d', labels=['walk', 'groom'])]
+        crud.rename_label(categories, vb, category, old, new)
+    assert vb.segments[0].annotations == [Annotation(user='me', date='d', labels=labels)]
+    assert categories[0].labels == ['walk', 'run']
+
+
+def test_add_categories_to_previous_annotations(categories, make_vb):
+    crud.create_label(categories, 'other', 'run')
+    vb = make_vb([('me', 'd', ['walk', 'move - walk', 'run', 'unknown', 'groom'])])
+    assert crud.add_categories(vb, categories)
+    # "run" is ambiguous
+    assert content(vb.segments[0]) == [
+        ('me', 'd', ['move - walk', 'run', 'unknown', 'other - groom'])]
+    assert not crud.add_categories(vb, categories)

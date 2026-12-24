@@ -110,7 +110,7 @@ In a **Word or Writer document**, use a list with two levels, with bullets or nu
 
 In all cases:
 * A category must have at least one label, and a label must belong to a category
-* The name of a label must be unique in the whole file, even in different categories, because the category is not saved in the annotations
+* The same label can be used in different categories, but not twice in the same one
 * The name of a category must be unique
 * Empty lines are ignored
 
@@ -136,7 +136,9 @@ Set a new name below in the `Label` line. New name is set to all previous video 
 * To generate a new label, leave the `Old label` selector empty. Set a new name.
 * To create a new category, type its name in the `Category` field, and set the name of its first label.
 
-The name of a label must be unique, over all the categories. To rename a category, edit the `labels.json` file.
+The same label can be used in different categories, but not twice in the same one.
+
+The name of a category is part of the annotations, so it can not be edited from the interface. If you change it in the label file, existing annotations keep the previous name, and are not displayed anymore.
 
 ##  <a name="video_base"></a> Structure of the Video Base JSON file
 
@@ -155,9 +157,11 @@ It is a JSON file with the following structure:
   * "annotations": list of dicts
     * "user": str, username of the person annotating,
     * "date": str, date of annotations,
-    * "labels": list of str, one element per label.
+    * "labels": list of str, one element per label, including its category: `"category - label"`, e.g. `"Locomotion - Walking"`.
 
 Other fields can be added, they are kept when saving the annotations.
+
+In files from previous versions, labels are saved without their category. They can be opened, and the categories are added to the new file as soon as an annotation is modified, using the label file in use: load the right one before annotating. Labels which are not in this file, or which are in several of its categories, are kept as they are and are not displayed.
 
 By default, the software works with different video clips, pre-cut: `end` is ignored and the videos are played until their end.
 To work with long video files instead, and only play each segment from its `begin` frame until its `end` frame (excluded), use:
