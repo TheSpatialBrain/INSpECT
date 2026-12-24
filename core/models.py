@@ -1,5 +1,10 @@
 from typing import Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+
+def normalize_user(user: str) -> str:
+    "User names are not case sensitive, and are saved in lower case"
+    return user.strip().lower()
 
 
 class _Model(BaseModel):
@@ -24,6 +29,9 @@ class Annotation(_Model):
     date: str
     labels: List[str]
 
+    # Also when reading a file
+    _normalize_user = field_validator('user')(normalize_user)
+
 
 class Segment(_Model):
     subject: str
@@ -41,6 +49,7 @@ class Segment(_Model):
 
     def user_labels(self, user: str) -> List[str]:
         "Return the labels set by a user, over all of their annotation sessions."
+        user = normalize_user(user)
         labels = [lb for an in self.annotations if an.user == user for lb in an.labels]
         return list(dict.fromkeys(labels))
 

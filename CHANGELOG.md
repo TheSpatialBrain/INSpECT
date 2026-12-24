@@ -39,7 +39,9 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
 - The window fits in smaller screens.
-- A path can be typed in the file field.
+- Annotation files are opened from the menu. The location of the current one is displayed.
+- User names are not case sensitive, and are saved in lower case.
+- The first camera is selected when a file is opened, and `Ctrl+Tab` always changes camera.
 
 ## Installation
 - PySide2 (discontinued) is replaced by PySide6, and pydantic 1 by pydantic 2. Python 3.10 or later is required.
