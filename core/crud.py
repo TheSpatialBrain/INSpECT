@@ -6,7 +6,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
 from pydantic import BaseModel
 from core.models import Category, VideoBase, Segment, Annotation, normalize_user
 import numpy as np
@@ -367,9 +367,7 @@ def rename_label(categories: List[Category], vb: Optional[VideoBase], category: 
         for an in seg.annotations:
             renamed = [new_full if lb == old_full else lb for lb in an.labels]
             an.labels = list(dict.fromkeys(renamed))
-    if vb is not None and vb.shortcuts:
-        vb.shortcuts = {new_full if lb == old_full else lb: key
-                        for lb, key in vb.shortcuts.items()}
+    change_shortcuts(vb, lambda label: new_full if label == old_full else label)
     return categories, vb
 
 
@@ -405,10 +403,18 @@ def rename_category(categories: List[Category], vb: Optional[VideoBase], old_nam
     for seg in (vb.segments if vb is not None else []):
         for an in seg.annotations:
             an.labels = list(dict.fromkeys(new_label(lb) for lb in an.labels))
-    if vb is not None and vb.shortcuts:
-        vb.shortcuts = {new_label(lb): key for lb, key in vb.shortcuts.items()}
+    change_shortcuts(vb, new_label)
     categories[ix] = renamed
     return categories, vb
+
+
+def change_shortcuts(vb: Optional[VideoBase],
+                     new_label: Callable[[str], Optional[str]]) -> None:
+    """Rename labels in the shortcuts of all the users, or delete them if the new name is None."""
+    for user in list((vb.shortcuts or {}) if vb is not None else []):
+        keys = {new_label(label): key for label, key in vb.user_shortcuts(user).items()}
+        keys.pop(None, None)
+        vb.set_user_shortcuts(user, keys)
 
 
 def delete_label(categories: List[Category], vb: Optional[VideoBase], category: str,
@@ -437,9 +443,7 @@ def delete_category(categories: List[Category], vb: Optional[VideoBase],
 
 def remove_from_annotations(vb: Optional[VideoBase], full_labels: Set[str]) -> None:
     """Remove labels from the annotations of all the users, and from the shortcuts."""
-    if vb is not None and vb.shortcuts:
-        vb.shortcuts = {lb: key for lb, key in vb.shortcuts.items()
-                        if lb not in full_labels} or None
+    change_shortcuts(vb, lambda label: None if label in full_labels else label)
     for seg in (vb.segments if vb is not None else []):
         for user in {an.user for an in seg.annotations}:
             for label in full_labels:
