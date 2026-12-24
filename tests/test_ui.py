@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QDesktopServices, QImage
 from conftest import N_FRAMES
 from core import crud
 from gui.controls import VideoTab
@@ -268,7 +268,8 @@ def test_image_is_not_distorted(qtbot, size):
 def choose(ui, monkeypatch, path, save_as=''):
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *args: (str(save_as), ''))
-    ui.label_load_btn.click()
+    is_document = Path(path).suffix != '.json'
+    (ui.import_labels_action if is_document else ui.load_labels_action).trigger()
 
 
 def test_loading_another_label_file(ui, segment, write_json, tmp_path, monkeypatch):
@@ -361,9 +362,28 @@ def test_renaming_a_category(ui, segment, write_json, monkeypatch):
         dialog.new_cat_le.setText(' Locomotion ')
         return True
     monkeypatch.setattr(ui.label_add, 'exec', fill)
-    ui.label_add_btn.click()
+    ui.edit_labels_action.trigger()
     assert list(ui.panel.groups) == ['Locomotion', 'other']
     assert ticked(ui) == ['Locomotion - walk']
     assert saved(ui) == [('me', ['Locomotion - walk'])]
     assert saved(ui, 1) == [('you', ['Locomotion - run'])]
     assert crud.load_labels(ui.json_path)[0].name == 'Locomotion'
+
+
+def test_menu(ui, qtbot, segment, write_json, monkeypatch):
+    actions = [a for a in ui.menu_btn.menu().actions() if not a.isSeparator()]
+    shortcuts = [a.shortcut().toString() for a in actions]
+    assert len(set(shortcuts)) == len(actions) == 6
+    source = write_json({'segments': [segment('a')]})
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    qtbot.keyClick(ui, Qt.Key_O, Qt.ControlModifier)  # While the menu is closed
+    assert ui.c_seg.uid == 'a'
+    opened = []
+    monkeypatch.setattr(QDesktopServices, 'openUrl', opened.append)
+    ui.help_action.trigger()
+    assert len(opened) == 1
+    ui.setAttribute(Qt.WA_DeleteOnClose, False)  # Done by qtbot
+    ui.quit_action.trigger()
+    assert not ui.isVisible()

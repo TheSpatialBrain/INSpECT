@@ -15,6 +15,7 @@ import gui.controls as ctrl
 
 GUI_DIR = Path(__file__).resolve().parent
 DEFAULT_LABELS = GUI_DIR.parent / 'labels.json'
+HELP_URL = 'https://github.com/TheSpatialBrain/INSpECT#gui-use'
 
 
 class UI(QtWidgets.QMainWindow):
@@ -61,15 +62,11 @@ class UI(QtWidgets.QMainWindow):
         self.user_le.setText(getuser())
         self.user_le.textChanged.connect(self.show_annotations)
         self.label_add = ctrl.LabelCreator(self)
-        self.label_load_btn = QtWidgets.QPushButton('Load labels')
-        self.label_load_btn.setToolTip('Use another label file, or generate one from a document')
-        self.label_load_btn.clicked.connect(self.choose_labels)
-        self.label_add_btn = QtWidgets.QPushButton('Edit labels')
-        self.label_add_btn.clicked.connect(self.edit_labels)
+        self.menu_btn = ctrl.MenuButton(self)
+        self.create_menu()
+        top_bar_lyt.addWidget(self.menu_btn)
         top_bar_lyt.addWidget(self.path_picker, 3)
         top_bar_lyt.addWidget(self.user_le, 1)
-        top_bar_lyt.addWidget(self.label_load_btn)
-        top_bar_lyt.addWidget(self.label_add_btn)
         self.video_tabs = ctrl.MultiVid(self)
         self.player = ctrl.Player(self)
         self.stats = ctrl.Status(self)
@@ -112,6 +109,30 @@ class UI(QtWidgets.QMainWindow):
         # Open main window, making sure that it fits in the screen
         self.resize(QtCore.QSize(1500, 1000).boundedTo(self.screen().availableSize()))
         self.show()
+
+    def create_menu(self):
+        "Fill the main menu. New functions can be added here"
+        def add(text, shortcut, function):
+            action = self.menu_btn.menu().addAction(text)
+            if shortcut is not None:
+                action.setShortcut(QtGui.QKeySequence(shortcut))
+            action.triggered.connect(lambda: function())  # Without the "checked" argument
+            self.addAction(action)  # The shortcut is also available when the menu is closed
+            return action
+        menu = self.menu_btn.menu()
+        self.open_action = add('&Open a video base file...', 'Ctrl+O', self.path_picker.get_path)
+        menu.addSeparator()
+        self.load_labels_action = add('&Load labels...', 'Ctrl+L', self.choose_labels)
+        self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
+                                        self.choose_document)
+        self.edit_labels_action = add('&Edit labels...', 'Ctrl+E', self.edit_labels)
+        menu.addSeparator()
+        self.help_action = add('&Help', 'F1', self.open_help)
+        self.quit_action = add('&Quit', 'Ctrl+Q', self.close)
+
+    @staticmethod
+    def open_help():
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(HELP_URL))
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if not self.save_annotations() and not self.confirm_close():
@@ -260,15 +281,21 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def choose_labels(self):
-        "Let the user choose a label file, or a document from which to generate one"
-        patterns = ' '.join(f'*{suffix}' for suffix in ('.json', *DOCUMENT_SUFFIXES))
+        "Let the user choose another label file"
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, 'Choose a label file, or a document', str(self.json_path.parent),
-            f'Labels ({patterns})')
-        if path == '':
+            self, 'Choose a label file', str(self.json_path.parent), 'JSON files (*.json)')
+        if path != '':
+            self.load_labels(path)
+
+    @Slot()
+    def choose_document(self):
+        "Let the user choose a document, generate a label file from it and use it"
+        patterns = ' '.join(f'*{suffix}' for suffix in DOCUMENT_SUFFIXES)
+        source, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, 'Choose a document', str(self.json_path.parent), f'Documents ({patterns})')
+        if source == '':
             return
-        if Path(path).suffix.lower() != '.json':
-            path = self.import_labels(path)
+        path = self.import_labels(source)
         if path is not None:
             self.load_labels(path)
 

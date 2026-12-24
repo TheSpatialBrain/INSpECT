@@ -68,14 +68,29 @@ $ uv run main.py path/to/other_labels.json
 
 1. Launch the gui as described above
 2. Set a username if the automatically generated one is not valid. Only the labels of this user are displayed and edited
-3. Open a [_VideoBase_ json file](#video_base) using the `Choose` button at the top of the window. Segments are shown in a random order, starting with the ones without annotations. To start with the segments that have some given labels instead, tick these labels before opening the file
+3. Open a [_VideoBase_ json file](#video_base) using the `Choose` button at the top of the window, or the [menu](#menu). Segments are shown in a random order, starting with the ones without annotations. To start with the segments that have some given labels instead, tick these labels before opening the file
 4. Videos are autoplayed. Playback speed can be adjusted using the slider at bottom
 5. Videos can be viewed frame by frame using the `Backward` and `Forward` buttons
 6. One can scroll through clips using the `Previous` and `Next` buttons, or the left and right arrow keys. `Page Up` and `Page Down` change the camera
 7. Checking / Unchecking the labels checkboxes will update the labels of the currently viewed video
-8. The name of the label file in use is displayed above the labels. Use the `Load labels` button to [use another one](#label_files), from any folder. Labels can be [edited](#label_edit) using the `Edit labels` button
+8. The name of the label file in use is displayed above the labels. From the menu, you can [use another one](#label_files), from any folder, and [edit the labels](#label_edit)
 
 Annotations are saved each time a label is checked or unchecked, in a new file next to the _VideoBase_ file: `<name>_<date>.json`. The original file is never modified. To resume the annotation, open the last saved file.
+
+### <a name="menu"></a> Menu
+
+The menu opens with the ☰ button, at the top left of the window:
+
+| Function | Shortcut | |
+|---|---|---|
+| Open a video base file | `Ctrl+O` | Same as the `Choose` button |
+| Load labels | `Ctrl+L` | [Use another label file](#label_files) |
+| Import labels from a document | `Ctrl+I` | [Generate a label file](#label_files) from a text, Word or Writer document |
+| Edit labels | `Ctrl+E` | [Add or rename labels, rename categories](#label_edit) |
+| Help | `F1` | Open this page |
+| Quit | `Ctrl+Q` | |
+
+On macOS, use `Cmd` instead of `Ctrl`.
 
 ## Testing the GUI
 
@@ -89,7 +104,9 @@ After labeling multi-view video segments, a new json file with the labels will b
 
 ## <a name="label_files"></a> Label files
 
-The `Load labels` button accepts a label file (`.json`) located anywhere, or a document from which a new label file is generated: text file (`.txt`), Word document (`.docx`), or OpenOffice / LibreOffice Writer document (`.odt`). For a document, you are asked where to save the label file, which is then loaded.
+In the [menu](#menu):
+* `Load labels` uses a label file (`.json`) located anywhere
+* `Import labels from a document` generates a new label file from a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`). You are asked where to save the label file, which is then loaded
 
 Changing the label file does not modify the annotations. Labels which are not in the file in use are kept, but they are not displayed.
 
@@ -130,7 +147,7 @@ An existing file is only replaced with `overwrite=True`.
 ##  <a name="label_edit"></a> Editing labels
 
 Labels are organized by categories. There are multiple categories, and multiple label per category.
-All label editing happens in the dialog box opened by clicking on the `Edit labels` button. Changes are saved in the label file in use.
+All label editing happens in the dialog box opened with `Edit labels`, in the [menu](#menu). Changes are saved in the label file in use.
 
 In the `Add or rename a label` tab:
 * To rename a label, choose its category, and its current name in the `Old label` combobox. Set a new name below in the `Label` line.
