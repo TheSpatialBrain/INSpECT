@@ -7,7 +7,6 @@ license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
     "PySide6-Essentials>=6.6",
-    "pims>=0.7",
     "av>=12,<20",
     "pydantic>=2.7",
     "numpy>=1.26",
