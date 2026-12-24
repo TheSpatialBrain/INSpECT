@@ -4,13 +4,14 @@ from contextlib import contextmanager
 from datetime import datetime
 from getpass import getuser
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import crud
 from core.label_import import DOCUMENT_SUFFIXES, generate_labels_from_file, read_labels
-from core.snippets import generate_annotation_file, read_snippets
+from core.snippets import (describe, generate_annotation_file, guess_snippets, n_cameras_of,
+                           read_snippets, update_from_snippets)
 from core.models import AllGroups, Segment, VideoBase
 from core.video_reader import VideoReader
 import gui.controls as ctrl
@@ -129,7 +130,11 @@ class UI(QtWidgets.QMainWindow):
         menu = self.menu_btn.menu()
         self.open_action = add('&Open an annotation file...', 'Ctrl+O', self.path_picker.get_path)
         self.new_action = add('&New annotation file from a snippets folder...', 'Ctrl+N',
-                              self.choose_folder)
+                              self.new_file)
+        self.update_action = add('&Update from a snippets folder...', 'Ctrl+U', self.update_file)
+        self.update_action.setEnabled(False)  # Until a file is open
+        self.restore_action = add('&Restore a previous version...', 'Ctrl+R', self.restore_file)
+        self.restore_action.setEnabled(False)
         menu.addSeparator()
         self.load_labels_action = add('&Load labels...', 'Ctrl+L', self.choose_labels)
         self.import_labels_action = add('&Import labels from a document...', 'Ctrl+I',
@@ -206,8 +211,9 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not open this file', f'{new_path}\n\n{e}')
             return
-        # The labels which are ticked when opening a file are the ones to show first
-        labels_ticked = self.get_labels_ticked()
+        # The labels which are ticked when opening the first file are the ones to show first.
+        # Afterwards, they are the annotations of the current snippet
+        labels_ticked = self.get_labels_ticked() if self._vb is None else []
         self._vb = vb
         # Annotations of previous versions have no category. They are only completed when the
         # user edits the annotations, as the right labels file may not be loaded yet
@@ -215,9 +221,11 @@ class UI(QtWidgets.QMainWindow):
         crud.add_categories(vb_full, self.categories)
         self._order, n_first = crud.create_order(vb_full, labels_ticked)
         self.c_path = Path(new_path)
-        self._now = datetime.now().strftime('%Y_%m_%d-%H_%M_%S')
+        self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
         self._has_version = False
+        self.update_action.setEnabled(True)
+        self.restore_action.setEnabled(True)
         self.stats.set_filter(labels_ticked, n_first)
         self.update_counts()
         self.seg_ix = 0
@@ -242,19 +250,42 @@ class UI(QtWidgets.QMainWindow):
     def change_camera(self, camera: int):
         self.video_reader.camera = camera
 
-    @Slot()
-    def choose_folder(self):
-        "Let the user choose a snippets folder, create an annotation file from it and open it"
-        if not self.save_annotations():
-            return
+    def choose_snippets(self) -> Optional[Tuple[Path, int]]:
+        """
+        Let the user choose a snippets folder, and confirm how the names of the videos are read.
+        Return the folder and the number of cameras, or None if it is not valid or cancelled.
+        """
         folder = QtWidgets.QFileDialog.getExistingDirectory(
             self, 'Choose a snippets folder', self.path_picker.cwd)
         if folder == '':
-            return
-        folder = Path(folder)
+            return None
         try:
             with wait_cursor():
-                read_snippets(folder, folder)  # Before asking where to save the file
+                guesses = guess_snippets(folder)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not use this folder', e)
+            return None
+        choices = [describe(guess) for guess in guesses]
+        choice, accepted = QtWidgets.QInputDialog.getItem(
+            self, 'Content of the folder',
+            'Is this correct? Otherwise, choose another possibility.\n\n'
+            f'First snippet: {next(iter(guesses[0]))}', choices, 0, False)
+        if not accepted:
+            return None
+        return Path(folder), n_cameras_of(guesses[choices.index(choice)])
+
+    @Slot()
+    def new_file(self):
+        "Create an annotation file from a snippets folder and open it"
+        if not self.save_annotations():
+            return
+        chosen = self.choose_snippets()
+        if chosen is None:
+            return
+        folder, n_cameras = chosen
+        try:
+            with wait_cursor():
+                read_snippets(folder, folder, n_cameras)  # Before asking where to save the file
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return
@@ -268,11 +299,83 @@ class UI(QtWidgets.QMainWindow):
         try:
             with wait_cursor():
                 path = generate_annotation_file(
-                    folder, target if has_suffix else f'{target}.json', overwrite=has_suffix)
+                    folder, target if has_suffix else f'{target}.json', has_suffix, n_cameras)
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
         self.path_picker.path = str(path)
+
+    @Slot()
+    def update_file(self):
+        "Add the new snippets of a folder to the current file, and locate the videos again"
+        if self._vb is None or not self.save_annotations():
+            return
+        chosen = self.choose_snippets()
+        if chosen is None:
+            return
+        folder, n_cameras = chosen
+        n_before = len(self._vb.segments)
+        try:
+            with wait_cursor():
+                snippets = read_snippets(folder, self.c_path.parent, n_cameras)
+                update = update_from_snippets(self._vb, snippets)
+        except (OSError, ValueError) as e:
+            self.show_error('Can not use this folder', e)
+            return
+        if update.added or update.moved:
+            self._unsaved = True
+            self._has_version = False  # To be able to go back to just before the update
+            self.save_annotations()
+        # The new snippets are the next ones without annotations
+        new = np.random.permutation(np.arange(n_before, len(self._vb.segments)))
+        self._order = np.insert(self._order, self._c_seg_ix + 1, new)
+        self.update_counts()
+        if update.moved:
+            self.display_segment()
+        QtWidgets.QMessageBox.information(
+            self, 'Update from a snippets folder',
+            f'New snippets: {update.added}\n'
+            f'Snippets whose videos were moved or changed: {update.moved}\n'
+            f'Snippets that are not in this folder, and are kept: {update.missing}')
+
+    @Slot()
+    def restore_file(self):
+        "Let the user go back to a version of the history of the current file"
+        if self._vb is None or not self.save_annotations():
+            return
+        choices = {}
+        for version in reversed(crud.list_versions(self.c_path)):
+            try:
+                annotated = crud.load_videobase(version).segments_have_annotations()
+            except (OSError, ValueError):  # Damaged
+                continue
+            date = crud.version_date(version).strftime('%Y-%m-%d %H:%M:%S')
+            text = f'Before {date}: {sum(annotated)} / {len(annotated)} snippets labeled'
+            while text in choices:  # Same second
+                text += ' '
+            choices[text] = version
+        if not choices:
+            QtWidgets.QMessageBox.information(
+                self, 'Restore a previous version', 'This file has no previous version.')
+            return
+        choice, accepted = QtWidgets.QInputDialog.getItem(
+            self, 'Restore a previous version',
+            f'Version of {self.c_path.name} to restore, from the newest to the oldest.\n'
+            'The current version is added to this list, so that you can go back to it.',
+            list(choices), 0, False)
+        if not accepted:
+            return
+        try:
+            crud.restore_version(self.c_path, choices[choice])
+        except (OSError, ValueError) as e:
+            self.show_error('Can not restore this version', e)
+            return
+        uid = self.c_seg.uid
+        self.open_file(str(self.c_path))
+        # Stay on the same snippet
+        shown = [self._vb.segments[ix].uid for ix in self._order]
+        if uid in shown:
+            self.seg_ix = shown.index(uid)
 
     # Annotations
     @Slot()
@@ -322,7 +425,7 @@ class UI(QtWidgets.QMainWindow):
                                 f'{path.name}, in the same folder.')
             else:
                 if not self._has_version and signature is not None:
-                    crud.save_version(self.c_path, self._now)
+                    crud.save_version(self.c_path)
                     self._has_version = True
                 crud.save_json(self._vb, self.c_path)
             self._signature = crud.file_signature(self.c_path)
