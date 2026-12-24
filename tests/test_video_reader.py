@@ -86,6 +86,25 @@ def test_shorter_camera_stays_on_its_last_frame(reader, videos, tmp_path):
     assert reader.shown[-1] == (1, frame_id(1, 29))
 
 
+def test_a_camera_that_can_not_be_read_does_not_stop_the_other_ones(reader, videos, monkeypatch):
+    errors = []
+    reader.read_error.connect(errors.append)
+    reader.open(videos[:2])
+
+    def fail(ix):
+        raise ValueError('damaged')
+    monkeypatch.setattr(reader._videos[1], '_decode', fail)
+    reader._videos[1]._cache.clear()
+    reader.camera = ALL_CAMERAS
+    reader.start()
+    reader.next_frame()
+    reader.next_frame()
+    assert reader.playing and reader.shown[-1] == (0, frame_id(0, 2))
+    assert len(errors) == 1 and 'damaged' in errors[0]
+    reader.camera = 1
+    assert not reader.playing
+
+
 def test_nothing_to_play(reader):
     reader.start()
     reader.next_frame()

@@ -1,9 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import List, Optional, Sequence, Set, Tuple, Union
 import numpy as np
-from pims import PyAVReaderTimed
 from PySide6 import QtCore
+from core.video_file import VideoFile
 
 
 ALL_CAMERAS = -2  # -1 is used by Qt when there are no tabs
@@ -22,9 +22,10 @@ class VideoReader(QtCore.QObject):
 
     def __init__(self, interval: int = 30) -> None:
         super().__init__()
-        self._videos: List[Optional[PyAVReaderTimed]] = []
+        self._videos: List[Optional[VideoFile]] = []
         self._c_frame = 0
         self._camera = 0
+        self._failed: Set[int] = set()  # Cameras whose problem was already reported
         self._pool = ThreadPoolExecutor(thread_name_prefix='videos')
         self._timer = QtCore.QTimer(self)
         self._timer.setTimerType(QtCore.Qt.PreciseTimer)
@@ -51,7 +52,7 @@ class VideoReader(QtCore.QObject):
             video = None
             if vf is not None:
                 try:
-                    video = PyAVReaderTimed(str(vf))
+                    video = VideoFile(vf)
                 except Exception as e:  # Depends on what is wrong with the file
                     errors.append(f'{vf}: {e}')
             self._videos.append(video)
@@ -64,6 +65,7 @@ class VideoReader(QtCore.QObject):
             if video is not None:
                 video.close()
         self._videos = []
+        self._failed = set()
         self._c_frame = 0
 
     @property
@@ -76,7 +78,7 @@ class VideoReader(QtCore.QObject):
         "Frames per second, from the metadata of the first available video. None if not known"
         for video in self._videos:
             if video is not None and video.frame_rate:
-                return float(video.frame_rate)
+                return video.frame_rate
         return None
 
     @property
@@ -129,13 +131,17 @@ class VideoReader(QtCore.QObject):
                    if 0 <= c < len(self._videos) and self._videos[c] is not None]
         # Each video is only read by one thread. They really run at the same time, as the videos
         # are not decoded by Python
+        n_shown = 0
         read = map if len(cameras) == 1 else self._pool.map
         for camera, (frame, error) in zip(cameras, read(self._read_frame, cameras), strict=True):
-            if frame is None:
-                self.stop()
-                self.read_error.emit(error)
-            else:
+            if frame is not None:
+                n_shown += 1
                 self.frame_ready.emit(camera, frame)
+            elif camera not in self._failed:
+                self._failed.add(camera)
+                self.read_error.emit(error)
+        if cameras and n_shown == 0:  # The other cameras can still be played
+            self.stop()
 
     def _read_frame(self, camera: int) -> Tuple[Optional[np.ndarray], str]:
         "Current frame of a camera, or None and an error message"
@@ -143,6 +149,6 @@ class VideoReader(QtCore.QObject):
         # A camera can be a few frames shorter than the other ones: stay on its last frame
         ix = min(self._c_frame, len(video) - 1)
         try:
-            return np.ascontiguousarray(video[ix]), ''
+            return video[ix], ''
         except Exception as e:  # Depends on what is wrong with the file
             return None, f'Can not read frame {ix} of {video.file}: {e}'
