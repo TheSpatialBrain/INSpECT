@@ -125,9 +125,20 @@ To continue later, open the same annotation file with the `Choose...` button. It
 
 ### <a name="filter"></a> Only displaying some snippets
 
-To review the snippets that have some given labels, use `Filter the snippets by labels` in the [menu](#menu). Check the labels, choose if the snippets must have **all of them** or **at least one of them**, and click on `Apply filter`. The number of matching snippets is displayed while you choose: if there are none, the filter can not be applied.
+To review some of the snippets, use `Filter the snippets by labels` in the [menu](#menu). Select one of the three buttons at the top, then click on labels:
+
+| Button | Color | The snippets |
+|---|---|---|
+| `AND` | Green | Must have this label |
+| `OR` | Blue | Must have at least one of the blue labels |
+| `NOT` | Red | Must not have this label |
+
+They can be combined. For example, with `Rearing_up` in green and `Sniffing_while_rearing` in red, you get the snippets with `Rearing_up`, but without `Sniffing_while_rearing`. Click again on a label to remove it from the filter. You can also choose the snippets that are not annotated yet.
+
+The number of matching snippets is displayed while you choose. If there are none, the filter can not be applied. Then, click on `Apply filter`:
 
 * Only the matching snippets are then displayed with `Previous` and `Next`. The filter, and your position, are written below the videos
+* Snippets that are not annotated yet do not have any label. They match a filter that only has red labels
 * The filter uses the labels of the current user. It is removed if you change the user name
 * If you uncheck a label that is part of the filter, the snippet stays in the list until you apply a filter again
 * Click on `Remove filter` to go back to all the snippets

@@ -304,13 +304,30 @@ def test_delete_label_and_category(categories, make_vb):
     assert categories == []
 
 
-@pytest.mark.parametrize('labels, match_all, expected', [
-    (['move - walk'], True, [0, 1]),
-    (['move - walk', 'other - groom'], True, [1]),
-    (['move - walk', 'other - groom'], False, [0, 1, 2]),
-    (['move - run'], False, [])])
-def test_filter_segments(categories, make_vb, labels, match_all, expected):
+WALK, RUN, GROOM = 'move - walk', 'move - run', 'other - groom'
+
+
+@pytest.mark.parametrize('conditions, expected, description', [
+    ({'all_of': [WALK]}, [0, 1], WALK),
+    ({'all_of': [WALK, GROOM]}, [1], f'{WALK} AND {GROOM}'),
+    ({'any_of': [WALK, GROOM]}, [0, 1, 2], f'{WALK} OR {GROOM}'),
+    ({'none_of': [WALK]}, [2, 3], f'NOT {WALK}'),
+    ({'none_of': [WALK, GROOM]}, [3], f'NOT {WALK} AND NOT {GROOM}'),
+    ({'all_of': [WALK], 'none_of': [GROOM]}, [0], f'{WALK} AND NOT {GROOM}'),
+    ({'any_of': [WALK, RUN], 'none_of': [GROOM]}, [0], f'({WALK} OR {RUN}) AND NOT {GROOM}'),
+    ({'all_of': [GROOM], 'any_of': [WALK, RUN]}, [1], f'{GROOM} AND ({WALK} OR {RUN})'),
+    ({'all_of': [RUN]}, [], RUN),
+    ({'not_annotated': True}, [3], 'not annotated yet')])
+def test_filter_segments(categories, make_vb, conditions, expected, description):
     vb = make_vb([('me', 'd', ['walk'])],
-                 [('me', 'd1', ['move - walk']), ('me', 'd2', ['other - groom'])],
-                 [('me', 'd', ['other - groom']), ('you', 'd', ['move - walk'])], [])
-    assert crud.filter_segments(vb, categories, 'me', labels, match_all) == expected
+                 [('me', 'd1', [WALK]), ('me', 'd2', [GROOM])],
+                 [('me', 'd', [GROOM]), ('you', 'd', [WALK])],
+                 [('you', 'd', [GROOM])])
+    label_filter = crud.LabelFilter(**{k: v if v is True else tuple(v)
+                                       for k, v in conditions.items()})
+    assert crud.filter_segments(vb, categories, 'me', label_filter) == expected
+    assert label_filter.describe() == description and not label_filter.is_empty()
+
+
+def test_empty_filter():
+    assert crud.LabelFilter().is_empty()

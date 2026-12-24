@@ -50,7 +50,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         # Order of all the segments, and filter which leads to the current one
         self._full_order: np.ndarray = self._order
-        self._filter: Optional[ctrl.LabelFilter] = None
+        self._filter: Optional[crud.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
         self._signature = None  # Of the file as it was last read or saved
@@ -462,18 +462,17 @@ class UI(QtWidgets.QMainWindow):
             self.apply_filter(dialog.filter())
         dialog.deleteLater()
 
-    def matching_segments(self, label_filter: ctrl.LabelFilter) -> List[int]:
-        return crud.filter_segments(self._vb, self.categories, self.user_le.text(),
-                                    label_filter.labels, label_filter.match_all)
+    def matching_segments(self, label_filter: crud.LabelFilter) -> List[int]:
+        return crud.filter_segments(self._vb, self.categories, self.user_le.text(), label_filter)
 
-    def apply_filter(self, label_filter: ctrl.LabelFilter):
+    def apply_filter(self, label_filter: crud.LabelFilter):
         "Only show the snippets that match the filter. Nothing changes if there are none"
         matching = self.matching_segments(label_filter)
         if not matching:
-            log.warning(f'No snippet has {label_filter.describe()}')
+            log.warning(f'No snippet matches: {label_filter.describe()}')
             return
         self._filter = label_filter
-        log.info(f'Filter: {len(matching)} snippets with {label_filter.describe()}')
+        log.info(f'Filter: {len(matching)} snippets match: {label_filter.describe()}')
         self.change_order(self._full_order[np.isin(self._full_order, matching)])
 
     @Slot()
@@ -498,7 +497,7 @@ class UI(QtWidgets.QMainWindow):
         if self._filter is None:
             self.stats.set_filter('')
         else:
-            self.stats.set_filter(f'Filter: {self._c_seg_ix + 1} / {len(self._order)} with '
+            self.stats.set_filter(f'Filter: {self._c_seg_ix + 1} / {len(self._order)}, '
                                   f'{self._filter.describe()}')
 
     # Annotations
