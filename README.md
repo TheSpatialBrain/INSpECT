@@ -204,13 +204,13 @@ INSpECT guesses which part is the snippet and which part is the camera: it searc
 
 If the end of a name is `imu` (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
 
-If the names start like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty, and you can [describe your names](#name_pattern).
+If the names contain the subject, the date, the session... you can [save them in the annotation file](#name_pattern). This is optional, and has no effect on how the snippets are found.
 
 Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
 
 ### <a name="name_pattern"></a> Information in the names
 
-The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and unfold `Information from the names`, below the labels. Describe your names with the table, which can be typed, or pasted from a spreadsheet (click on a cell and press `Ctrl+V`). For example, for `20211213_02_07_RF12-cam_1.avi`:
+The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and unfold `Information from the names`, below the labels. Describe your names with the table, which can be typed, or pasted from a spreadsheet (click on a cell and press `Ctrl+V`). These fields are empty until then. For example, for `20211213_02_07_RF12-cam_1.avi`:
 
 ```
 string	DDDDDDDD_SS_TT_AAAA
@@ -359,11 +359,12 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
     "Sniffing": ["Sniffing_while_walking", "Sniffing_while_rearing"]
   },
   "shortcuts": {"marie": {"Rearing - Rearing_up": "R"}},
+  "name_pattern": {"string": "DDDDDDDD_*-AAAAA-SS", "date": "DDDDDDDD", "subject": "AAAAA", "session": "SS"},
   "segments": [
     {
       "subject": "RF012",
-      "date": "13/12/2021",
-      "session": "20211213_AM-RF012-00",
+      "date": "20211213",
+      "session": "00",
       "uid": "20211213_AM-RF012-00-0275967-0276543-cam_",
       "folder": ".",
       "files": [
@@ -387,7 +388,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 * `labels`: labels that are displayed in INSpECT, for each category. They do not depend on the annotations
 * `shortcuts`: for each user, keyboard key of the labels that have one
 * `name_pattern`: optional, how to [read the names of the videos](#name_pattern)
-* `subject`, `date`, `session`: animal, date and identifier of the recording. The segments can have other fields, read from the names
+* `subject`, `date`, `session`: animal, date and identifier of the recording, [read from the names](#name_pattern). Empty by default. The segments can have other fields, read in the same way
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
 * `frames`: `end` is the number of frames, of the longest video if they are different. Not used by INSpECT, which always plays the entire videos

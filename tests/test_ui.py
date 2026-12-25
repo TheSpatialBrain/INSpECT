@@ -1139,6 +1139,9 @@ def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new')
     assert ui.c_path == tmp_path / 'new.json' and ui.video_reader.playing
     assert ui.video_tabs.tabs.count() == 3
+    # The names are not read until the user describes them
+    assert (ui.c_seg.subject, ui.c_seg.date, ui.c_seg.session) == ('', '', '')
+    assert not ui.names_panel.content.isHidden()
     click(ui, 'walk')
     # Replacing the file: the annotations are in the history
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
