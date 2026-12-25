@@ -7,7 +7,6 @@ followed by something specific to each camera. See the "Snippets" section of the
 import os
 import re
 from collections import defaultdict
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple, Union
 import av
@@ -18,10 +17,6 @@ from core.models import Category, Frames, Segment, VideoBase
 
 VIDEO_SUFFIXES = ('.avi', '.mp4', '.mov', '.mkv', '.m4v', '.mpg', '.mpeg', '.wmv', '.webm')
 MAX_CAMERAS = 20
-# Optional: only used to fill the subject, date and session, if the name of the snippet starts like
-# 20211213_AM-RF012-00-0275967-0276543
-DETAILS_REGEX = re.compile(
-    r'(?P<session>(?P<date>\d{8})_[^-]+-(?P<subject>[^-]+)-\d+)-\d+-\d+', re.ASCII)
 MAX_PROBLEMS = 10
 
 # Name of each video, without extension, by snippet and by camera
@@ -125,7 +120,7 @@ def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
         if problems:
             continue
         segments.append(Segment(
-            **read_details(uid),
+            subject='', date='', session='',  # See core/name_pattern.py
             uid=uid,
             folder='.',
             files=[str(paths[name]) for name in videos.values()],
@@ -216,15 +211,6 @@ def camera_names(files: List[str]) -> List[str]:
     names = [video_name(file) for file in files]
     start = os.path.commonprefix(names)
     return [name[len(start):] or f'Camera {n}' for n, name in enumerate(names, start=1)]
-
-
-def read_details(uid: str) -> Dict[str, str]:
-    match = DETAILS_REGEX.match(uid)
-    try:
-        date = datetime.strptime(match['date'], '%Y%m%d').strftime('%d/%m/%Y')
-    except (TypeError, ValueError):  # Another pattern
-        return {'subject': '', 'date': '', 'session': ''}
-    return {'subject': match['subject'], 'date': date, 'session': match['session']}
 
 
 def find_videos(folder: Path) -> Dict[str, Path]:

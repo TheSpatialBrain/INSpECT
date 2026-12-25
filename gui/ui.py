@@ -499,9 +499,9 @@ class UI(QtWidgets.QMainWindow):
             self.show_error('Can not create the annotation file', e)
             return
         self.open_file(str(path))
-        if not any(seg.subject or seg.date or seg.session for seg in snippets):
-            log.info('To save the date, the subject... of each snippet, describe the names of your '
-                     'videos in the table below the labels')
+        if self.c_path == Path(path):  # Successfully opened
+            log.info('Optional: to save the date, the subject... of each snippet, describe the '
+                     'names of your videos in the table below the labels')
             self.names_panel.unfold(True)
 
     @Slot()
