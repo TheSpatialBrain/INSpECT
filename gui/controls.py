@@ -28,64 +28,121 @@ class VideoTab(QtWidgets.QWidget):
         self.display.on_image_received(image)
 
 
-class Display(QtWidgets.QGraphicsView):
+class Display(QtWidgets.QFrame):
+    """
+    Displays an image as large as possible, with its proportions. The mouse wheel zooms on the
+    part which is under the cursor. Then the image can be dragged, and a double-click resets it.
+    """
+    MAX_ZOOM = 20
+    ZOOM_STEP = 1.25  # For each notch of the wheel
+
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
-        self.__scene = CustomGraphicsScene(self)
-        self.setScene(self.__scene)
+        self.setFrameStyle(QtWidgets.QFrame.StyledPanel | QtWidgets.QFrame.Sunken)
+        self._image = QImage()
+        self.zoom = 1.
+        self._center = QtCore.QPointF(.5, .5)  # Part of the image which is in the middle
+        self._drag_from: Optional[QtCore.QPointF] = None
 
     def on_image_received(self, image: QImage):
-        self.__scene.set_image(image)
+        self._image = image
+        if image.isNull():  # Another snippet
+            self.reset_zoom()
         self.update()
 
+    def image_rect(self) -> QRectF:
+        "Where the whole image is. It is larger than the widget if it is zoomed"
+        area = QRectF(self.contentsRect())
+        size = QtCore.QSizeF(self._image.size()).scaled(area.size(), QtCore.Qt.KeepAspectRatio)
+        size *= self.zoom
 
-class CustomGraphicsScene(QtWidgets.QGraphicsScene):
-    def __init__(self, parent: Display = None):
-        super().__init__(parent)
-        self.__parent = parent
-        self.__image = QImage()
+        def start(length: float, available: float, center: float) -> float:
+            if length <= available:
+                return (available - length) / 2
+            # No empty space on the sides
+            return min(max(available / 2 - center * length, available - length), 0)
+        return QRectF(area.left() + start(size.width(), area.width(), self._center.x()),
+                      area.top() + start(size.height(), area.height(), self._center.y()),
+                      size.width(), size.height())
 
-    def set_image(self, image: QImage):
-        self.__image = image
+    def move_image(self, part: QtCore.QPointF, position: QtCore.QPointF):
+        "Move this part of the image (from 0 to 1) to a position of the widget, if possible"
+        rect, area = self.image_rect(), QRectF(self.contentsRect())
+        for _ in range(2):  # The second time with the position that was really possible
+            self._center = QtCore.QPointF(
+                part.x() + (area.center().x() - position.x()) / rect.width(),
+                part.y() + (area.center().y() - position.y()) / rect.height())
+            rect = self.image_rect()
+            position = QtCore.QPointF(rect.left() + part.x() * rect.width(),
+                                      rect.top() + part.y() * rect.height())
         self.update()
 
-    def drawBackground(self, painter: QPainter, rect: QRectF):
-        # Display size
-        display_width = self.__parent.width()
-        display_height = self.__parent.height()
+    def part_at(self, position: QtCore.QPointF) -> QtCore.QPointF:
+        "Part of the image (from 0 to 1) at a position of the widget"
+        rect = self.image_rect()
+        return QtCore.QPointF(min(max((position.x() - rect.left()) / rect.width(), 0), 1),
+                              min(max((position.y() - rect.top()) / rect.height(), 0), 1))
 
-        # Image size
-        image_width = self.__image.width()
-        image_height = self.__image.height()
-
-        # Return if we don't have an image yet
-        if image_width == 0 or image_height == 0:
+    def zoom_at(self, position: QtCore.QPointF, factor: float):
+        "What is at this position does not move"
+        part = self.part_at(position)
+        self.zoom = min(max(self.zoom * factor, 1), self.MAX_ZOOM)
+        if self.zoom < 1.01:  # Rounding
+            self.reset_zoom()
             return
+        self.move_image(part, position)
+        self.setCursor(QtCore.Qt.OpenHandCursor)
 
-        # Calculate aspect ratio of display
-        ratio1 = display_width / display_height
-        # Calculate aspect ratio of image
-        ratio2 = image_width / image_height
+    def reset_zoom(self):
+        self.zoom = 1.
+        self._center = QtCore.QPointF(.5, .5)
+        self._drag_from = None
+        self.unsetCursor()
+        self.update()
 
-        if ratio1 > ratio2:
-            # The height with must fit to the display height.So h remains and w must be scaled down
-            image_width = display_height * ratio2
-            image_height = display_height
-        else:
-            # The image with must fit to the display width. So w remains and h must be scaled down
-            image_width = display_width
-            image_height = display_width / ratio2
+    def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
+        notches = event.angleDelta().y() / 120
+        if not self._image.isNull() and notches:
+            self.zoom_at(event.position(), self.ZOOM_STEP ** notches)
+        event.accept()
 
-        image_pos_x = -1.0 * (image_width / 2.0)
-        image_pox_y = -1.0 * (image_height / 2.0)
+    def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        if event.button() == QtCore.Qt.LeftButton and self.zoom > 1:
+            self._drag_from = self.part_at(event.position())
+            self.setCursor(QtCore.Qt.ClosedHandCursor)
 
-        # Remove digits after point
-        image_pos_x = int(image_pos_x)
-        image_pox_y = int(image_pox_y)
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        if self._drag_from is not None:
+            self.move_image(self._drag_from, event.position())
 
-        rect = QRectF(image_pos_x, image_pox_y, image_width, image_height)
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        if self._drag_from is not None:
+            self._drag_from = None
+            self.setCursor(QtCore.Qt.OpenHandCursor)
 
-        painter.drawImage(rect, self.__image)
+    def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
+        self.reset_zoom()
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.contentsRect(), self.palette().base())
+        if not self._image.isNull():
+            painter.setClipRect(self.contentsRect())
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(self.image_rect(), self._image)
+            if self.zoom > 1:
+                draw_text(painter, QRectF(self.contentsRect()),
+                          f'Zoom ×{self.zoom:.1f}  (double-click to reset)')
+        painter.end()
+        super().paintEvent(event)  # Frame
+
+
+def draw_text(painter: QPainter, rect: QRectF, text: str):
+    "On a dark background, to be visible on any image"
+    area = painter.boundingRect(rect.adjusted(6, 4, 0, 0), 0, text)
+    painter.fillRect(area.adjusted(-6, -3, 6, 3), QtGui.QColor(0, 0, 0, 160))
+    painter.setPen(QtCore.Qt.white)
+    painter.drawText(area, QtCore.Qt.AlignCenter, text)
 
 
 def np_to_qimage(frame: np.ndarray) -> QImage:
@@ -179,11 +236,7 @@ class Mosaic(QtWidgets.QWidget):
                 painter.drawText(rect, QtCore.Qt.AlignCenter, 'Not available')
             else:
                 painter.drawImage(rect, image)
-            # Name on a dark background, to be visible on any image
-            text = painter.boundingRect(rect.adjusted(6, 4, 0, 0), 0, name)
-            painter.fillRect(text.adjusted(-6, -3, 6, 3), QtGui.QColor(0, 0, 0, 160))
-            painter.setPen(QtCore.Qt.white)
-            painter.drawText(text, QtCore.Qt.AlignCenter, name)
+            draw_text(painter, rect, name)
 
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
         for camera, cell in enumerate(self.cells() if self._images else []):
@@ -387,6 +440,24 @@ class Player(QtWidgets.QWidget):
         self.next.emit()
 
 
+class LabelButton(QtWidgets.QPushButton):
+    "Name of a label. The background is blue when it is selected"
+    STYLE = '''
+        QPushButton { text-align: left; padding: 4px 8px; border: 1px solid transparent;
+                      border-radius: 4px; background: transparent; }
+        QPushButton:hover { background: rgba(26, 115, 232, 40); }
+        QPushButton:focus { border-color: rgba(26, 115, 232, 150); }
+        QPushButton:checked { background: #1a73e8; color: white; }
+        QPushButton:checked:hover { background: #1765cc; }
+        QPushButton:checked:focus { border-color: #0b3d82; }
+        QPushButton:disabled { color: gray; }'''
+
+    def __init__(self, text: str, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(text, parent)
+        self.setCheckable(True)
+        self.setStyleSheet(self.STYLE)
+
+
 class LabelGroup(QtWidgets.QWidget):
     # Full label ("category - label"), and whether it is now checked
     label_toggled = Signal(str, bool)
@@ -394,35 +465,36 @@ class LabelGroup(QtWidgets.QWidget):
     def __init__(self, category: Category, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
-        cb_grp = QtWidgets.QGroupBox(category.name, self)
-        grp_lyt = QtWidgets.QVBoxLayout(cb_grp)
-        self.checkboxes = {lbl: QtWidgets.QCheckBox(lbl, self) for lbl in category.labels}
+        group_box = QtWidgets.QGroupBox(category.name, self)
+        grp_lyt = QtWidgets.QVBoxLayout(group_box)
+        grp_lyt.setSpacing(2)
+        self.buttons = {lbl: LabelButton(lbl, self) for lbl in category.labels}
         self.category = category
         self._full_label = category.full_label
-        for lbl, cb in self.checkboxes.items():
-            cb.toggled.connect(partial(self.label_toggled.emit, category.full_label(lbl)))
-            grp_lyt.addWidget(cb)
+        for lbl, btn in self.buttons.items():
+            btn.toggled.connect(partial(self.label_toggled.emit, category.full_label(lbl)))
+            grp_lyt.addWidget(btn)
         self.show_shortcuts({})
         grp_lyt.addStretch()
-        lyt.addWidget(cb_grp)
+        lyt.addWidget(group_box)
 
     def show_shortcuts(self, shortcuts: Dict[str, str]):
         "Display the key of each full label"
-        for lbl, cb in self.checkboxes.items():
+        for lbl, btn in self.buttons.items():
             key = shortcuts.get(self._full_label(lbl), '')
             text = f'{lbl}  [{key}]' if key else lbl
-            cb.setText(text.replace('&', '&&'))  # Otherwise, defines a shortcut
+            btn.setText(text.replace('&', '&&'))  # Otherwise, defines a shortcut
 
     def checked_labels(self) -> List[str]:
         "Full labels that are checked"
-        return [self._full_label(lbl) for lbl, cb in self.checkboxes.items() if cb.isChecked()]
+        return [self._full_label(lbl) for lbl, btn in self.buttons.items() if btn.isChecked()]
 
     def set_checked(self, labels: Iterable[str]):
         "Check these full labels and uncheck the other ones, without emitting any signal"
-        for lbl, cb in self.checkboxes.items():
-            cb.blockSignals(True)
-            cb.setChecked(self._full_label(lbl) in labels)
-            cb.blockSignals(False)
+        for lbl, btn in self.buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(self._full_label(lbl) in labels)
+            btn.blockSignals(False)
 
 
 class LabelPanel(QtWidgets.QWidget):
@@ -445,11 +517,11 @@ class LabelPanel(QtWidgets.QWidget):
         for gp in self.groups.values():
             gp.show_shortcuts(shortcuts)
 
-    def checkbox(self, full_label: str) -> Optional[QtWidgets.QCheckBox]:
+    def button(self, full_label: str) -> Optional[LabelButton]:
         for gp in self.groups.values():
-            for lbl, cb in gp.checkboxes.items():
+            for lbl, btn in gp.buttons.items():
                 if gp.category.full_label(lbl) == full_label:
-                    return cb
+                    return btn
         return None
 
 

@@ -46,6 +46,8 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Labels and categories can be moved in `Edit labels`.
 - Information such as the date or the subject can be read from the names of the snippets, whatever their pattern.
 - The snippets and the cameras found in a folder are displayed before using it, with the missing videos. The camera can be anywhere in the names, if they are described with a table.
+- Videos can be zoomed with the mouse wheel, and viewed frame by frame with `Ctrl` + left and right arrow keys.
+- Labels are displayed as names that turn blue when they are selected, instead of check boxes.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.

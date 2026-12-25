@@ -147,6 +147,9 @@ class UI(QtWidgets.QMainWindow):
         # Shortcuts
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Right), self, self.next_seg)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
+        # Cmd on macOS
+        QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Right'), self, self.player.next_frame)
+        QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Left'), self, self.player.prev_frame)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageDown), self, self.video_tabs.next_tab)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_PageUp), self, self.video_tabs.prev_tab)
         # Qt only changes tab with these keys when the tabs have the focus. On macOS, "Meta" is Ctrl
@@ -283,13 +286,21 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def prev_seg(self):
-        if not self.order_for_user():
-            self.seg_ix -= 1
+        self.move_seg(-1)
 
     @Slot()
     def next_seg(self):
-        if not self.order_for_user():
-            self.seg_ix += 1
+        self.move_seg(1)
+
+    def move_seg(self, step: int):
+        if self._vb is None or self.order_for_user():
+            return
+        if 0 <= self.seg_ix + step < len(self._order):
+            self.seg_ix += step
+            return
+        which, other = ('last', 'next') if step > 0 else ('first', 'previous')
+        filtered = ' that matches the filter' if self._filter is not None else ''
+        log.warning(f'This is the {which} snippet{filtered}: there is no {other} one')
 
     @Slot()
     def choose_file(self):
@@ -864,14 +875,14 @@ class UI(QtWidgets.QMainWindow):
         reserved = self.reserved_keys()
         shortcuts = {} if self._vb is None else self._vb.user_shortcuts(self.user)
         for full_label, key in shortcuts.items():
-            checkbox = self.panel.checkbox(full_label)
+            button = self.panel.button(full_label)
             key = ctrl.simplify_key(key)
             # With the same key twice, none of them would work
-            if checkbox is None or key in active.values() or key in reserved:
+            if button is None or key in active.values() or key in reserved:
                 continue
             shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
             shortcut.setAutoRepeat(False)  # If the key is held down
-            shortcut.activated.connect(checkbox.click)  # Does nothing if it is disabled
+            shortcut.activated.connect(button.click)  # Does nothing if it is disabled
             self._label_shortcuts.append(shortcut)
             active[full_label] = key
         self.panel.show_shortcuts(active)

@@ -109,7 +109,7 @@ The repository includes 10 example snippets, in `data/snippets`. To try INSpECT 
 1. Launch INSpECT: `uv run main.py`. Enter your name in `Current user`, at the top of the window. There are no labels yet, on the right
 2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
 3. In the menu, choose `File` > `New annotation file`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
-4. Check the boxes that describe it. There is nothing to save: this is done at each click
+4. Click on the labels that describe it: they turn blue. There is nothing to save: this is done at each click
 5. Go to the next snippet with the `Next snippet` button or the right arrow key
 
 To continue later, open the same annotation file with `File` > `Open an annotation file`. It contains the labels, so there is no need to import them again.
@@ -118,10 +118,11 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 
 1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Labeled / Total`, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not labeled yet
-3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons to view them frame by frame
+3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons, or `Ctrl` + left and right arrow keys (`Cmd` on macOS), to view them frame by frame
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
-5. Check or uncheck labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts)
-6. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys
+5. Zoom on a part of the video with the mouse wheel. Drag the image to move it, and double-click to display the whole image again. The zoom is reset when you change snippet. In `All cameras`, double-click on a camera first
+6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
+7. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys
 
 The limit between the videos and the controls below them can be moved, to change the size of the videos.
 
@@ -129,7 +130,7 @@ If some videos of the annotation file are not found when it is opened, INSpECT d
 
 ### <a name="shortcuts"></a> Keyboard shortcuts of the labels
 
-Labels can be checked and unchecked with the keyboard. Use `Edit` > `Keyboard shortcuts`, click on a label, press the key of your choice, then click on `Save`. The key is displayed after the name of the label, e.g. `Walking  [W]`.
+Labels can be selected and unselected with the keyboard. Use `Edit` > `Keyboard shortcuts`, click on a label, press the key of your choice, then click on `Save`. The key is displayed after the name of the label, e.g. `Walking  [W]`.
 
 * Keys can be used alone, or with `Shift`. If a digit or a symbol needs `Shift` on your keyboard, only its name is displayed: `1`, and not `Shift+1`. Keys that are already used by INSpECT, such as the arrows, are refused
 * If the key is already the shortcut of another label, INSpECT asks if you want to replace it
@@ -153,7 +154,7 @@ The number of matching snippets is displayed while you choose. If there are none
 * Only the matching snippets are then displayed with `Previous snippet` and `Next snippet`. The filter, and your position, are written below the videos
 * Snippets that are not annotated yet do not have any label. They match a filter that only has red labels
 * The filter uses the labels of the current user. It is removed if you change the user name
-* If you uncheck a label that is part of the filter, the snippet stays in the list until you apply a filter again
+* If you unselect a label that is part of the filter, the snippet stays in the list until you apply a filter again
 * Click on `Remove filter` to go back to all the snippets
 
 ### Console
@@ -326,7 +327,7 @@ Existing annotations are not modified. Snippets that are not in the folder anymo
 
 ## <a name="labels"></a> Labels
 
-Labels are the boxes that you can check. They are organized by categories, and are different for each project. When INSpECT is launched, there are none:
+Labels are the names on which you can click, on the right. They are organized by categories, and are different for each project. When INSpECT is launched, there are none:
 
 * **For a new project**, write them in a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`), and use `Import labels from a document`. They are saved in the annotation file when you create it, and the document is then unnecessary
 * **For an existing project**, open its annotation file: its labels are displayed
