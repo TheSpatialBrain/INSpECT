@@ -1,6 +1,7 @@
 import json
 import sys
 from pathlib import Path
+import openpyxl
 import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
@@ -819,7 +820,7 @@ def test_keyboard_and_player(ui, qtbot, segment, write_json):
 
 def test_controls_are_grayed_out_without_a_file(ui, import_labels, segment, write_json):
     player = ui.player
-    controls = [player.play_btn, player.stop_btn, player.prev_frame_btn, player.next_frame_btn,
+    controls = [player.play_btn, player.prev_frame_btn, player.next_frame_btn,
                 player.speed_sl, ui.nav.prev_btn, ui.nav.next_btn]
 
     def enabled():
@@ -1010,6 +1011,86 @@ def test_zoom(qtbot):
     assert display.zoom == 1
 
 
+def test_play_and_pause(qtbot, ui, segment, write_json):
+    button, reader = ui.player.play_btn, ui.video_reader
+    qtbot.keyClick(ui, Qt.Key_Space)  # No file
+    assert not reader.playing and not button.playing
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    assert reader.playing and button.playing and button.toolTip() == 'Pause (space bar)'
+    icons = [button.grab().toImage()]
+    button.click()
+    assert not reader.playing and not button.playing and button.toolTip() == 'Play (space bar)'
+    icons.append(button.grab().toImage())
+    assert icons[0] != icons[1]
+    # The space bar does not select the label, or click on the button, that has the focus
+    label = ui.panel.groups['move'].buttons['walk']
+    for widget in (ui, label, button, ui.nav.next_btn, ui.console):
+        widget.setFocus()
+        for _ in range(2):
+            playing = reader.playing
+            qtbot.keyClick(widget, Qt.Key_Space)
+            assert reader.playing != playing and button.playing == reader.playing
+    assert ticked(ui) == [] and ui.c_seg.uid == 'a'
+    # Can be typed in a name
+    ui.user_cb.lineEdit().setFocus()
+    ui.user_cb.lineEdit().setText('a')
+    playing = reader.playing
+    qtbot.keyClicks(ui.user_cb.lineEdit(), ' b')
+    assert ui.user == 'a b' and reader.playing == playing
+    # The other functions change the button too
+    ui.next_seg()
+    assert button.playing
+    ui.player.next_frame_btn.click()
+    assert not button.playing
+    button.click()
+    assert button.playing
+    ui.close_file()
+    assert not button.playing
+
+
+def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
+    walk = 'move - walk'
+    assert not ui.export_action.isEnabled() and not ui.export_counts_action.isEnabled()
+    ui.open_file(write_json({'segments': [
+        segment('a', [('me', 'd', [walk]), ('you/x', 'd', ['move - run'])]), segment('b')]}))
+    proposed = []
+
+    def choose(name):
+        def get_name(parent, title, path, *args):
+            proposed.append(Path(path).name)
+            return str(tmp_path / name) if name else '', ''
+        monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', get_name)
+    choose('')  # Cancelled
+    ui.export_action.trigger()
+    choose('a')
+    ui.export_action.trigger()
+    rows = list(openpyxl.load_workbook(tmp_path / 'a.xlsx').active.values)
+    column = rows[0].index(walk)
+    assert [(row[0], row[column]) for row in rows[1:]] == [('a', 1), ('b', 0)]
+    assert 'Exported the annotations of me (1 / 2 snippets labeled)' in ui.console.toPlainText()
+    assert errors == []
+    # A file that was not displayed by the dialog is not replaced
+    ui.export_counts_action.trigger()
+    assert len(errors) == 1 and 'already exists' in str(errors[0])
+    ui.user_cb.setEditText('you/x')
+    choose('b.xlsx')
+    ui.export_counts_action.trigger()
+    counts = {row[0]: row[1] for row in openpyxl.load_workbook(tmp_path / 'b.xlsx').active.values}
+    assert counts['move - run'] == 1 and counts[walk] == 0
+    stem = ui.c_path.stem
+    assert proposed[1:] == [f'{stem}_me_annotations.xlsx', f'{stem}_me_counts.xlsx',
+                            f'{stem}_you_x_counts.xlsx']
+    # Not possible to write there
+    choose('missing/c.xlsx')
+    ui.export_action.trigger()
+    assert len(errors) == 2
+    ui.user_cb.setEditText('')
+    ui.export_action.trigger()
+    assert len(errors) == 3 and 'user name' in str(errors[2])
+
+
 def test_no_more_snippets(ui, segment, write_json):
     ui.next_seg()  # No file
     ui.prev_seg()
@@ -1196,14 +1277,15 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
                                              if not a.isSeparator()] for menu in all_menus}
     assert menus == {
         'File': ['Import labels from a document...', 'New annotation file (import labels first)',
-                 'Open an annotation file...', 'Quit'],
+                 'Open an annotation file...', 'Export annotations...', 'Export counts...',
+                 'Quit'],
         'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
         'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
                   'Read information from the names...', 'Restore a previous version...'],
         'Help': ['INSpECT help', 'About INSpECT']}
     actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
-    shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 12  # Including one without shortcut
+    shortcuts = [a.shortcut().toString() for a in actions if not a.shortcut().isEmpty()]
+    assert len(actions) == 14 and len(set(shortcuts)) == len(shortcuts) == 11
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
