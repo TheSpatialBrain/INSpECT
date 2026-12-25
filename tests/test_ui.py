@@ -1069,7 +1069,7 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     rows = list(openpyxl.load_workbook(tmp_path / 'a.xlsx').active.values)
     column = rows[0].index(walk)
     assert [(row[0], row[column]) for row in rows[1:]] == [('a', 1), ('b', 0)]
-    assert 'Exported the annotations of me (1 / 2 snippets labeled)' in ui.console.toPlainText()
+    assert 'Exported the annotations of me (1 / 2 snippets annotated)' in ui.console.toPlainText()
     assert errors == []
     # A file that was not displayed by the dialog is not replaced
     ui.export_counts_action.trigger()
@@ -1089,6 +1089,65 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     ui.user_cb.setEditText('')
     ui.export_action.trigger()
     assert len(errors) == 3 and 'user name' in str(errors[2])
+
+
+def test_seen_without_label(qtbot, ui, segment, write_json, errors):
+    button, count = ui.no_label_btn, ui.stats.c_count_lbl
+    assert button.isHidden()
+    ui.user_cb.setEditText('')
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    assert not button.isHidden() and not button.isEnabled()  # No user
+    ui.user_cb.setEditText('me')
+    assert button.isEnabled() and not button.isChecked()
+
+    def annotations(uid):
+        segments = json.loads(Path(ui.c_path).read_text())['segments']
+        return next(seg['annotations'] for seg in segments if seg['uid'] == uid)
+    uid = ui.c_seg.uid
+    button.click()
+    assert count.text() == '1 / 2 (1 more to go)' and button.isChecked()
+    assert [(an['user'], an['labels'], an['no_label']) for an in annotations(uid)] == [
+        ('me', [], True)]
+    # Another user, another snippet
+    ui.user_cb.setEditText('you')
+    assert not button.isChecked() and count.text() == '0 / 2 (2 more to go)'
+    ui.user_cb.setEditText('me')
+    assert button.isChecked()
+    ui.next_seg()
+    assert ui.c_seg.uid != uid and not button.isChecked()
+    # With the keyboard
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    for marked in (True, False):
+        qtbot.keyClick(ui, Qt.Key_L, Qt.ControlModifier)
+        assert button.isChecked() == marked
+    assert annotations(ui.c_seg.uid) == []
+    # A label replaces the mark. The mark never replaces labels
+    ui.next_seg()
+    assert ui.c_seg.uid == uid and button.isChecked()
+    click(ui, 'walk')
+    assert not button.isChecked() and not button.isEnabled()
+    assert ticked(ui) == ['move - walk'] and count.text() == '1 / 2 (1 more to go)'
+    qtbot.keyClick(ui, Qt.Key_L, Qt.ControlModifier)
+    assert ticked(ui) == ['move - walk']
+    click(ui, 'walk')
+    assert button.isEnabled() and count.text() == '0 / 2 (2 more to go)' and errors == []
+
+
+def test_filter_seen_without_label(qtbot, ui, segment, write_json):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.no_label_btn.click()
+    dialog = FilterDialog(ui.categories, lambda f: len(crud.filter_segments(
+        ui._vb, ui.categories, 'me', f)))
+    qtbot.addWidget(dialog)
+    dialog.not_annotated_cb.click()
+    dialog.no_label_cb.click()
+    assert dialog.filter() == crud.LabelFilter(no_label=True) and dialog.apply_btn.isEnabled()
+    assert not dialog.not_annotated_cb.isChecked() and not dialog.area.isEnabled()
+    dialog.not_annotated_cb.click()
+    assert dialog.filter() == crud.LabelFilter(not_annotated=True)
+    dialog.not_annotated_cb.click()
+    assert dialog.filter().is_empty() and dialog.area.isEnabled()
 
 
 def test_no_more_snippets(ui, segment, write_json):
@@ -1401,7 +1460,7 @@ def test_restore(ui, segment, write_json, monkeypatch, errors):
     ui.restore_action.trigger()
     assert ui.c_path == source and ticked(ui) == ['move - walk']
     assert saved(ui) == [('me', ['move - walk'])]
-    assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets labeled')
+    assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets annotated')
     ui.restore_action.trigger()  # Cancel
     assert ticked(ui) == ['move - run'] and len(proposed[1]) == 2
     click(ui, 'groom')

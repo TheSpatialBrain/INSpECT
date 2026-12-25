@@ -2,7 +2,7 @@ import json
 import os
 import pytest
 from core import crud
-from core.models import Annotation, Category, Frames, Segment
+from core.models import Annotation, Category, Frames, Segment, VideoBase
 
 
 @pytest.fixture
@@ -222,6 +222,48 @@ def test_rename_category_with_a_similar_name(make_vb):
     vb = make_vb([('me', 'd', ['a - x', 'a - b - y', 'a - b - removed'])])
     crud.rename_category(categories, vb, 'a', 'c')
     assert content(vb.segments[0])[0][2] == ['c - x', 'a - b - y', 'a - b - removed']
+
+
+def test_mark_no_label(make_vb):
+    vb = make_vb([('me', 'd0', []), ('you', 'd', ['a - x'])], [])
+    first, second = vb.segments
+    assert not first.is_annotated_by('me')  # An empty annotation of an old file is not a mark
+    old = first.model_dump()
+    crud.mark_no_label(first, 'Me', 'd1')
+    crud.mark_no_label(first, 'me', 'd2')  # Already done
+    assert content(first) == [('me', 'd0', []), ('you', 'd', ['a - x']), ('me', 'd1', [])]
+    assert first.is_seen_without_label('ME') and first.is_annotated_by('me')
+    assert not first.is_seen_without_label('you') and not second.is_annotated_by('me')
+    assert vb.segments_annotated_by('me') == [True, False]
+    # Only written if there is a mark
+    dumped = first.model_dump()['annotations']
+    assert [an.get('no_label') for an in dumped] == [None, None, True]
+    assert VideoBase.model_validate(vb.model_dump()) == vb
+    crud.unmark_no_label(first, 'you')
+    assert first.is_seen_without_label('me')
+    crud.unmark_no_label(first, 'me')
+    assert first.model_dump() == old
+    # Not at the same time as a label
+    crud.mark_no_label(first, 'me', 'd1')
+    crud.create_annotation(first, 'me', 'd1', 'a - x')
+    assert not first.is_seen_without_label('me') and first.user_labels('me') == ['a - x']
+    with pytest.raises(ValueError):
+        crud.mark_no_label(first, 'me', 'd1')
+    crud.remove_annotation(first, 'me', 'a - x')
+    assert not first.is_annotated_by('me')
+
+
+def test_filter_no_label(make_vb):
+    vb = make_vb([('me', 'd', ['a - x'])], [], [('you', 'd', ['a - x'])])
+    crud.mark_no_label(vb.segments[2], 'me', 'd')
+    categories = [Category(name='a', labels=['x'])]
+
+    def matching(**conditions):
+        label_filter = crud.LabelFilter(**conditions)
+        assert not label_filter.is_empty() and label_filter.describe()
+        return crud.filter_segments(vb, categories, 'me', label_filter)
+    assert matching(not_annotated=True) == [1] and matching(no_label=True) == [2]
+    assert matching(none_of=('a - x',)) == [1, 2]
 
 
 def test_move():

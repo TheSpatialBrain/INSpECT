@@ -122,6 +122,8 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.no_label_btn = ctrl.NoLabelButton(self)
+        self.no_label_btn.clicked.connect(self.mark_no_label)
         self.names_panel = ctrl.NamePanel(self)
         self.names_panel.applied.connect(self.apply_names)
         self.names_panel.show_all.connect(self.read_names)
@@ -130,6 +132,10 @@ class UI(QtWidgets.QMainWindow):
         self.nav.next.connect(self.next_seg)
         right_lyt.addWidget(self.no_labels, 1)
         right_lyt.addWidget(self._panel_area, 1)
+        no_label_lyt = QtWidgets.QHBoxLayout()  # Same margins as the other widgets
+        no_label_lyt.setContentsMargins(self.nav.layout().contentsMargins())
+        no_label_lyt.addWidget(self.no_label_btn)
+        right_lyt.addLayout(no_label_lyt)
         right_lyt.addWidget(self.names_panel)
         right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
@@ -151,6 +157,8 @@ class UI(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
         play_shortcut = QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, self.player.toggle)
         play_shortcut.setAutoRepeat(False)  # If the key is held down
+        QtGui.QShortcut(QtGui.QKeySequence(self.no_label_btn.SHORTCUT), self,
+                        self.no_label_btn.click)  # Does nothing if it is disabled
         # Cmd on macOS
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Right'), self, self.player.next_frame)
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Left'), self, self.player.prev_frame)
@@ -223,6 +231,7 @@ class UI(QtWidgets.QMainWindow):
         self.update_action.setEnabled(has_file)
         self.names_action.setEnabled(has_file)
         self.names_panel.setVisible(has_file)
+        self.no_label_btn.setVisible(has_labels and has_file)
         self.restore_action.setEnabled(has_file)
         self.player.setEnabled(has_file)
         self.nav.setEnabled(has_file)
@@ -598,9 +607,9 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:  # E.g. it is open in Excel
             self.show_error(f'Can not export the {name}', e)
             return
-        n_labeled = sum(self._vb.segments_labeled_by(self.user))
-        log.info(f'Exported the {name} of {self.user} ({n_labeled} / '
-                 f'{len(self._vb.segments)} snippets labeled): {target}')
+        n_annotated = sum(self._vb.segments_annotated_by(self.user))
+        log.info(f'Exported the {name} of {self.user} ({n_annotated} / '
+                 f'{len(self._vb.segments)} snippets annotated): {target}')
 
     @Slot()
     def read_names(self):
@@ -673,7 +682,7 @@ class UI(QtWidgets.QMainWindow):
             except (OSError, ValueError):  # Damaged
                 continue
             date = crud.version_date(version).strftime('%Y-%m-%d %H:%M:%S')
-            text = f'{date}: {sum(annotated)} / {len(annotated)} snippets labeled'
+            text = f'{date}: {sum(annotated)} / {len(annotated)} snippets annotated'
             while text in choices:  # Same second
                 text += ' '
             choices[text] = version
@@ -801,7 +810,7 @@ class UI(QtWidgets.QMainWindow):
 
     def order_for_user(self) -> bool:
         """
-        Show the snippets that are not labeled by the current user first, if the user has changed.
+        Show the snippets that are not annotated by the current user first, if the user has changed.
 
         The current snippet stays on display if it is one of them. Return True if it has changed.
         Not done for each letter of the name, as another snippet could be displayed each time.
@@ -810,9 +819,9 @@ class UI(QtWidgets.QMainWindow):
             return False
         self._order_user = self.user
         current = self._order[self._c_seg_ix]
-        labeled = self._vb.segments_labeled_by(self.user)
+        annotated = self._vb.segments_annotated_by(self.user)
         self._order = self._full_order = crud.create_order(self._vb, self.user)
-        if labeled[current] and not all(labeled):
+        if annotated[current] and not all(annotated):
             self.seg_ix = 0
             return True
         others = self._order[self._order != current]
@@ -841,6 +850,24 @@ class UI(QtWidgets.QMainWindow):
             full = crud.missing_categories(self.categories)
             labels = self.c_seg.user_labels(self.user)
             self.panel.set_checked([full.get(label, label) for label in labels])
+        self.show_no_label()
+
+    def show_no_label(self):
+        "Display if the current user marked the current segment as seen, without any label"
+        seg, can_annotate = self.c_seg, self.panel.isEnabled()
+        self.no_label_btn.set_state(can_annotate,
+                                    can_annotate and len(seg.user_labels(self.user)) > 0,
+                                    can_annotate and seg.is_seen_without_label(self.user))
+
+    @Slot(bool)
+    def mark_no_label(self, marked: bool):
+        if self.c_seg is None:
+            return
+        if marked:
+            crud.mark_no_label(self.c_seg, self.user, self._now)
+        else:
+            crud.unmark_no_label(self.c_seg, self.user)
+        self.annotations_changed()
 
     @Slot(str, bool)
     def new_annotation(self, label: str, checked: bool):
@@ -851,14 +878,18 @@ class UI(QtWidgets.QMainWindow):
             crud.create_annotation(self.c_seg, self.user, self._now, label)
         else:
             crud.remove_annotation(self.c_seg, self.user, label)
+        self.annotations_changed()
+
+    def annotations_changed(self):
         self._unsaved = True
         self.save_annotations()
         self.update_counts()
+        self.show_no_label()
 
     def update_counts(self):
-        "Number of snippets labeled by the current user, and list of the users"
-        n_labeled = sum(self._vb.segments_labeled_by(self.user)) if self.user else None
-        self.stats.set_counts(n_labeled, len(self._vb.segments))
+        "Number of snippets annotated by the current user, and list of the users"
+        n_annotated = sum(self._vb.segments_annotated_by(self.user)) if self.user else None
+        self.stats.set_counts(n_annotated, len(self._vb.segments))
         self.user_cb.set_users(self._vb.get_users())
 
     def save_annotations(self) -> bool:

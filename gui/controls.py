@@ -491,6 +491,23 @@ class LabelButton(QtWidgets.QPushButton):
         self.setStyleSheet(self.STYLE)
 
 
+class NoLabelButton(LabelButton):
+    "Marks the snippet as seen, when none of the labels describe it"
+    SHORTCUT = 'Ctrl+L'
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        key = QtGui.QKeySequence(self.SHORTCUT).toString(QtGui.QKeySequence.NativeText)
+        super().__init__(f'Seen, no label  [{key}]', parent)
+        self.setStyleSheet(self.STYLE + 'QPushButton { border-color: rgba(128, 128, 128, 100); }')
+        self.set_state(False, False, False)
+
+    def set_state(self, can_annotate: bool, has_labels: bool, is_marked: bool):
+        self.setChecked(is_marked)
+        self.setEnabled(can_annotate and not has_labels)
+        self.setToolTip('Unselect the labels first' if has_labels else
+                        'None of the labels describe this snippet: count it as annotated')
+
+
 class LabelGroup(QtWidgets.QWidget):
     # Full label ("category - label"), and whether it is now checked
     label_toggled = Signal(str, bool)
@@ -1518,6 +1535,12 @@ class FilterDialog(QtWidgets.QDialog):
         lyt.addLayout(condition_lyt)
         lyt.addWidget(self.area, 1)
         lyt.addWidget(self.not_annotated_cb)
+        self.no_label_cb = QtWidgets.QCheckBox('Only the snippets marked as "Seen, &no label"')
+        lyt.addWidget(self.no_label_cb)
+        self.no_label_cb.toggled.connect(self.update_result)
+        # Not both of them
+        self.no_label_cb.clicked.connect(lambda: self.not_annotated_cb.setChecked(False))
+        self.not_annotated_cb.clicked.connect(lambda: self.no_label_cb.setChecked(False))
         lyt.addWidget(self.description_lbl)
         lyt.addLayout(btn_lyt)
         self.resize(780, 760)
@@ -1530,11 +1553,14 @@ class FilterDialog(QtWidgets.QDialog):
                               AT_LEAST_ONE if full_label in label_filter.any_of else
                               MUST_NOT_HAVE if full_label in label_filter.none_of else None)
         self.not_annotated_cb.setChecked(label_filter.not_annotated)
+        self.no_label_cb.setChecked(label_filter.no_label)
         self.update_result()
 
     def filter(self) -> LabelFilter:
         if self.not_annotated_cb.isChecked():
             return LabelFilter(not_annotated=True)
+        if self.no_label_cb.isChecked():
+            return LabelFilter(no_label=True)
         return LabelFilter(*(tuple(label for label, btn in self.labels.items()
                                    if btn.condition == condition) for condition in CONDITIONS))
 
@@ -1548,7 +1574,8 @@ class FilterDialog(QtWidgets.QDialog):
     @Slot()
     def update_result(self):
         "Display the number of matching snippets. There must be some to apply the filter"
-        self.area.setEnabled(not self.not_annotated_cb.isChecked())
+        self.area.setEnabled(not self.not_annotated_cb.isChecked()
+                             and not self.no_label_cb.isChecked())
         chosen = self.filter()
         n_matching = 0 if chosen.is_empty() else self._count(chosen)
         self.apply_btn.setEnabled(n_matching > 0)
@@ -1722,7 +1749,7 @@ class Status(QtWidgets.QWidget):
         self.c_viewing_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_viewing_lbl)
         h_lyt.addSpacing(50)
-        h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
+        h_lyt.addWidget(QtWidgets.QLabel('Annotated / Total:'))
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
         h_lyt.addSpacing(50)
@@ -1742,12 +1769,12 @@ class Status(QtWidgets.QWidget):
         self.filter_lbl.setToolTip(text)
         self.filter_btn.setVisible(text != '')
 
-    def set_counts(self, n_labeled: Optional[int], n_total: int):
-        "n_labeled depends on the user. None if there is no user"
-        if n_labeled is None:
+    def set_counts(self, n_annotated: Optional[int], n_total: int):
+        "n_annotated depends on the user. None if there is no user"
+        if n_annotated is None:
             self.c_count_lbl.setText(f'- / {n_total}')
             return
-        self.c_count_lbl.setText(f'{n_labeled} / {n_total} ({n_total - n_labeled} more to go)')
+        self.c_count_lbl.setText(f'{n_annotated} / {n_total} ({n_total - n_annotated} more to go)')
 
     def clear(self):
         self.c_viewing_lbl.clear()
