@@ -290,7 +290,7 @@ def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
     use_names_dialog(ui, monkeypatch, NAMES_TABLE, accept=False)
     assert content() == before
     _, rows, enabled, message = use_names_dialog(ui, monkeypatch, NAMES_TABLE)
-    assert enabled and message.startswith('Found in 2 of the 3 names. The fields')
+    assert enabled and message.startswith('Found in 2 of the 3 names. In the string')
     assert rows[0] == ['other', '-', '-', '-', '-']  # Problems first
     assert rows[1] == ['20211213_02_07_RF12-cam_1', '20211213', '02', '07', 'RF12']
     after = content()
@@ -338,7 +338,7 @@ def test_names_panel(qtbot, ui, segment, write_json, errors):
         table.item(row, column).setText(text)
     assert table.rowCount() == 6
     assert values() == ['', '20211213', '02', 'RF12', '07', '']
-    assert panel.message_lbl.text() == 'Found in 1 of the 2 names'
+    assert panel.message_lbl.text().startswith('Found in 1 of the 2 names. In the string, delete')
     # Values depend on the snippet, and nothing is saved yet
     ui.next_seg()
     assert values() == ['', '-', '-', '-', '-', ''] and ui._vb.name_pattern is None
@@ -362,6 +362,23 @@ def test_names_panel(qtbot, ui, segment, write_json, errors):
     assert panel.text().startswith('string\tDDDDDDDD_SS_TT_AAAA')
     ui.close_file()
     assert panel.isHidden()
+
+
+def test_the_name_to_fill_is_the_one_of_the_current_snippet(ui, segment, write_json):
+    names = ['20211213_a', '20211214_b', '20211215_c']
+    ui.open_file(write_json({'segments': [segment(n, files=[f'{n}.avi']) for n in names]}))
+    table = ui.names_panel.table
+    for _ in names:
+        assert table.item(0, 1).text() == ui.c_seg.uid
+        ui.next_seg()
+    # The value is displayed at once
+    table.item(0, 1).setText('DDDDDDDD' + ui.c_seg.uid[8:])
+    table.item(1, 1).setText('DDDDDDDD')
+    assert table.item(1, 2).text() == ui.c_seg.uid[:8]
+    # Not replaced once it was changed
+    text = ui.names_panel.text()
+    ui.prev_seg()
+    assert ui.names_panel.text() == text and table.item(1, 2).text() == '-'
 
 
 def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):

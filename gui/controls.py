@@ -669,7 +669,7 @@ class NamePatternDialog(QtWidgets.QDialog):
             n_found = sum(values is not None for _, values in rows)
             message = self.pattern.describe_matches(n_found, len(rows))
             if 0 < n_found < len(rows):
-                message += '. The fields of the other ones will be empty'
+                message += '. Otherwise, the fields of the other names will be empty'
             if n_found == 0:
                 self.pattern = None
         if len(rows) > self.MAX_ROWS:
@@ -698,6 +698,7 @@ class NameTable(QtWidgets.QTableWidget):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(0, 3, parent)
         self.setHorizontalHeaderLabels(['Field', 'Letters', 'This snippet'])
+        self.setWordWrap(False)  # Otherwise, long names are cut at the first separator
         self.verticalHeader().hide()
         self.verticalHeader().setDefaultSectionSize(self.fontMetrics().height() + 8)
         self.verticalHeader().setMinimumSectionSize(self.fontMetrics().height() + 8)
@@ -838,13 +839,18 @@ class NamePanel(QtWidgets.QWidget):
     def set_names(self, names: List[SnippetNames], text: str, saved: bool):
         "Names of all the snippets, and table. saved: it is the one of the annotation file"
         self.names = names
+        self.name = names[0]
         self._saved = text if saved else ''
         self.table.set_text(text)
 
     def show_name(self, name: SnippetNames):
-        "Name of the current snippet"
+        "Name of the current snippet. It is also the text to fill, until the user changes it"
+        is_unchanged = self.text() == first_text(self.name.snippet)
         self.name = name
-        self.update_values()
+        if is_unchanged:
+            self.table.set_text(first_text(name.snippet))
+        else:
+            self.update_values()
 
     def text(self) -> str:
         return self.table.text()
