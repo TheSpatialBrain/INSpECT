@@ -19,6 +19,7 @@ class VideoReader(QtCore.QObject):
     # Index of the camera, and its image as an array of shape (height, width, 3)
     frame_ready = QtCore.Signal(int, object)
     read_error = QtCore.Signal(str)
+    playing_changed = QtCore.Signal(bool)
 
     def __init__(self, interval: int = 30) -> None:
         super().__init__()
@@ -88,9 +89,12 @@ class VideoReader(QtCore.QObject):
     def start(self):
         if self.n_frames > 0:
             self._timer.start()
+            self.playing_changed.emit(True)
 
     def stop(self):
-        self._timer.stop()
+        if self.playing:
+            self._timer.stop()
+            self.playing_changed.emit(False)
 
     def change_speed(self, interval: int):
         "Set the time between two frames, in ms. Does not start the video if it is stopped."

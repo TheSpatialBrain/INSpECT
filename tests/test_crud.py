@@ -2,15 +2,7 @@ import json
 import os
 import pytest
 from core import crud
-from core.models import Annotation, Category, Frames, Segment, VideoBase
-
-
-@pytest.fixture
-def make_vb(segment):
-    def _make(*annotations):
-        segs = [segment(uid=str(i), annotations=a) for i, a in enumerate(annotations)]
-        return VideoBase.model_validate({'segments': segs})
-    return _make
+from core.models import Annotation, Category, Frames, Segment
 
 
 @pytest.fixture

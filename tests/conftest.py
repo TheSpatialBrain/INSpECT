@@ -3,6 +3,7 @@ import os
 import av
 import numpy as np
 import pytest
+from core.models import VideoBase
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -66,3 +67,11 @@ def write_json(tmp_path):
         path.write_text(json.dumps(content), encoding='utf-8')
         return str(path)
     return _write
+
+
+@pytest.fixture
+def make_vb(segment):
+    def _make(*annotations):
+        segs = [segment(uid=str(i), annotations=a) for i, a in enumerate(annotations)]
+        return VideoBase.model_validate({'segments': segs})
+    return _make
