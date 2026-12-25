@@ -7,7 +7,7 @@ Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the art
 
 This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
-INSpECT helps you browse through a collection of short video scenes, filmed by one or several cameras, and lets you describe what happens in each of them by checking boxes. It was developed to help annotate segments clustered by [DISSeCT](https://github.com/TheSpatialBrain/DISSeCT-imu-python), and syllable instances isolated by [Keypoint MoSeq](https://github.com/dattalab/keypoint-moseq).
+INSpECT helps you browse through a collection of short video scenes, filmed by one or several cameras, and lets you describe what happens in each of them by selecting labels. It was developed to help annotate segments clustered by [DISSeCT](https://github.com/TheSpatialBrain/DISSeCT-imu-python), and syllable instances isolated by [Keypoint MoSeq](https://github.com/dattalab/keypoint-moseq).
 
 ![INSpECT in use: selecting labels, zooming, displaying all the cameras and changing snippet](INSpECT_ui.gif)
 
@@ -375,7 +375,7 @@ The file is saved in the [history](#history) before each deletion. If you delete
 
 ## <a name="annotation_file"></a> Annotation file
 
-The annotation file contains the labels of the project, the list of the snippets, and the annotations of all the users. INSpECT saves it each time a label is checked or unchecked.
+The annotation file contains the labels of the project, the list of the snippets, and the annotations of all the users. INSpECT saves it each time a label is selected or unselected.
 
 ### <a name="history"></a> History
 
