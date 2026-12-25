@@ -44,7 +44,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - The size of the videos can be changed.
 - The number of labeled snippets, and the order in which snippets are shown, depend on the current user.
 - Labels and categories can be moved in `Edit labels`.
-- Information such as the date or the subject can be read from the names of the videos, whatever their pattern.
+- Information such as the date or the subject can be read from the names of the snippets, whatever their pattern.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
