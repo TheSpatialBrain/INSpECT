@@ -16,6 +16,8 @@ from core.snippets import (InconsistentNames, Snippets, camera_names, choose_sni
                            default_annotation_path, describe, guess_snippets, read_snippets,
                            update_from_snippets, write_annotation_file)
 from core.models import Category, Segment, VideoBase, normalize_user
+from core.name_pattern import (NamePattern, apply_pattern, describe_unmatched, read_new_segments,
+                               segment_name)
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 
@@ -184,6 +186,8 @@ class UI(QtWidgets.QMainWindow):
                                  self.choose_filter)
         self.update_action = add(menu, '&Update from a snippets folder...', 'Ctrl+U',
                                  self.update_file)
+        self.names_action = add(menu, 'Read &information from the names...', 'Ctrl+J',
+                                self.read_names)
         self.restore_action = add(menu, '&Restore a previous version...', 'Ctrl+R',
                                   self.restore_file)
         menu = menu_bar.addMenu('&Help')
@@ -201,6 +205,7 @@ class UI(QtWidgets.QMainWindow):
         self.filter_action.setEnabled(has_labels and has_file)
         self.shortcuts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
+        self.names_action.setEnabled(has_file)
         self.restore_action.setEnabled(has_file)
         self.player.setEnabled(has_file)
         self.nav.setEnabled(has_file)
@@ -487,6 +492,9 @@ class UI(QtWidgets.QMainWindow):
             self.show_error('Can not create the annotation file', e)
             return
         self.open_file(str(path))
+        if not any(seg.subject or seg.date or seg.session for seg in snippets):
+            log.info('To save the date, the subject... of each snippet, describe the names of your '
+                     'videos with "Tools > Read information from the names"')
 
     @Slot()
     def update_file(self):
@@ -507,6 +515,8 @@ class UI(QtWidgets.QMainWindow):
         except ValueError as e:
             self.show_error('Can not use this folder', e)
             return
+        if update.added:
+            self.read_new_names(self._vb.segments[n_before:])
         if update.added or update.moved:
             self._unsaved = True
             self._has_version = False  # To be able to go back to just before the update
@@ -517,6 +527,40 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
         if update.moved:
             self.display_segment()
+
+    @Slot()
+    def read_names(self):
+        "Let the user describe the names of the videos, and save the information that they contain"
+        if self._vb is None or not self.save_annotations():
+            return
+        try:
+            pattern = NamePattern(self._vb.name_pattern) if self._vb.name_pattern else None
+        except ValueError as e:  # The file was edited by hand
+            log.warning(f'The description of the names in this file is not valid. {e}')
+            pattern = None
+        segments = self._vb.segments
+        dialog = ctrl.NamePatternDialog([segment_name(seg) for seg in segments], pattern, self)
+        if dialog.exec():
+            unmatched = apply_pattern(self._vb, dialog.pattern)
+            self._unsaved = True
+            self._has_version = False  # To be able to cancel
+            self.save_annotations()
+            log.info(f'Information read from {len(segments) - len(unmatched)} of the '
+                     f'{len(segments)} names: {", ".join(dialog.pattern.codes)}')
+            if unmatched:
+                log.warning(describe_unmatched(dialog.pattern, unmatched, len(segments)))
+        dialog.deleteLater()
+
+    def read_new_names(self, segments: List[Segment]):
+        "Same thing for new snippets, if the names were already described"
+        try:
+            unmatched = read_new_segments(self._vb, segments)
+        except ValueError as e:
+            log.warning(f'The description of the names in this file is not valid. {e}')
+            return
+        if unmatched:
+            pattern = NamePattern(self._vb.name_pattern)
+            log.warning(describe_unmatched(pattern, unmatched, len(segments)))
 
     @Slot()
     def restore_file(self):

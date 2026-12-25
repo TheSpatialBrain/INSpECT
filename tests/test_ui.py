@@ -10,9 +10,10 @@ from core import about, crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
+from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, LabelEditor,
-                          ShortcutDialog, VideoTab, best_grid, simplify_key)
+                          NamePatternDialog, ShortcutDialog, VideoTab, best_grid, simplify_key)
 from gui.ui import UI, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -248,6 +249,86 @@ def test_dragging_labels(qtbot):
     tree.move_to(a1, 2)
     tree.move_to(b, 0)
     assert moves == [('a', 'a1', 2), ('b', '', 0)]
+
+
+NAMES_TABLE = 'string\tDDDDDDDD_SS_TT_AAAA\ndate\tDDDDDDDD\nsession\tSS\ntrial\tTT\nsubject\tAAAA'
+
+
+def use_names_dialog(ui, monkeypatch, text, accept=True):
+    "Type a table in the dialog, and return it"
+    dialogs = []
+
+    def fake_exec(dialog):
+        dialogs.append((dialog, dialog.text_edit.toPlainText()))
+        dialog.text_edit.setPlainText(text)
+        dialogs.append([[dialog.table.item(row, column).text() for column in
+                         range(dialog.table.columnCount())]
+                        for row in range(dialog.table.rowCount())])
+        dialogs.append((dialog.apply_btn.isEnabled(), dialog.message_lbl.text()))
+        return accept and dialog.apply_btn.isEnabled()
+    monkeypatch.setattr(NamePatternDialog, 'exec', fake_exec)
+    ui.names_action.trigger()
+    (_, initial), rows, (enabled, message) = dialogs
+    return initial, rows, enabled, message
+
+
+def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
+    files = {'a': '20211213_02_07_RF12-cam_1.avi', 'b': '20211214_03_01_RF13-cam_1.avi',
+             'c': 'other.avi'}
+    ui.open_file(write_json({'segments': [segment(k, files=[f]) for k, f in files.items()]}))
+    errors.clear()
+
+    def content():
+        return json.loads(Path(ui.c_path).read_text())
+    before = content()
+    # Nothing is saved without a valid table that matches some of the names
+    for text, expected in [('', 'no "string" line'), ('string XX_YY\nx XX', '0 of the 3 names')]:
+        initial, _, enabled, message = use_names_dialog(ui, monkeypatch, text)
+        assert initial.startswith('string\t20211213_02_07_RF12-cam_1\ndate\t\n')
+        assert not enabled and expected in message
+    use_names_dialog(ui, monkeypatch, NAMES_TABLE, accept=False)
+    assert content() == before
+    _, rows, enabled, message = use_names_dialog(ui, monkeypatch, NAMES_TABLE)
+    assert enabled and message.startswith('Found in 2 of the 3 names. The fields')
+    assert rows[0] == ['other', '-', '-', '-', '-']  # Problems first
+    assert rows[1] == ['20211213_02_07_RF12-cam_1', '20211213', '02', '07', 'RF12']
+    after = content()
+    keys = ('date', 'session', 'trial', 'subject')
+    assert [[seg[k] for k in keys] for seg in after['segments']] == [
+        ['20211213', '02', '07', 'RF12'], ['20211214', '03', '01', 'RF13'], ['', '', '', '']]
+    assert after['name_pattern']['string'] == 'DDDDDDDD_SS_TT_AAAA'
+    console = ui.console.toPlainText()
+    assert 'was not found in 1 of the 3 names' in console and '- other' in console
+    assert len(crud.list_versions(ui.c_path)) == 1
+    # Can be changed. Fields that are not used anymore are removed
+    initial, *_ = use_names_dialog(ui, monkeypatch, 'string DDDDDDDD_BB\ndate DDDDDDDD\nbox BB')
+    assert initial == NAMES_TABLE
+    first = content()['segments'][0]
+    assert first['box'] == '02' and 'trial' not in first and first['subject'] == ''
+    ui.open_file(str(ui.c_path))
+    assert ui._vb.name_pattern == {'string': 'DDDDDDDD_BB', 'date': 'DDDDDDDD', 'box': 'BB'}
+    assert errors == [] or all('not' in str(e) for e in errors)  # Missing videos
+
+
+def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    for name in ('m1_s01', 'm2_s01'):
+        make_video(folder / f'{name}.avi', 0)
+    ui.set_categories([Category(name='move', labels=['walk'])])
+    path = write_annotation_file(read_snippets(folder, n_cameras=1), ui.categories,
+                                 tmp_path / 'a.json')
+    ui.open_file(str(path))
+    use_names_dialog(ui, monkeypatch, 'string A+_sSS\nsubject A\nsession SS')
+    make_video(folder / 'mouse3_s02.avi', 0)
+    make_video(folder / 'wrong.avi', 0)
+    Box = QtWidgets.QMessageBox
+    monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)  # There is a single camera
+    choose_folder(ui, monkeypatch, folder, None)
+    segments = {seg.uid: (seg.subject, seg.session) for seg in ui._vb.segments}
+    assert segments == {'m1_s01': ('m1', '01'), 'm2_s01': ('m2', '01'),
+                        'mouse3_s02': ('mouse3', '02'), 'wrong': ('', '')}
+    assert 'was not found in 1 of the 2 names' in ui.console.toPlainText()
 
 
 def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
@@ -957,11 +1038,11 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
                  'Open an annotation file...', 'Quit'],
         'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
         'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
-                  'Restore a previous version...'],
+                  'Read information from the names...', 'Restore a previous version...'],
         'Help': ['INSpECT help', 'About INSpECT']}
     actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions]
-    assert len(set(shortcuts)) == len(actions) == 11  # Including one without shortcut
+    assert len(set(shortcuts)) == len(actions) == 12  # Including one without shortcut
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()

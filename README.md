@@ -176,6 +176,7 @@ The menu is at the top left of the window:
 | | Keyboard shortcuts | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
 | **Tools** | Filter snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
 | | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
+| | Read information from the names | `Ctrl+J` | [Save the date, the subject...](#name_pattern) of each snippet in the annotation file |
 | | Restore a previous version | `Ctrl+R` | [Go back in the history](#history) of the file which is open |
 | **Help** | INSpECT help | `F1` | Open this page |
 | | About INSpECT | | Version, authors, license and article to cite |
@@ -203,7 +204,29 @@ INSpECT guesses which part is the snippet and which part is the camera: it searc
 
 If the end of a name is `imu` (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
 
-If the names start like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty.
+If the names start like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty, and you can [describe your names](#name_pattern).
+
+### <a name="name_pattern"></a> Information in the names
+
+The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and use `Tools` > `Read information from the names`. Describe your names with a table, which can be typed or pasted from a spreadsheet. For example, for `20211213_02_07_RF12-cam_1.avi`:
+
+```
+string	DDDDDDDD_SS_TT_AAAA
+date	DDDDDDDD
+session	SS
+trial	TT
+subject	AAAA
+```
+
+* `string` is the text to look for in the names, in which each piece of information is replaced by letters. Only the useful part of the name is needed
+* The other lines are the fields, with any name you like, and the letters that represent them. Separate the columns with a tab or spaces
+* Each letter stands for one letter or digit: with `AAAA`, `RF12` is found but `RF012` is not. If the length can change, add `+`, which means "or more": `A+` finds both
+* `*` stands for anything, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
+* Everything else, such as `_`, has to be the same in the names
+
+The window displays what is found in each name while you type. If some names do not match, their fields are empty and a warning is displayed in the console. If none of them match, the table can not be used.
+
+Values are saved as they are written in the names. The table is also saved in the annotation file: it is used again for the snippets added by an [update](#update), and can be changed at any time.
 
 Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
 
@@ -361,7 +384,8 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 
 * `labels`: labels that are displayed in INSpECT, for each category. They do not depend on the annotations
 * `shortcuts`: for each user, keyboard key of the labels that have one
-* `subject`, `date`, `session`: animal, date and identifier of the recording
+* `name_pattern`: optional, how to [read the names of the videos](#name_pattern)
+* `subject`, `date`, `session`: animal, date and identifier of the recording. The segments can have other fields, read from the names
 * `uid`: unique name of the snippet: what the names of its videos have in common
 * `files`: one video per camera. Relative paths are searched for from the folder of the annotation file, then from `folder`, then from the current directory
 * `frames`: `end` is the number of frames, of the longest video if they are different. Not used by INSpECT, which always plays the entire videos
