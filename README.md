@@ -120,13 +120,29 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 
 1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Labeled / Total`, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not labeled yet
-3. Videos are played automatically, in a loop, at the speed at which they were recorded. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. Or, use the `Previous frame` and `Next frame` buttons, or `Ctrl` + left and right arrow keys (`Cmd` on macOS), to view them frame by frame
+3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the `Previous frame` and `Next frame` buttons, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
-5. Zoom on a part of the video with the mouse wheel. Drag the image to move it, and double-click to display the whole image again. The zoom is reset when you change snippet. In `All cameras`, double-click on a camera first
+5. Zoom on a part of the video with the mouse wheel, up to ×20: what is under the cursor stays in place. Then drag the image to move it, and double-click to display the whole image again. The zoom is displayed in the corner, and is reset when you change snippet. There is no zoom in `All cameras`: double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
 7. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys. A warning is displayed in the [console](#console) when there are no more snippets, or no more snippets that match the [filter](#filter)
 
 The limit between the videos and the controls below them can be moved, to change the size of the videos.
+
+### <a name="keys"></a> Keyboard and mouse
+
+| Action | Keyboard | Mouse |
+|---|---|---|
+| Play or pause | Space bar | ▶ or ❚❚ button |
+| Previous or next frame | `Ctrl` + left or right arrow | `Previous frame`, `Next frame` |
+| Previous or next snippet | Left or right arrow | `Previous snippet`, `Next snippet` |
+| Previous or next camera | `Page Up` or `Page Down`, `Ctrl+Shift+Tab` or `Ctrl+Tab` | Click on a tab |
+| A given camera | `Alt+1`, `Alt+2`... | Click on its tab, or double-click on it in `All cameras` |
+| Select or unselect a label | [The key that you chose](#shortcuts) | Click on the label |
+| Zoom | | Wheel |
+| Move the zoomed image | | Drag it |
+| Display the whole image | | Double-click on it |
+
+On macOS, use `Cmd` instead of `Ctrl`, except with `Tab`. The functions of the menu also [have shortcuts](#menu).
 
 If some videos of the annotation file are not found when it is opened, INSpECT displays a warning with their list. If they were moved, [update the file](#update).
 
@@ -159,6 +175,24 @@ The number of matching snippets is displayed while you choose. If there are none
 * If you unselect a label that is part of the filter, the snippet stays in the list until you apply a filter again
 * Click on `Remove filter` to go back to all the snippets
 
+### <a name="export"></a> Exporting the annotations
+
+The `File` menu exports the annotations of the **current user** to a spreadsheet (`.xlsx`), which can be opened with Excel or LibreOffice, or read by Python, R or Matlab. To export the ones of someone else, change the `Current user` first. All the snippets are exported, even if there is a [filter](#filter).
+
+`Export annotations`: one row per snippet, and one column per label, with 1 if the label is selected and 0 otherwise. If there is information [read from the names](#name_pattern), it is placed before the labels:
+
+| snippet | subject | session | Rearing - Initiation | Rearing - Rearing_up | Locomotion - Walking |
+|---|---|---|---|---|---|
+| 20211213_02_RF12-cam_ | RF12 | 02 | 1 | 1 | 0 |
+| 20211214_01_RF13-cam_ | RF13 | 01 | 0 | 0 | 0 |
+
+If there are only 0 in a row, the snippet has no label: it may not have been annotated yet.
+
+`Export counts`: two sheets, with numbers of snippets and percentages of the total number of snippets.
+
+* `Labels`: snippets that have each label, alone or with other ones. A snippet with two labels is counted twice, so the sum can be more than 100%
+* `Combinations`: snippets that have exactly these labels, and no other one, e.g. `Rearing - Initiation + Rearing - Rearing_up`. Each snippet is counted once, including the ones without any label, so the sum is 100%
+
 ### Console
 
 INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder... Warnings are in orange, and errors in red. The text can be selected and copied, e.g. to report a problem.
@@ -172,6 +206,8 @@ The menu is at the top left of the window:
 | **File** | Import labels from a document | `Ctrl+I` | [Define the labels](#labels) of a new project |
 | | New annotation file | `Ctrl+N` | [Create an annotation file](#new_annotation_file) from a snippets folder, once there are labels |
 | | Open an annotation file | `Ctrl+O` | Continue a project |
+| | Export annotations | | [Save a table](#export) of the snippets and of their labels |
+| | Export counts | | [Count the snippets](#export) with each label, and each combination of labels |
 | | Quit | `Ctrl+Q` | |
 | **Edit** | Edit labels | `Ctrl+E` | [Add, rename, move or delete labels and categories](#label_edit) |
 | | Keyboard shortcuts | `Ctrl+K` | [Choose a key for each label](#shortcuts) |

@@ -344,6 +344,43 @@ class Grip(QtWidgets.QSplitterHandle):
         painter.drawRoundedRect(rect, thickness / 2, thickness / 2)
 
 
+class PlayButton(QtWidgets.QPushButton):
+    "Triangle to play the video, or two bars to pause it while it is playing"
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.playing = False
+        self.setFixedWidth(2 * self.sizeHint().height())
+        self.set_playing(False)
+
+    @Slot(bool)
+    def set_playing(self, playing: bool):
+        self.playing = playing
+        name = 'Pause' if playing else 'Play'
+        self.setToolTip(f'{name} (space bar)')
+        self.setAccessibleName(name)
+        self.update()
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(self.palette().buttonText())  # Gray if it is disabled
+        size = .5 * self.height()
+        area = QRectF(0, 0, .85 * size, size)
+        area.moveCenter(QRectF(self.rect()).center())
+        if self.playing:
+            bar = QRectF(area.topLeft(), QtCore.QSizeF(.35 * area.width(), size))
+            painter.drawRect(bar)
+            bar.moveRight(area.right())
+            painter.drawRect(bar)
+        else:
+            painter.drawPolygon(QtGui.QPolygonF([
+                area.topLeft(), QtCore.QPointF(area.right(), area.center().y()),
+                area.bottomLeft()]))
+
+
 class Player(QtWidgets.QWidget):
     play = Signal()
     stop = Signal()
@@ -359,8 +396,7 @@ class Player(QtWidgets.QWidget):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self._frame_rate: float = self.DEFAULT_FRAME_RATE
-        self.play_btn = QtWidgets.QPushButton('&Play')
-        self.stop_btn = QtWidgets.QPushButton('&Stop')
+        self.play_btn = PlayButton()
         self.speed_sl = QtWidgets.QSlider(QtCore.Qt.Horizontal)
         self.speed_sl.setRange(0, len(self.SPEEDS) - 1)
         self.speed_sl.setPageStep(1)
@@ -374,12 +410,13 @@ class Player(QtWidgets.QWidget):
         self.normal_speed_btn = QtWidgets.QPushButton('&Normal speed')
         self.prev_frame_btn = QtWidgets.QPushButton('Pre&vious frame')
         self.next_frame_btn = QtWidgets.QPushButton('Ne&xt frame')
+        for btn, key in ((self.prev_frame_btn, 'Ctrl+Left'), (self.next_frame_btn, 'Ctrl+Right')):
+            btn.setToolTip(QtGui.QKeySequence(key).toString(QtGui.QKeySequence.NativeText))
         # Otherwise the slider moves instead of changing segment with the arrow keys
         self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
         lyt.setContentsMargins(0, 0, 0, 0)
         lyt.addWidget(self.play_btn)
-        lyt.addWidget(self.stop_btn)
         lyt.addWidget(self.prev_frame_btn)
         lyt.addWidget(self.next_frame_btn)
         lyt.addStretch()
@@ -388,8 +425,7 @@ class Player(QtWidgets.QWidget):
         lyt.addWidget(self.speed_lbl)
         lyt.addWidget(self.normal_speed_btn)
 
-        self.play_btn.clicked.connect(self.play_clicked)
-        self.stop_btn.clicked.connect(self.stop_clicked)
+        self.play_btn.clicked.connect(self.toggle)
         self.prev_frame_btn.clicked.connect(self.prev_frame)
         self.next_frame_btn.clicked.connect(self.next_frame)
         self.speed_sl.valueChanged.connect(self.update_speed)
@@ -422,12 +458,9 @@ class Player(QtWidgets.QWidget):
         self.speed_adjusted.emit(self.interval)
 
     @Slot()
-    def play_clicked(self):
-        self.play.emit()
-
-    @Slot()
-    def stop_clicked(self):
-        self.stop.emit()
+    def toggle(self):
+        "Play, or pause if it is playing"
+        (self.stop if self.play_btn.playing else self.play).emit()
 
     @Slot()
     def prev_frame(self):

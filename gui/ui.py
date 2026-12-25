@@ -11,6 +11,7 @@ from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import about, crud
 from core.log import log
+from core.export import export_annotations, export_counts
 from core.label_import import DOCUMENT_SUFFIXES, read_labels
 from core.snippets import (InconsistentNames, Reading, default_annotation_path, find_videos,
                            guess_snippets, read_snippets, single_camera, update_from_snippets,
@@ -141,12 +142,15 @@ class UI(QtWidgets.QMainWindow):
         self.video_tabs.camera_changed.connect(self.change_camera)
         self.player.play.connect(self.video_reader.start)
         self.player.stop.connect(self.video_reader.stop)
+        self.video_reader.playing_changed.connect(self.player.play_btn.set_playing)
         self.player.prev.connect(self.video_reader.prev_frame)
         self.player.next.connect(self.video_reader.next_frame)
         self.player.speed_adjusted.connect(self.video_reader.change_speed)
         # Shortcuts
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Right), self, self.next_seg)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
+        play_shortcut = QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, self.player.toggle)
+        play_shortcut.setAutoRepeat(False)  # If the key is held down
         # Cmd on macOS
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Right'), self, self.player.next_frame)
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Left'), self, self.player.prev_frame)
@@ -183,6 +187,9 @@ class UI(QtWidgets.QMainWindow):
         self.new_action = add(menu, '&New annotation file...', 'Ctrl+N', self.new_file)
         self.open_action = add(menu, '&Open an annotation file...', 'Ctrl+O', self.choose_file)
         menu.addSeparator()
+        self.export_action = add(menu, 'Export &annotations...', None, self.export_annotations)
+        self.export_counts_action = add(menu, 'Export &counts...', None, self.export_counts)
+        menu.addSeparator()
         self.quit_action = add(menu, '&Quit', 'Ctrl+Q', self.close)
         menu = menu_bar.addMenu('&Edit')
         self.edit_labels_action = add(menu, '&Edit labels...', 'Ctrl+E', self.edit_labels)
@@ -211,6 +218,8 @@ class UI(QtWidgets.QMainWindow):
         self.edit_labels_action.setEnabled(has_labels)
         self.filter_action.setEnabled(has_labels and has_file)
         self.shortcuts_action.setEnabled(has_labels and has_file)
+        self.export_action.setEnabled(has_labels and has_file)
+        self.export_counts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.names_action.setEnabled(has_file)
         self.names_panel.setVisible(has_file)
@@ -558,6 +567,40 @@ class UI(QtWidgets.QMainWindow):
             self.display_segment()
         elif new_table:
             self.video_tabs.rename_cameras(self.cameras())
+
+    @Slot()
+    def export_annotations(self):
+        self.export('annotations', export_annotations)
+
+    @Slot()
+    def export_counts(self):
+        self.export('counts', export_counts)
+
+    def export(self, name: str, function: Callable[[VideoBase, str, Path], None]):
+        "Let the user choose a spreadsheet, and save the labels of the current user with a function"
+        if self._vb is None or not self.has_user('Only the labels of this user are exported.'):
+            return
+        # Users can have any name
+        user = ''.join(c if c.isalnum() or c in ' -_.' else '_' for c in self.user)
+        proposed = self.c_path.with_name(f'{self.c_path.stem}_{user}_{name}.xlsx')
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, f'Export the {name}', str(proposed), 'Spreadsheet (*.xlsx)')
+        if path == '':
+            return
+        # The dialog asks before replacing a file, but only knows about the name as typed
+        target = path if path.lower().endswith('.xlsx') else f'{path}.xlsx'
+        if target != path and Path(target).exists():
+            self.show_error(f'Can not export the {name}', f'{target} already exists')
+            return
+        try:
+            with wait_cursor():
+                function(self._vb, self.user, Path(target))
+        except (OSError, ValueError) as e:  # E.g. it is open in Excel
+            self.show_error(f'Can not export the {name}', e)
+            return
+        n_labeled = sum(self._vb.segments_labeled_by(self.user))
+        log.info(f'Exported the {name} of {self.user} ({n_labeled} / '
+                 f'{len(self._vb.segments)} snippets labeled): {target}')
 
     @Slot()
     def read_names(self):
