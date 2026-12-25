@@ -254,7 +254,14 @@ subject	AAAA
 * `string` is the text to look for in the name of the snippet, without the part which is specific to each camera. In this text, each piece of information is replaced by letters. Only the useful part of the name is needed. **Delete the parts that change from one snippet to another**, such as the numbers of the frames, or replace them by `*`: otherwise, only one name matches
 * The other lines are the fields, with any name you like, and the letters that represent them. Separate the columns with a tab or spaces
 * Each letter stands for one letter or digit: with `AAAA`, `RF12` is found but `RF012` is not. If the length can change, add `+`, which means "or more": `A+` finds both
-* `*` stands for anything, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
+* **Letters never stand for a separator** (`-`, `_`, a space, `.` or any other symbol), even with `+`. Write the separators in the `string` line, as they are in the names. A value that contains a separator has to be split into several fields:
+
+  | In the names | `string` | Fields |
+  |---|---|---|
+  | `2021-12-13_RF12` | `YYYY-MM-DD_AAAA` | `year`: `YYYY`, `month`: `MM`, `day`: `DD`, `subject`: `AAAA` |
+  | `20211213_RF-012` | `DDDDDDDD_LL-NNN` | `date`: `DDDDDDDD`, `line`: `LL`, `number`: `NNN` |
+
+* `*` stands for anything, including separators, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
 * Everything else, such as `_`, has to be the same in the names. This includes letters that are not in the other lines of the table
 
 The last column displays what is found in the name of the current snippet. Then click on `Apply to all snippets`. To see what is found in all the names, use `Help and preview`, or `Tools` > `Read information from the names`.
