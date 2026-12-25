@@ -206,9 +206,11 @@ If the end of a name is `imu` (e.g. `cam_imu`), it is the last tab. It can be us
 
 If the names start like the ones above (`YYYYMMDD_X-SUBJECT-NN-START-END`), the subject, date and session are also saved in the annotation file. Otherwise, these fields are empty, and you can [describe your names](#name_pattern).
 
+Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
+
 ### <a name="name_pattern"></a> Information in the names
 
-The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and use `Tools` > `Read information from the names`. Describe your names with a table, which can be typed or pasted from a spreadsheet. For example, for `20211213_02_07_RF12-cam_1.avi`:
+The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and unfold `Information from the names`, below the labels. Describe your names with the table, which can be typed, or pasted from a spreadsheet (click on a cell and press `Ctrl+V`). For example, for `20211213_02_07_RF12-cam_1.avi`:
 
 ```
 string	DDDDDDDD_SS_TT_AAAA
@@ -222,13 +224,13 @@ subject	AAAA
 * The other lines are the fields, with any name you like, and the letters that represent them. Separate the columns with a tab or spaces
 * Each letter stands for one letter or digit: with `AAAA`, `RF12` is found but `RF012` is not. If the length can change, add `+`, which means "or more": `A+` finds both
 * `*` stands for anything, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
-* Everything else, such as `_`, has to be the same in the names
+* Everything else, such as `_`, has to be the same in the names. This includes letters that are not in the other lines of the table
 
-The window displays what is found in each name while you type. If some names do not match, their fields are empty and a warning is displayed in the console. If none of them match, the table can not be used.
+The last column displays what is found in the name of the current snippet. Then click on `Apply to all snippets`. To see what is found in all the names, use `Help and preview`, or `Tools` > `Read information from the names`.
+
+If some names do not match, their fields are empty and a warning is displayed in the console. If none of them match, the table can not be used.
 
 Values are saved as they are written in the names. The table is also saved in the annotation file: it is used again for the snippets added by an [update](#update), and can be changed at any time.
-
-Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv` and `.webm`.
 
 ### <a name="new_annotation_file"></a> Creating an annotation file
 

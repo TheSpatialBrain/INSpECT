@@ -310,6 +310,59 @@ def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
     assert errors == [] or all('not' in str(e) for e in errors)  # Missing videos
 
 
+def test_names_panel(qtbot, ui, segment, write_json, errors):
+    names = {'a': '20211213_02_07_RF12-cam_1.avi', 'b': 'other.avi'}
+    panel, table = ui.names_panel, ui.names_panel.table
+    assert panel.isHidden()  # Until a file is open
+    ui.open_file(write_json({'segments': [segment(k, files=[f]) for k, f in names.items()],
+                             'shortcuts': {'me': {'move - walk': 'D'}}}))
+    errors.clear()
+    assert not panel.isHidden() and panel.content.isHidden()
+    panel.fold_btn.click()
+    assert not panel.content.isHidden() and not panel.apply_btn.isEnabled()
+    assert panel.text() == (
+        'string\t20211213_02_07_RF12-cam_1\ndate\t\nsession\t\nsubject\t')
+
+    def values():
+        return [table.item(row, 2).text() for row in range(table.rowCount())]
+    # Typing is not using the shortcuts
+    table.setFocus()
+    table.setCurrentCell(1, 1)
+    qtbot.keyClick(table, Qt.Key_D)
+    qtbot.keyClick(table, Qt.Key_Right)
+    assert ticked(ui) == [] and ui.c_seg.uid == 'a'
+    # A line can be added
+    for (row, column), text in {(0, 1): 'DDDDDDDD_SS_TT_AAAA', (1, 1): 'DDDDDDDD', (2, 1): 'SS',
+                                (3, 1): 'AAAA', (4, 0): 'trial', (4, 1): 'TT'}.items():
+        table.item(row, column).setText(text)
+    assert table.rowCount() == 6
+    assert values() == ['', '20211213', '02', 'RF12', '07', '']
+    assert panel.message_lbl.text() == 'Found in 1 of the 2 names'
+    # Values depend on the snippet, and nothing is saved yet
+    ui.next_seg()
+    assert values() == ['', '-', '-', '-', '-', ''] and ui._vb.name_pattern is None
+    panel.apply_btn.click()
+    first = json.loads(Path(ui.c_path).read_text())['segments'][0]
+    assert (first['trial'], first['subject']) == ('07', 'RF12')
+    assert panel.message_lbl.text().endswith(', saved') and not panel.apply_btn.isEnabled()
+    # Paste a table, or a single cell
+    table.paste('string\tDDDDDDDD_SS\r\nday\tDDDDDDDD\r\n')
+    assert panel.text() == 'string\tDDDDDDDD_SS\nday\tDDDDDDDD'
+    assert panel.message_lbl.text().endswith('0 of the 2 names. No field has these letters: SS')
+    table.item(0, 1).setText('DDDDDDDD_*')
+    assert panel.apply_btn.isEnabled()
+    table.setCurrentCell(1, 0)
+    table.paste('date\n')
+    qtbot.keyClick(table, Qt.Key_Delete)
+    assert panel.text() == 'string\tDDDDDDDD_*\n\tDDDDDDDD'
+    assert 'no field name' in panel.message_lbl.text() and not panel.apply_btn.isEnabled()
+    # The table of the file is displayed when it is opened
+    ui.open_file(str(ui.c_path))
+    assert panel.text().startswith('string\tDDDDDDDD_SS_TT_AAAA')
+    ui.close_file()
+    assert panel.isHidden()
+
+
 def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):
     folder = tmp_path / 'snippets'
     folder.mkdir()
