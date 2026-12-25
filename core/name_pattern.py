@@ -131,6 +131,9 @@ class NamePattern:
         text = f'Found in {n_found} of the {n_total} names'
         if n_found == 0 and self._undefined:
             text += f'. No field has these letters: {", ".join(self._undefined)}'
+        elif n_found < n_total:
+            text += ('. In the string, delete the parts that are not the same in all the names, or '
+                     'replace them by letters or *')
         return text
 
     def read(self, name: str) -> Optional[Dict[str, str]]:
