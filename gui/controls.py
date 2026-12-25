@@ -579,6 +579,122 @@ class NoLabels(QtWidgets.QWidget):
         self.setMinimumWidth(350)
 
 
+class LabelTree(QtWidgets.QTreeWidget):
+    """
+    Categories and their labels, that can be dragged to another position.
+
+    Labels stay in their category: the category is a part of their name in the annotations. The
+    tree does not change by itself, it only asks for it.
+    """
+    moved = Signal(str, str, int)  # Category, label (empty to move the category), new position
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.setExpandsOnDoubleClick(False)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(False)  # Replaced by a line, where the item can be dropped
+        self._line: Optional[int] = None
+        self._position: Optional[int] = None
+
+    @staticmethod
+    def names(item: Optional[QtWidgets.QTreeWidgetItem]) -> Tuple[str, str]:
+        "Category and label. The label is empty for a category, and both if there is no item"
+        if item is None:
+            return '', ''
+        if item.parent() is None:
+            return item.text(0), ''
+        return item.parent().text(0), item.text(0)
+
+    def siblings(self, item: QtWidgets.QTreeWidgetItem) -> List[QtWidgets.QTreeWidgetItem]:
+        "Items between which this one can be moved, including itself"
+        parent = item.parent() or self.invisibleRootItem()
+        return [parent.child(ix) for ix in range(parent.childCount())]
+
+    def position(self, item: QtWidgets.QTreeWidgetItem) -> int:
+        return self.siblings(item).index(item)
+
+    def move_by(self, item: QtWidgets.QTreeWidgetItem, step: int):
+        self.move_to(item, self.position(item) + step)
+
+    def move_to(self, item: QtWidgets.QTreeWidgetItem, position: int):
+        if position != self.position(item) and 0 <= position < len(self.siblings(item)):
+            self.moved.emit(*self.names(item), position)
+
+    def full_rect(self, item: QtWidgets.QTreeWidgetItem) -> QtCore.QRect:
+        "Including the labels of a category"
+        rect = self.visualItemRect(item)
+        if item.isExpanded() and item.childCount() > 0:
+            rect = rect.united(self.visualItemRect(item.child(item.childCount() - 1)))
+        return rect
+
+    def drop_target(self, item: QtWidgets.QTreeWidgetItem,
+                    pos: QtCore.QPoint) -> Tuple[Optional[int], Optional[int]]:
+        "New position of the item if it is dropped here, and height of the line. None if it can't"
+        parent = item.parent()
+        if parent is not None:
+            below = self.itemAt(pos)
+            if below is None:  # Under the last category
+                below = self.topLevelItem(self.topLevelItemCount() - 1)
+            if parent not in (below, below.parent()):
+                return None, None
+        siblings = self.siblings(item)
+        rects = [self.full_rect(sibling) for sibling in siblings]
+        n_before = sum(rect.center().y() < pos.y() for rect in rects)
+        line = rects[n_before].top() if n_before < len(rects) else rects[-1].bottom()
+        # The item leaves its place
+        return n_before - (n_before > siblings.index(item)), line
+
+    def startDrag(self, actions: QtCore.Qt.DropActions) -> None:
+        item = self.currentItem()
+        if item is None:
+            return
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(self.mimeData([item]))
+        drag.setPixmap(self.viewport().grab(self.visualItemRect(item)))
+        self._position = None
+        drag.exec(QtCore.Qt.MoveAction)
+        self.show_line(None)
+        # After the end of the drag, as all the items are replaced
+        if self._position is not None:
+            self.move_to(item, self._position)
+
+    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        event.setAccepted(event.source() is self)
+
+    def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:
+        super().dragMoveEvent(event)  # Scrolls near the edges
+        position, line = None, None
+        if event.source() is self:
+            position, line = self.drop_target(self.currentItem(), event.position().toPoint())
+        self.show_line(line)
+        event.setAccepted(position is not None)
+
+    def dragLeaveEvent(self, event: QtGui.QDragLeaveEvent) -> None:
+        super().dragLeaveEvent(event)
+        self.show_line(None)
+
+    def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        self.stopAutoScroll()
+        self.setState(self.State.NoState)
+        if event.source() is self:
+            self._position, _ = self.drop_target(self.currentItem(), event.position().toPoint())
+        event.setAccepted(self._position is not None)
+
+    def show_line(self, line: Optional[int]):
+        self._line = line
+        self.viewport().update()
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self._line is not None:
+            painter = QPainter(self.viewport())
+            painter.setPen(QtGui.QPen(self.palette().highlight().color(), 2))
+            y = max(self._line, 1)
+            painter.drawLine(0, y, self.viewport().width(), y)
+
+
 class LabelEditor(QtWidgets.QDialog):
     """
     List of the categories and labels, with buttons to change them.
@@ -591,30 +707,36 @@ class LabelEditor(QtWidgets.QDialog):
     rename_label = Signal(str, str, str)  # Category, old name, new name
     delete_category = Signal(str)
     delete_label = Signal(str, str)  # Category, label
+    move_category = Signal(str, int)  # Category, new position
+    move_label = Signal(str, str, int)  # Category, label, new position in the category
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Edit labels')
-        self.tree = QtWidgets.QTreeWidget(self)
-        self.tree.setHeaderHidden(True)
-        self.tree.setExpandsOnDoubleClick(False)
+        self.tree = LabelTree(self)
+        self.tree.moved.connect(self.item_moved)
         self.tree.currentItemChanged.connect(self.update_buttons)
         self.tree.itemDoubleClicked.connect(self.rename_clicked)
         info = QtWidgets.QLabel('Changes are applied immediately, to the labels and to the '
-                                'existing annotations.')
+                                'existing annotations. Drag a category or a label to move it.')
         info.setWordWrap(True)
         self.add_category_btn = QtWidgets.QPushButton('Add a &category...')
         self.add_label_btn = QtWidgets.QPushButton('Add a &label...')
         self.rename_btn = QtWidgets.QPushButton('&Rename...')
+        self.up_btn = QtWidgets.QPushButton('Move &up')
+        self.down_btn = QtWidgets.QPushButton('Move do&wn')
         self.delete_btn = QtWidgets.QPushButton('&Delete...')
         self.close_btn = QtWidgets.QPushButton('Close')
         self.add_category_btn.clicked.connect(self.add_category_clicked)
         self.add_label_btn.clicked.connect(self.add_label_clicked)
         self.rename_btn.clicked.connect(self.rename_clicked)
+        self.up_btn.clicked.connect(lambda: self.tree.move_by(self.tree.currentItem(), -1))
+        self.down_btn.clicked.connect(lambda: self.tree.move_by(self.tree.currentItem(), 1))
         self.delete_btn.clicked.connect(self.delete_clicked)
         self.close_btn.clicked.connect(self.accept)
         btn_lyt = QtWidgets.QVBoxLayout()
-        for btn in (self.add_category_btn, self.add_label_btn, self.rename_btn, self.delete_btn):
+        for btn in (self.add_category_btn, self.add_label_btn, self.rename_btn, self.up_btn,
+                    self.down_btn, self.delete_btn):
             btn.setAutoDefault(False)
             btn_lyt.addWidget(btn)
         btn_lyt.addStretch()
@@ -643,18 +765,24 @@ class LabelEditor(QtWidgets.QDialog):
 
     def selected(self) -> Tuple[str, str]:
         "Selected (category, label). The label is empty for a category, and both if there is none"
-        item = self.tree.currentItem()
-        if item is None:
-            return '', ''
-        if item.parent() is None:
-            return item.text(0), ''
-        return item.parent().text(0), item.text(0)
+        return self.tree.names(self.tree.currentItem())
 
     @Slot()
     def update_buttons(self):
         category, _ = self.selected()
         for btn in (self.add_label_btn, self.rename_btn, self.delete_btn):
             btn.setEnabled(category != '')
+        item = self.tree.currentItem()
+        self.up_btn.setEnabled(item is not None and self.tree.position(item) > 0)
+        self.down_btn.setEnabled(
+            item is not None and self.tree.position(item) < len(self.tree.siblings(item)) - 1)
+
+    @Slot(str, str, int)
+    def item_moved(self, category: str, label: str, position: int):
+        if label:
+            self.move_label.emit(category, label, position)
+        else:
+            self.move_category.emit(category, position)
 
     def ask_name(self, title: str, text: str, name: str = '') -> str:
         "Return an empty name if the user cancels, or does not change anything"
