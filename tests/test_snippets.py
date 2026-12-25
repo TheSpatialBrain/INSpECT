@@ -6,8 +6,8 @@ from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
 from core.models import Annotation, VideoBase
 from core.snippets import (InconsistentNames, Update, camera_names, describe,
-                           generate_annotation_file, guess_snippets, read_snippets, update_from_snippets,
-                           write_annotation_file)
+                           generate_annotation_file, guess_snippets, read_snippets,
+                           update_from_snippets, write_annotation_file)
 
 UIDS = ['20211213_AM-RF012-00-0275967-0276543-cam_', '20211214_PM-RF010-01-0148266-0148874-cam_']
 
