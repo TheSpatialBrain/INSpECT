@@ -48,6 +48,7 @@ class NamePattern:
         codes = sorted(self.codes.values(), key=len, reverse=True)
         names = {code: name for name, code in self.codes.items()}
         self._names: List[str] = []  # Of each group
+        self._undefined: List[str] = []
         regex = ''
         # The separator is captured by split: codes are at the odd positions
         found = '|'.join(self.code_regex(code) for code in codes)
@@ -58,6 +59,8 @@ class NamePattern:
                 regex += f'({CHARACTER}{{{len(code)}{at_least}}})'
                 self._names.append(names[code])
             else:
+                # Series of a same letter, for which the user has probably forgotten a line
+                self._undefined += [m[0] for m in re.finditer(r'([^\W\d_])\1+', part)]
                 regex += re.escape(part).replace(r'\*', '.*?')
         # A field at the edges has to be complete: no match rather than a part of it
         if self.string.startswith(tuple(codes)):
@@ -96,6 +99,8 @@ class NamePattern:
         "One line per row, with a tab or spaces between the two columns"
         table: Dict[str, str] = {}
         for line in text.splitlines():
+            if line.startswith('\t') and line.strip():
+                raise ValueError(f'"{line.strip()}" has no field name')
             line = line.strip()
             if not line:
                 continue
@@ -113,6 +118,12 @@ class NamePattern:
     def to_text(self) -> str:
         return '\n'.join(f'{name}\t{code}' for name, code in self.table().items())
 
+    def describe_matches(self, n_found: int, n_total: int) -> str:
+        text = f'Found in {n_found} of the {n_total} names'
+        if n_found == 0 and self._undefined:
+            text += f'. No field has these letters: {", ".join(self._undefined)}'
+        return text
+
     def read(self, name: str) -> Optional[Dict[str, str]]:
         "Value of each field, in the order of the table. None if the name does not match"
         match = self.regex.search(name)
@@ -120,6 +131,11 @@ class NamePattern:
             return None
         values = dict(zip(self._names, match.groups(), strict=True))
         return {name: values[name] for name in self.codes}
+
+
+def first_text(name: str) -> str:
+    "Table to fill, with a real name in which the information can be replaced"
+    return '\n'.join([f'{STRING}\t{name}', 'date\t', 'session\t', 'subject\t'])
 
 
 def segment_name(segment: Segment) -> str:

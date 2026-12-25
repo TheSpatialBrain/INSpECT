@@ -16,8 +16,8 @@ from core.snippets import (InconsistentNames, Snippets, camera_names, choose_sni
                            default_annotation_path, describe, guess_snippets, read_snippets,
                            update_from_snippets, write_annotation_file)
 from core.models import Category, Segment, VideoBase, normalize_user
-from core.name_pattern import (NamePattern, apply_pattern, describe_unmatched, read_new_segments,
-                               segment_name)
+from core.name_pattern import (NamePattern, apply_pattern, describe_unmatched, first_text,
+                               read_new_segments, segment_name)
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 
@@ -121,11 +121,15 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.names_panel = ctrl.NamePanel(self)
+        self.names_panel.applied.connect(self.apply_names)
+        self.names_panel.show_all.connect(self.read_names)
         self.nav = ctrl.Navigator(self)
         self.nav.previous.connect(self.prev_seg)
         self.nav.next.connect(self.next_seg)
         right_lyt.addWidget(self.no_labels, 1)
         right_lyt.addWidget(self._panel_area, 1)
+        right_lyt.addWidget(self.names_panel)
         right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
         splitter.setStretchFactor(0, 1)
@@ -206,6 +210,7 @@ class UI(QtWidgets.QMainWindow):
         self.shortcuts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.names_action.setEnabled(has_file)
+        self.names_panel.setVisible(has_file)
         self.restore_action.setEnabled(has_file)
         self.player.setEnabled(has_file)
         self.nav.setEnabled(has_file)
@@ -273,6 +278,7 @@ class UI(QtWidgets.QMainWindow):
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
         self.show_filter()
+        self.names_panel.show_name(segment_name(self.c_seg))
         self.display_segment()
 
     @Slot()
@@ -335,6 +341,7 @@ class UI(QtWidgets.QMainWindow):
         if not categories:
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
+        self.update_names_panel()
         self.seg_ix = 0
         self.player.set_normal_speed()
         # Start with the first camera, ready to be changed with the keyboard
@@ -494,7 +501,8 @@ class UI(QtWidgets.QMainWindow):
         self.open_file(str(path))
         if not any(seg.subject or seg.date or seg.session for seg in snippets):
             log.info('To save the date, the subject... of each snippet, describe the names of your '
-                     'videos with "Tools > Read information from the names"')
+                     'videos in the table below the labels')
+            self.names_panel.unfold(True)
 
     @Slot()
     def update_file(self):
@@ -517,6 +525,7 @@ class UI(QtWidgets.QMainWindow):
             return
         if update.added:
             self.read_new_names(self._vb.segments[n_before:])
+            self.update_names_panel()
         if update.added or update.moved:
             self._unsaved = True
             self._has_version = False  # To be able to go back to just before the update
@@ -533,23 +542,39 @@ class UI(QtWidgets.QMainWindow):
         "Let the user describe the names of the videos, and save the information that they contain"
         if self._vb is None or not self.save_annotations():
             return
-        try:
-            pattern = NamePattern(self._vb.name_pattern) if self._vb.name_pattern else None
-        except ValueError as e:  # The file was edited by hand
-            log.warning(f'The description of the names in this file is not valid. {e}')
-            pattern = None
-        segments = self._vb.segments
-        dialog = ctrl.NamePatternDialog([segment_name(seg) for seg in segments], pattern, self)
+        names = [segment_name(seg) for seg in self._vb.segments]
+        dialog = ctrl.NamePatternDialog(names, self.names_panel.text(), self)
         if dialog.exec():
-            unmatched = apply_pattern(self._vb, dialog.pattern)
-            self._unsaved = True
-            self._has_version = False  # To be able to cancel
-            self.save_annotations()
-            log.info(f'Information read from {len(segments) - len(unmatched)} of the '
-                     f'{len(segments)} names: {", ".join(dialog.pattern.codes)}')
-            if unmatched:
-                log.warning(describe_unmatched(dialog.pattern, unmatched, len(segments)))
+            self.apply_names(dialog.pattern)
         dialog.deleteLater()
+
+    @Slot(object)
+    def apply_names(self, pattern: NamePattern):
+        "Save the information found in the names of the videos"
+        if self._vb is None or not self.save_annotations():
+            return
+        segments = self._vb.segments
+        unmatched = apply_pattern(self._vb, pattern)
+        self._unsaved = True
+        self._has_version = False  # To be able to cancel
+        self.save_annotations()
+        log.info(f'Information read from {len(segments) - len(unmatched)} of the '
+                 f'{len(segments)} names: {", ".join(pattern.codes)}')
+        if unmatched:
+            log.warning(describe_unmatched(pattern, unmatched, len(segments)))
+        self.update_names_panel()
+        self.focus_cameras()  # The shortcuts of the labels can be used again
+
+    def update_names_panel(self):
+        "Display the table of the annotation file, or one to fill"
+        names = [segment_name(seg) for seg in self._vb.segments]
+        text, saved = first_text(names[0]), False
+        if self._vb.name_pattern:
+            try:
+                text, saved = NamePattern(self._vb.name_pattern).to_text(), True
+            except ValueError as e:  # The file was edited by hand
+                log.warning(f'The description of the names in this file is not valid. {e}')
+        self.names_panel.set_names(names, text, saved)
 
     def read_new_names(self, segments: List[Segment]):
         "Same thing for new snippets, if the names were already described"
