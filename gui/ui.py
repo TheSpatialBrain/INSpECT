@@ -44,6 +44,8 @@ class UI(QtWidgets.QMainWindow):
     opened, its own labels are used.
     """
 
+    SEEN_DELAY = 1000  # ms
+
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
         self.categories: List[Category] = []
@@ -54,6 +56,11 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         # Order of all the segments, and filter which leads to the current one
         self._full_order: np.ndarray = self._order
+        # The current snippet is marked as seen after a delay
+        self._seen_timer = QtCore.QTimer(self, singleShot=True, interval=self.SEEN_DELAY)
+        self._seen_timer.timeout.connect(self.snippet_seen)
+        self._was_displayed = False  # Long enough, but the user was not certain
+        self._is_active = False  # The user has done something with the current file
         self._order_user = ''  # User for whom the order was made
         self._filter: Optional[crud.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
@@ -122,8 +129,6 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.no_label_btn = ctrl.NoLabelButton(self)
-        self.no_label_btn.clicked.connect(self.mark_no_label)
         self.names_panel = ctrl.NamePanel(self)
         self.names_panel.applied.connect(self.apply_names)
         self.names_panel.show_all.connect(self.read_names)
@@ -132,10 +137,6 @@ class UI(QtWidgets.QMainWindow):
         self.nav.next.connect(self.next_seg)
         right_lyt.addWidget(self.no_labels, 1)
         right_lyt.addWidget(self._panel_area, 1)
-        no_label_lyt = QtWidgets.QHBoxLayout()  # Same margins as the other widgets
-        no_label_lyt.setContentsMargins(self.nav.layout().contentsMargins())
-        no_label_lyt.addWidget(self.no_label_btn)
-        right_lyt.addLayout(no_label_lyt)
         right_lyt.addWidget(self.names_panel)
         right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
@@ -157,8 +158,6 @@ class UI(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
         play_shortcut = QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, self.player.toggle)
         play_shortcut.setAutoRepeat(False)  # If the key is held down
-        QtGui.QShortcut(QtGui.QKeySequence(self.no_label_btn.SHORTCUT), self,
-                        self.no_label_btn.click)  # Does nothing if it is disabled
         # Cmd on macOS
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Right'), self, self.player.next_frame)
         QtGui.QShortcut(QtGui.QKeySequence('Ctrl+Left'), self, self.player.prev_frame)
@@ -231,7 +230,6 @@ class UI(QtWidgets.QMainWindow):
         self.update_action.setEnabled(has_file)
         self.names_action.setEnabled(has_file)
         self.names_panel.setVisible(has_file)
-        self.no_label_btn.setVisible(has_labels and has_file)
         self.restore_action.setEnabled(has_file)
         self.player.setEnabled(has_file)
         self.nav.setEnabled(has_file)
@@ -311,7 +309,12 @@ class UI(QtWidgets.QMainWindow):
         self.move_seg(1)
 
     def move_seg(self, step: int):
-        if self._vb is None or self.order_for_user():
+        if self._vb is None:
+            return
+        self._is_active = True
+        if self._was_displayed and self.user:
+            self.mark_seen()
+        if self.order_for_user():
             return
         if 0 <= self.seg_ix + step < len(self._order):
             self.seg_ix += step
@@ -359,6 +362,7 @@ class UI(QtWidgets.QMainWindow):
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
         self._has_version = False
+        self._is_active = False
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
         self.set_categories(categories)
         if not same_file:  # Otherwise, a previous version was restored
@@ -407,6 +411,8 @@ class UI(QtWidgets.QMainWindow):
         if not self.save_annotations():
             return False
         self._vb = None
+        self._seen_timer.stop()
+        self._was_displayed = False
         self.c_path = None
         self.forget_automatic_user()
         self._order = self._full_order = np.array([], dtype=int)
@@ -439,6 +445,31 @@ class UI(QtWidgets.QMainWindow):
         self.player.set_frame_rate(self.video_reader.frame_rate)
         self.statusBar().showMessage(' | '.join(errors))
         self.video_reader.start()
+        self.wait_before_seen()
+
+    def wait_before_seen(self):
+        "Snippets that are only displayed for an instant, e.g. to go to another one, are not seen"
+        self._was_displayed = False
+        self._seen_timer.start()
+
+    @Slot()
+    def snippet_seen(self):
+        """
+        The current snippet was displayed for long enough. If the user is not certain, i.e. still
+        being typed, or chosen by INSpECT and maybe not the right one, it is only marked as seen
+        when changing snippet.
+        """
+        if self._vb is None or self.video_reader.n_frames == 0:  # No video was found
+            return
+        self._was_displayed = True
+        is_certain = self._is_active or not self._automatic_user
+        if self.user and self.user == self._order_user and is_certain:
+            self.mark_seen()
+
+    def mark_seen(self):
+        self._was_displayed = False
+        if self.categories and crud.mark_seen(self.c_seg, self.user, self._now):
+            self.annotations_changed()
 
     @Slot(int)
     def change_camera(self, camera: int):
@@ -607,9 +638,9 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:  # E.g. it is open in Excel
             self.show_error(f'Can not export the {name}', e)
             return
-        n_annotated = sum(self._vb.segments_annotated_by(self.user))
-        log.info(f'Exported the {name} of {self.user} ({n_annotated} / '
-                 f'{len(self._vb.segments)} snippets annotated): {target}')
+        n_seen = sum(self._vb.segments_seen_by(self.user))
+        log.info(f'Exported the {name} of {self.user} ({n_seen} / {len(self._vb.segments)} '
+                 f'snippets seen): {target}')
 
     @Slot()
     def read_names(self):
@@ -678,11 +709,11 @@ class UI(QtWidgets.QMainWindow):
         choices = {}
         for version in reversed(crud.list_versions(self.c_path)):
             try:
-                annotated = crud.load_videobase(version).segments_have_annotations()
+                seen = crud.load_videobase(version).segments_have_annotations()
             except (OSError, ValueError):  # Damaged
                 continue
             date = crud.version_date(version).strftime('%Y-%m-%d %H:%M:%S')
-            text = f'{date}: {sum(annotated)} / {len(annotated)} snippets annotated'
+            text = f'{date}: {sum(seen)} / {len(seen)} snippets seen'
             while text in choices:  # Same second
                 text += ' '
             choices[text] = version
@@ -810,7 +841,7 @@ class UI(QtWidgets.QMainWindow):
 
     def order_for_user(self) -> bool:
         """
-        Show the snippets that are not annotated by the current user first, if the user has changed.
+        Show the snippets that the current user has not seen first, if the user has changed.
 
         The current snippet stays on display if it is one of them. Return True if it has changed.
         Not done for each letter of the name, as another snippet could be displayed each time.
@@ -819,14 +850,15 @@ class UI(QtWidgets.QMainWindow):
             return False
         self._order_user = self.user
         current = self._order[self._c_seg_ix]
-        annotated = self._vb.segments_annotated_by(self.user)
+        seen = self._vb.segments_seen_by(self.user)
         self._order = self._full_order = crud.create_order(self._vb, self.user)
-        if annotated[current] and not all(annotated):
+        if seen[current] and not all(seen):
             self.seg_ix = 0
             return True
         others = self._order[self._order != current]
         self._order = self._full_order = np.insert(others, 0, current)
         self._c_seg_ix = 0
+        self.wait_before_seen()
         return False
 
     @Slot()
@@ -850,24 +882,6 @@ class UI(QtWidgets.QMainWindow):
             full = crud.missing_categories(self.categories)
             labels = self.c_seg.user_labels(self.user)
             self.panel.set_checked([full.get(label, label) for label in labels])
-        self.show_no_label()
-
-    def show_no_label(self):
-        "Display if the current user marked the current segment as seen, without any label"
-        seg, can_annotate = self.c_seg, self.panel.isEnabled()
-        self.no_label_btn.set_state(can_annotate,
-                                    can_annotate and len(seg.user_labels(self.user)) > 0,
-                                    can_annotate and seg.is_seen_without_label(self.user))
-
-    @Slot(bool)
-    def mark_no_label(self, marked: bool):
-        if self.c_seg is None:
-            return
-        if marked:
-            crud.mark_no_label(self.c_seg, self.user, self._now)
-        else:
-            crud.unmark_no_label(self.c_seg, self.user)
-        self.annotations_changed()
 
     @Slot(str, bool)
     def new_annotation(self, label: str, checked: bool):
@@ -884,12 +898,15 @@ class UI(QtWidgets.QMainWindow):
         self._unsaved = True
         self.save_annotations()
         self.update_counts()
-        self.show_no_label()
 
     def update_counts(self):
-        "Number of snippets annotated by the current user, and list of the users"
-        n_annotated = sum(self._vb.segments_annotated_by(self.user)) if self.user else None
-        self.stats.set_counts(n_annotated, len(self._vb.segments))
+        "Number of snippets seen and labeled by the current user, and list of the users"
+        n_total = len(self._vb.segments)
+        if self.user:
+            self.stats.set_counts(n_total, sum(self._vb.segments_seen_by(self.user)),
+                                  sum(self._vb.segments_labeled_by(self.user)))
+        else:
+            self.stats.set_counts(n_total)
         self.user_cb.set_users(self._vb.get_users())
 
     def save_annotations(self) -> bool:

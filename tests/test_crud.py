@@ -140,6 +140,13 @@ def test_remove_annotation_from_all_sessions_of_the_user(make_vb):
                    ('you', 'd1', ['walk'])]).segments[0]
     crud.remove_annotation(seg, 'me', 'walk')
     assert content(seg) == [('me', 'd1', ['run']), ('you', 'd1', ['walk'])]
+    assert not seg.annotations[0].seen
+    # Without any label, only one session is kept
+    crud.create_annotation(seg, 'me', 'd2', 'walk')
+    crud.remove_annotation(seg, 'me', 'run')
+    crud.remove_annotation(seg, 'me', 'walk')
+    assert content(seg) == [('you', 'd1', ['walk']), ('me', 'd2', [])]
+    assert seg.annotations[1].seen
 
 
 # Labels
@@ -224,45 +231,39 @@ def test_rename_category_with_a_similar_name(make_vb):
     assert content(vb.segments[0])[0][2] == ['c - x', 'a - b - y', 'a - b - removed']
 
 
-def test_mark_no_label(make_vb):
+def test_mark_seen(make_vb):
     vb = make_vb([('me', 'd0', []), ('you', 'd', ['a - x'])], [])
     first, second = vb.segments
-    assert not first.is_annotated_by('me')  # An empty annotation of an old file is not a mark
-    old = first.model_dump()
-    crud.mark_no_label(first, 'Me', 'd1')
-    crud.mark_no_label(first, 'me', 'd2')  # Already done
+    # An empty annotation of an old file is not enough
+    assert not first.is_seen_by('me') and first.is_seen_by('you')
+    assert not crud.mark_seen(first, 'you', 'd1')  # Known from the labels
+    assert crud.mark_seen(first, 'Me', 'd1') and not crud.mark_seen(first, 'me', 'd2')
     assert content(first) == [('me', 'd0', []), ('you', 'd', ['a - x']), ('me', 'd1', [])]
-    assert first.is_seen_without_label('ME') and first.is_annotated_by('me')
-    assert not first.is_seen_without_label('you') and not second.is_annotated_by('me')
-    assert vb.segments_annotated_by('me') == [True, False]
-    # Only written if there is a mark
+    assert vb.segments_seen_by('ME') == [True, False] and not second.has_annotations()
+    assert vb.segments_labeled_by('me') == [False, False]
+    # Only written if needed
     dumped = first.model_dump()['annotations']
-    assert [an.get('no_label') for an in dumped] == [None, None, True]
+    assert [an.get('seen') for an in dumped] == [None, None, True]
     assert VideoBase.model_validate(vb.model_dump()) == vb
-    crud.unmark_no_label(first, 'you')
-    assert first.is_seen_without_label('me')
-    crud.unmark_no_label(first, 'me')
-    assert first.model_dump() == old
-    # Not at the same time as a label
-    crud.mark_no_label(first, 'me', 'd1')
+    # Still seen after adding and removing labels
     crud.create_annotation(first, 'me', 'd1', 'a - x')
-    assert not first.is_seen_without_label('me') and first.user_labels('me') == ['a - x']
-    with pytest.raises(ValueError):
-        crud.mark_no_label(first, 'me', 'd1')
+    assert first.user_labels('me') == ['a - x'] and len(first.annotations) == 3
     crud.remove_annotation(first, 'me', 'a - x')
-    assert not first.is_annotated_by('me')
+    crud.remove_annotation(first, 'you', 'a - x')
+    assert vb.segments_seen_by('me') == vb.segments_seen_by('you') == [True, False]
+    assert vb.segments_labeled_by('you') == [False, False]
 
 
-def test_filter_no_label(make_vb):
+def test_filter_seen(make_vb):
     vb = make_vb([('me', 'd', ['a - x'])], [], [('you', 'd', ['a - x'])])
-    crud.mark_no_label(vb.segments[2], 'me', 'd')
+    crud.mark_seen(vb.segments[2], 'me', 'd')
     categories = [Category(name='a', labels=['x'])]
 
     def matching(**conditions):
         label_filter = crud.LabelFilter(**conditions)
         assert not label_filter.is_empty() and label_filter.describe()
         return crud.filter_segments(vb, categories, 'me', label_filter)
-    assert matching(not_annotated=True) == [1] and matching(no_label=True) == [2]
+    assert matching(not_seen=True) == [1] and matching(no_label=True) == [2]
     assert matching(none_of=('a - x',)) == [1, 2]
 
 
@@ -349,12 +350,15 @@ def test_delete_label_and_category(categories, make_vb):
     crud.delete_label(categories, vb, 'move', 'walk')
     assert [c.labels for c in categories] == [['run'], ['groom', 'walk']]
     assert [content(s) for s in vb.segments] == [
-        [('me', 'd1', ['other - walk'])],
+        [('me', 'd1', ['other - walk']), ('you', 'd', [])],
         [('me', 'd1', ['move - run']), ('me', 'd2', ['other - groom'])]]
     assert crud.count_snippets(vb, ['other - walk', 'other - groom']) == 2
     crud.delete_category(categories, vb, 'other')
     assert [c.name for c in categories] == ['move']
-    assert [content(s) for s in vb.segments] == [[], [('me', 'd1', ['move - run'])]]
+    # The snippets were still seen
+    assert [content(s) for s in vb.segments] == [
+        [('me', 'd1', []), ('you', 'd', [])], [('me', 'd1', ['move - run'])]]
+    assert vb.segments_seen_by('you') == [True, False]
     with pytest.raises(ValueError):
         crud.delete_label(categories, vb, 'move', 'unknown')
     with pytest.raises(ValueError):
@@ -378,7 +382,7 @@ WALK, RUN, GROOM = 'move - walk', 'move - run', 'other - groom'
     ({'all_of': [GROOM], 'any_of': [WALK, RUN]}, [1],
      f'must have {GROOM}; must have at least one of {WALK}, {RUN}'),
     ({'all_of': [RUN]}, [], f'must have {RUN}'),
-    ({'not_annotated': True}, [3], 'not annotated yet')])
+    ({'not_seen': True}, [3], 'not seen yet')])
 def test_filter_segments(categories, make_vb, conditions, expected, description):
     vb = make_vb([('me', 'd', ['walk'])],
                  [('me', 'd1', [WALK]), ('me', 'd2', [GROOM])],

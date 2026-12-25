@@ -420,7 +420,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     editor.delete_btn.click()
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
-        [('me', ['move - run'])], [], [('you', ['other - groom'])]]
+        [('me', ['move - run']), ('you', [])], [('you', [])], [('you', ['other - groom'])]]
     assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
     assert editor.selected() == ('move', '')
     # Including the changes made just before, in the same session
@@ -437,7 +437,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     assert file_labels(ui) is None and ui.no_labels.isVisible() and errors == []
 
 
-def use_filter(ui, monkeypatch, all_of=(), any_of=(), none_of=(), not_annotated=False):
+def use_filter(ui, monkeypatch, all_of=(), any_of=(), none_of=(), not_seen=False):
     "Return the result displayed in the dialog, and whether the filter could be applied"
     result = []
 
@@ -448,8 +448,8 @@ def use_filter(ui, monkeypatch, all_of=(), any_of=(), none_of=(), not_annotated=
             dialog.condition_btns[condition].click()
             for label in labels:
                 dialog.labels[label].click()
-        if not_annotated:
-            dialog.not_annotated_cb.click()
+        if not_seen:
+            dialog.not_seen_cb.click()
         result.extend([dialog.result_lbl.text(), dialog.apply_btn.isEnabled()])
         return dialog.apply_btn.isEnabled()
     monkeypatch.setattr(FilterDialog, 'exec', fill)
@@ -496,7 +496,7 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     assert scroll(ui) == 'dc'
     use_filter(ui, monkeypatch, [walk], none_of=[groom])
     assert scroll(ui) == 'a'
-    use_filter(ui, monkeypatch, not_annotated=True)
+    use_filter(ui, monkeypatch, not_seen=True)
     assert scroll(ui) == 'd'
     use_filter(ui, monkeypatch, [walk])
     assert scroll(ui) == 'ab' and ui.stats.filter_lbl.text() == f'Filter: 2 / 2, must have {walk}'
@@ -506,7 +506,9 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     assert ui.c_seg.uid == 'a' and scroll(ui) == 'ab'
     ui.stats.filter_btn.click()
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
-    assert ui.stats.c_count_lbl.text() == '2 / 4 (2 more to go)' and errors == []
+    # A snippet has no label anymore, but was seen
+    assert ui.stats.c_count_lbl.text() == '3 / 4 (1 more to go)' and errors == []
+    assert ui.stats.labeled_lbl.text() == '2'
 
 
 def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
@@ -553,8 +555,8 @@ def test_filter_dialog(qtbot):
     dialog.labels[run].click()  # Cancel
     assert dialog.filter() == LabelFilter(all_of=(groom,), none_of=(walk,))
     assert dialog.description_lbl.text() == f'must have {groom}; must not have {walk}'
-    dialog.not_annotated_cb.click()
-    assert dialog.filter() == LabelFilter(not_annotated=True) and not dialog.area.isEnabled()
+    dialog.not_seen_cb.click()
+    assert dialog.filter() == LabelFilter(not_seen=True) and not dialog.area.isEnabled()
     dialog.clear_btn.click()
     assert dialog.filter().is_empty() and dialog.area.isEnabled()
     assert not dialog.apply_btn.isEnabled()
@@ -1069,7 +1071,7 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     rows = list(openpyxl.load_workbook(tmp_path / 'a.xlsx').active.values)
     column = rows[0].index(walk)
     assert [(row[0], row[column]) for row in rows[1:]] == [('a', 1), ('b', 0)]
-    assert 'Exported the annotations of me (1 / 2 snippets annotated)' in ui.console.toPlainText()
+    assert 'Exported the annotations of me (1 / 2 snippets seen)' in ui.console.toPlainText()
     assert errors == []
     # A file that was not displayed by the dialog is not replaced
     ui.export_counts_action.trigger()
@@ -1091,62 +1093,89 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     assert len(errors) == 3 and 'user name' in str(errors[2])
 
 
-def test_seen_without_label(qtbot, ui, segment, write_json, errors):
-    button, count = ui.no_label_btn, ui.stats.c_count_lbl
-    assert button.isHidden()
+def test_seen(ui, segment, write_json):
+    count, labeled = ui.stats.c_count_lbl, ui.stats.labeled_lbl
+    ui.open_file(write_json({'segments': [segment('a'), segment('b'), segment('c')]}))
+
+    def wait():
+        "Without really waiting"
+        assert ui._seen_timer.isActive()
+        ui._seen_timer.stop()
+        ui._seen_timer.timeout.emit()
+
+    def seen(user='me'):
+        segments = json.loads(Path(ui.c_path).read_text())['segments']
+        return [seg['uid'] for seg in segments for an in seg['annotations']
+                if an['user'] == user and an.get('seen')]
+    first = ui.c_seg.uid
+    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0'
+    wait()
+    assert seen() == [first] and count.text() == '1 / 3 (2 more to go)'
+    # Not if it is only displayed for an instant
+    ui.next_seg()
+    ui.next_seg()
+    assert seen() == [first]
+    # A label is enough, and the snippet is still seen without it
+    click(ui, 'walk')
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1'
+    click(ui, 'walk')
+    wait()
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0'
+    assert sorted(seen()) == sorted([first, ui.c_seg.uid])
+    # The other user, once the name is complete
+    ui.user_cb.lineEdit().setText('yo')
+    ui._seen_timer.start()
+    wait()
+    ui.user_cb.lineEdit().setText('you')
+    ui.user_entered()
+    assert seen('yo') == [] and count.text() == '0 / 3 (3 more to go)'
+    wait()
+    assert seen('you') == [ui.c_seg.uid]
+    # The snippets that were not seen come first
+    path, uid = ui.c_path, ui.c_seg.uid
+    ui.open_file(str(path))
+    assert ui.c_seg.uid != uid
+    ui.close_file()
+    assert not ui._seen_timer.isActive() and labeled.text() == ''
+
+
+def test_not_seen(ui, segment, write_json, tmp_path):
+    "By mistake"
+    def wait_and_read():
+        ui._seen_timer.timeout.emit()
+        return [an for seg in json.loads(Path(ui.c_path).read_text())['segments']
+                for an in seg['annotations'] if an.get('seen')]
+    # No user
     ui.user_cb.setEditText('')
     ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
-    assert not button.isHidden() and not button.isEnabled()  # No user
+    assert wait_and_read() == []
+    # The user was chosen by INSpECT, and has not done anything yet
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')],
+                             'shortcuts': {'marie': {'move - walk': 'W'}}}, 'marie.json'))
+    assert ui.user == 'marie' and wait_and_read() == []
+    ui.next_seg()  # The first one is now seen
+    ui._seen_timer.stop()
+    assert ui.stats.c_count_lbl.text() == '1 / 2 (1 more to go)'
+    assert [an['user'] for an in wait_and_read()] == ['marie', 'marie']
+    # The videos are missing
     ui.user_cb.setEditText('me')
-    assert button.isEnabled() and not button.isChecked()
-
-    def annotations(uid):
-        segments = json.loads(Path(ui.c_path).read_text())['segments']
-        return next(seg['annotations'] for seg in segments if seg['uid'] == uid)
-    uid = ui.c_seg.uid
-    button.click()
-    assert count.text() == '1 / 2 (1 more to go)' and button.isChecked()
-    assert [(an['user'], an['labels'], an['no_label']) for an in annotations(uid)] == [
-        ('me', [], True)]
-    # Another user, another snippet
-    ui.user_cb.setEditText('you')
-    assert not button.isChecked() and count.text() == '0 / 2 (2 more to go)'
-    ui.user_cb.setEditText('me')
-    assert button.isChecked()
-    ui.next_seg()
-    assert ui.c_seg.uid != uid and not button.isChecked()
-    # With the keyboard
-    ui.activateWindow()
-    qtbot.waitUntil(ui.isActiveWindow)
-    for marked in (True, False):
-        qtbot.keyClick(ui, Qt.Key_L, Qt.ControlModifier)
-        assert button.isChecked() == marked
-    assert annotations(ui.c_seg.uid) == []
-    # A label replaces the mark. The mark never replaces labels
-    ui.next_seg()
-    assert ui.c_seg.uid == uid and button.isChecked()
-    click(ui, 'walk')
-    assert not button.isChecked() and not button.isEnabled()
-    assert ticked(ui) == ['move - walk'] and count.text() == '1 / 2 (1 more to go)'
-    qtbot.keyClick(ui, Qt.Key_L, Qt.ControlModifier)
-    assert ticked(ui) == ['move - walk']
-    click(ui, 'walk')
-    assert button.isEnabled() and count.text() == '0 / 2 (2 more to go)' and errors == []
+    ui.open_file(write_json({'segments': [segment('a', files=['missing.avi'])]}, 'missing.json'))
+    assert wait_and_read() == []
 
 
 def test_filter_seen_without_label(qtbot, ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
-    ui.no_label_btn.click()
+    ui._seen_timer.timeout.emit()
     dialog = FilterDialog(ui.categories, lambda f: len(crud.filter_segments(
         ui._vb, ui.categories, 'me', f)))
     qtbot.addWidget(dialog)
-    dialog.not_annotated_cb.click()
+    dialog.not_seen_cb.click()
     dialog.no_label_cb.click()
     assert dialog.filter() == crud.LabelFilter(no_label=True) and dialog.apply_btn.isEnabled()
-    assert not dialog.not_annotated_cb.isChecked() and not dialog.area.isEnabled()
-    dialog.not_annotated_cb.click()
-    assert dialog.filter() == crud.LabelFilter(not_annotated=True)
-    dialog.not_annotated_cb.click()
+    assert not dialog.not_seen_cb.isChecked() and not dialog.area.isEnabled()
+    dialog.not_seen_cb.click()
+    assert dialog.filter() == crud.LabelFilter(not_seen=True)
+    dialog.not_seen_cb.click()
     assert dialog.filter().is_empty() and dialog.area.isEnabled()
 
 
@@ -1460,7 +1489,7 @@ def test_restore(ui, segment, write_json, monkeypatch, errors):
     ui.restore_action.trigger()
     assert ui.c_path == source and ticked(ui) == ['move - walk']
     assert saved(ui) == [('me', ['move - walk'])]
-    assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets annotated')
+    assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets seen')
     ui.restore_action.trigger()  # Cancel
     assert ticked(ui) == ['move - run'] and len(proposed[1]) == 2
     click(ui, 'groom')
@@ -1791,8 +1820,8 @@ def test_list_of_users(ui, qtbot, segment, write_json):
     assert ui.user_cb.currentText() == 'mari' and users(ui) == ['bob', 'marie', 'zoe']
     click(ui, 'groom')
     assert users(ui) == ['bob', 'mari', 'marie', 'zoe'] and ui.user == 'mari'
-    click(ui, 'groom')
-    assert users(ui) == ['bob', 'marie', 'zoe'] and ui.user == 'mari'
+    click(ui, 'groom')  # This user has still seen the snippet
+    assert users(ui) == ['bob', 'mari', 'marie', 'zoe'] and ui.user == 'mari'
     ui.close_file()
     assert users(ui) == [] and ui.user == 'mari'
 
