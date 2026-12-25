@@ -9,6 +9,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import LabelFilter
 from core.models import Category
+from core.name_pattern import STRING, NamePattern
 from core.video_reader import ALL_CAMERAS
 
 
@@ -577,6 +578,105 @@ class NoLabels(QtWidgets.QWidget):
             lyt.addSpacing(25)
         lyt.addStretch()
         self.setMinimumWidth(350)
+
+
+class NamePatternDialog(QtWidgets.QDialog):
+    """
+    Lets the user describe how to read information in the names of the videos, with a table. What
+    is found in the names is displayed while typing. If accepted, the result is in `pattern`.
+    """
+    MAX_ROWS = 100
+    HELP = (
+        'Describe the names of your videos, to save the date, the subject... of each snippet in '
+        'the annotation file. In the <b>string</b> line, replace each piece of information by '
+        'letters. Then give the letters of each field, separated by a tab. Fields can have any '
+        'name, and other lines can be added.<br><br>'
+        'Only the useful part of the name is needed. Each letter stands for one letter or digit. '
+        'Add <b>+</b> if there can be more, e.g. AA+, and use <b>*</b> for anything.')
+    EXAMPLE = ('string\tDDDDDDDD_SS_TT_AAAA\ndate\tDDDDDDDD\nsession\tSS\ntrial\tTT\n'
+               'subject\tAAAA')
+
+    def __init__(self, names: List[str], pattern: Optional[NamePattern] = None,
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Information from the names of the videos')
+        self.names = names
+        self.pattern: Optional[NamePattern] = None
+        help_lbl = QtWidgets.QLabel(self.HELP)
+        help_lbl.setWordWrap(True)
+        font = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
+        self.text_edit = QtWidgets.QPlainTextEdit()
+        self.example_edit = QtWidgets.QPlainTextEdit(self.EXAMPLE)
+        self.example_edit.setReadOnly(True)
+        self.example_edit.setEnabled(False)
+        for edit in (self.text_edit, self.example_edit):
+            edit.setFont(font)
+            edit.setTabStopDistance(10 * QtGui.QFontMetricsF(font).horizontalAdvance('0'))
+            edit.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+            edit.setMinimumHeight(8 * QtGui.QFontMetrics(font).lineSpacing())
+        self.message_lbl = QtWidgets.QLabel()
+        self.message_lbl.setTextFormat(QtCore.Qt.PlainText)
+        self.message_lbl.setWordWrap(True)
+        self.table = QtWidgets.QTableWidget()
+        self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.buttons = QtWidgets.QDialogButtonBox()
+        self.apply_btn = self.buttons.addButton('&Apply', QtWidgets.QDialogButtonBox.AcceptRole)
+        self.buttons.addButton('&Cancel', QtWidgets.QDialogButtonBox.RejectRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lyt = QtWidgets.QGridLayout(self)
+        lyt.addWidget(help_lbl, 0, 0, 1, 2)
+        lyt.addWidget(QtWidgets.QLabel('Your names:'), 1, 0)
+        lyt.addWidget(QtWidgets.QLabel('Example, for 20211213_02_07_RF12:'), 1, 1)
+        lyt.addWidget(self.text_edit, 2, 0)
+        lyt.addWidget(self.example_edit, 2, 1)
+        lyt.addWidget(self.message_lbl, 3, 0, 1, 2)
+        lyt.addWidget(self.table, 4, 0, 1, 2)
+        lyt.addWidget(self.buttons, 5, 0, 1, 2)
+        lyt.setColumnStretch(0, 3)
+        lyt.setColumnStretch(1, 2)
+        lyt.setRowStretch(4, 1)
+        self.resize(900, 700)
+        self.text_edit.textChanged.connect(self.update_preview)
+        # Start from a real name, in which the information can be replaced
+        self.text_edit.setPlainText(pattern.to_text() if pattern is not None else
+                                    f'{STRING}\t{names[0]}\ndate\t\nsession\t\nsubject\t')
+
+    @Slot()
+    def update_preview(self):
+        "Read the names with the current text. The ones that do not match come first"
+        fields: List[str] = []
+        try:
+            self.pattern = NamePattern.from_text(self.text_edit.toPlainText())
+        except ValueError as e:
+            self.pattern = None
+            rows = [(name, None) for name in self.names]
+            message = str(e)
+        else:
+            fields = list(self.pattern.codes)
+            rows = [(name, self.pattern.read(name)) for name in self.names]
+            rows.sort(key=lambda row: row[1] is not None)
+            n_found = sum(values is not None for _, values in rows)
+            message = f'Found in {n_found} of the {len(rows)} names'
+            if 0 < n_found < len(rows):
+                message += '. The fields of the other ones will be empty'
+            if n_found == 0:
+                self.pattern = None
+        if len(rows) > self.MAX_ROWS:
+            message += f' (the first {self.MAX_ROWS} are displayed)'
+        self.message_lbl.setText(message)
+        self.apply_btn.setEnabled(self.pattern is not None)
+        rows = rows[:self.MAX_ROWS]
+        self.table.clear()
+        self.table.setRowCount(len(rows))
+        self.table.setColumnCount(1 + len(fields))
+        self.table.setHorizontalHeaderLabels(['Name', *fields])
+        for ix, (name, values) in enumerate(rows):
+            texts = [name, *(values[field] if values else '-' for field in fields)]
+            for column, text in enumerate(texts):
+                self.table.setItem(ix, column, QtWidgets.QTableWidgetItem(text))
+        self.table.resizeColumnsToContents()
 
 
 class LabelTree(QtWidgets.QTreeWidget):
