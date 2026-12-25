@@ -1,23 +1,23 @@
 import argparse
 import platform
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Callable, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import about, crud
 from core.log import log
 from core.label_import import DOCUMENT_SUFFIXES, read_labels
-from core.snippets import (InconsistentNames, Snippets, camera_names, choose_snippets,
-                           default_annotation_path, describe, guess_snippets, read_snippets,
-                           update_from_snippets, write_annotation_file)
+from core.snippets import (InconsistentNames, Reading, default_annotation_path, find_videos,
+                           guess_snippets, read_snippets, single_camera, update_from_snippets,
+                           write_annotation_file)
 from core.models import Category, Segment, VideoBase, normalize_user
-from core.name_pattern import (NamePattern, apply_pattern, describe_unmatched, first_text,
-                               read_new_segments, segment_name)
+from core.name_pattern import (CAMERA, NamePattern, apply_pattern, describe_unmatched, first_text,
+                               read_fields, read_new_segments, segment_cameras, segment_names)
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 
@@ -278,7 +278,7 @@ class UI(QtWidgets.QMainWindow):
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
         self.show_filter()
-        self.names_panel.show_name(segment_name(self.c_seg))
+        self.names_panel.show_name(segment_names(self.c_seg))
         self.display_segment()
 
     @Slot()
@@ -404,7 +404,7 @@ class UI(QtWidgets.QMainWindow):
                 paths.append(None)
                 errors.append(str(e))
         self.video_reader.close()
-        self.video_tabs.set_cameras(camera_names(seg.files))
+        self.video_tabs.set_cameras(self.cameras())
         for error in self.video_reader.open(paths):
             log.warning(f'Can not read {error}')
         self.player.set_frame_rate(self.video_reader.frame_rate)
@@ -415,10 +415,12 @@ class UI(QtWidgets.QMainWindow):
     def change_camera(self, camera: int):
         self.video_reader.camera = camera
 
-    def choose_snippets(self) -> Optional[Tuple[Path, Snippets]]:
+    def choose_snippets(self, table: Optional[Dict[str, str]] = None
+                        ) -> Optional[Tuple[Path, Reading, Optional[NamePattern]]]:
         """
         Let the user choose a snippets folder, and confirm how the names of the videos are read.
-        Return the folder and its content, or None if it is not valid or cancelled.
+        Return None if it is not valid or cancelled. There is a pattern if the user described the
+        names. table: the one of the current file, to read the new snippets like the other ones.
         """
         folder = QtWidgets.QFileDialog.getExistingDirectory(
             self, 'Choose a snippets folder', self._cwd)
@@ -426,35 +428,34 @@ class UI(QtWidgets.QMainWindow):
             return None
         try:
             with wait_cursor():
-                guesses = guess_snippets(folder)
+                names = list(find_videos(Path(folder).resolve()))
+                readings = [Reading(guess) for guess in guess_snippets(folder)]
         except InconsistentNames as e:
             log.warning(e)
-            answer = QtWidgets.QMessageBox.question(
-                self, 'Inconsistent names',
-                f'{e}\n\nDo all the videos come from a single camera? In this case, each video is '
-                'a snippet, and the folder can be used.',
-                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
-            if answer == QtWidgets.QMessageBox.Yes:
-                return Path(folder), choose_snippets(Path(folder), n_cameras=1)
-            return None
+            single = Reading(single_camera(names))
+            # Nothing is chosen for the user if there is no good guess
+            readings = [e.closest, single] if e.closest else [single]
+            text = '' if e.closest else first_text(min(names), with_camera=True)
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return None
-        choices = [describe(guess) for guess in guesses]
-        choice, accepted = QtWidgets.QInputDialog.getItem(
-            self, 'Content of the folder',
-            'Is this correct? Otherwise, choose another possibility.\n\n'
-            f'First snippet: {next(iter(guesses[0]))}', choices, 0, False)
-        if not accepted:
-            return None
-        return Path(folder), guesses[choices.index(choice)]
+        else:
+            text = ''
+        if table and CAMERA in table:
+            with suppress(ValueError):
+                text = NamePattern(table).to_text()
+        dialog = ctrl.SnippetsDialog(names, readings, text, self)
+        accepted = dialog.exec()
+        reading, pattern = dialog.reading, dialog.pattern
+        dialog.deleteLater()
+        return (Path(folder), reading, pattern) if accepted else None
 
-    def read_folder(self, folder: Path, names: Snippets) -> Optional[List[Segment]]:
+    def read_folder(self, folder: Path, reading: Reading) -> Optional[List[Segment]]:
         "Read the snippets of a folder. Return None if they are not valid or if the user cancels."
         warnings: List[str] = []
         try:
             with wait_cursor():
-                snippets = read_snippets(folder, snippets=names, warnings=warnings)
+                snippets = read_snippets(folder, snippets=reading.snippets, warnings=warnings)
         except (OSError, ValueError) as e:
             self.show_error('Can not use this folder', e)
             return None
@@ -481,8 +482,8 @@ class UI(QtWidgets.QMainWindow):
         chosen = self.choose_snippets()
         if chosen is None:
             return
-        folder, names = chosen
-        snippets = self.read_folder(folder, names)
+        folder, reading, pattern = chosen
+        snippets = self.read_folder(folder, reading)
         if snippets is None:
             return
         target, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -490,16 +491,20 @@ class UI(QtWidgets.QMainWindow):
             str(default_annotation_path(folder)), 'JSON files (*.json)')
         if target == '':
             return
+        unmatched = read_fields(snippets, pattern) if pattern is not None else []
         # The dialog asks before replacing a file, but only knows about the name as typed
         has_suffix = target.lower().endswith('.json')
         try:
             path = write_annotation_file(
-                snippets, self.categories, target if has_suffix else f'{target}.json', has_suffix)
+                snippets, self.categories, target if has_suffix else f'{target}.json', has_suffix,
+                pattern.table() if pattern is not None else None)
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
         self.open_file(str(path))
-        if self.c_path == Path(path):  # Successfully opened
+        if unmatched:
+            log.warning(describe_unmatched(pattern, unmatched, len(snippets)))
+        if self.c_path == Path(path) and (pattern is None or not pattern.fields):
             log.info('Optional: to save the date, the subject... of each snippet, describe the '
                      'names of your videos in the table below the labels')
             self.names_panel.unfold(True)
@@ -509,12 +514,12 @@ class UI(QtWidgets.QMainWindow):
         "Add the new snippets of a folder to the current file, and locate the videos again"
         if self._vb is None or not self.save_annotations():
             return
-        chosen = self.choose_snippets()
+        chosen = self.choose_snippets(self._vb.name_pattern)
         if chosen is None:
             return
-        folder, names = chosen
+        folder, reading, pattern = chosen
         n_before = len(self._vb.segments)
-        snippets = self.read_folder(folder, names)
+        snippets = self.read_folder(folder, reading)
         if snippets is None:
             return
         self.remove_filter()  # It would hide the new snippets
@@ -523,10 +528,14 @@ class UI(QtWidgets.QMainWindow):
         except ValueError as e:
             self.show_error('Can not use this folder', e)
             return
-        if update.added:
+        new_table = pattern is not None and pattern.table() != self._vb.name_pattern
+        if new_table:  # Also for the other snippets
+            self.report_names(pattern, apply_pattern(self._vb, pattern))
+        elif update.added:
             self.read_new_names(self._vb.segments[n_before:])
+        if new_table or update.added:
             self.update_names_panel()
-        if update.added or update.moved:
+        if new_table or update.added or update.moved:
             self._unsaved = True
             self._has_version = False  # To be able to go back to just before the update
             self.save_annotations()
@@ -536,13 +545,15 @@ class UI(QtWidgets.QMainWindow):
         self.update_counts()
         if update.moved:
             self.display_segment()
+        elif new_table:
+            self.video_tabs.rename_cameras(self.cameras())
 
     @Slot()
     def read_names(self):
         "Let the user describe the names of the videos, and save the information that they contain"
         if self._vb is None or not self.save_annotations():
             return
-        names = [segment_name(seg) for seg in self._vb.segments]
+        names = [segment_names(seg) for seg in self._vb.segments]
         dialog = ctrl.NamePatternDialog(names, self.names_panel.text(), self)
         if dialog.exec():
             self.apply_names(dialog.pattern)
@@ -553,22 +564,31 @@ class UI(QtWidgets.QMainWindow):
         "Save the information found in the names of the videos"
         if self._vb is None or not self.save_annotations():
             return
-        segments = self._vb.segments
         unmatched = apply_pattern(self._vb, pattern)
         self._unsaved = True
         self._has_version = False  # To be able to cancel
         self.save_annotations()
-        log.info(f'Information read from {len(segments) - len(unmatched)} of the '
-                 f'{len(segments)} names: {", ".join(pattern.codes)}')
-        if unmatched:
-            log.warning(describe_unmatched(pattern, unmatched, len(segments)))
+        self.report_names(pattern, unmatched)
+        self.video_tabs.rename_cameras(self.cameras())
         self.update_names_panel()
         self.focus_cameras()  # The shortcuts of the labels can be used again
 
+    def report_names(self, pattern: NamePattern, unmatched: List[str]):
+        n_total = len(self._vb.segments)
+        if pattern.fields:
+            log.info(f'Information read from {n_total - len(unmatched)} of the {n_total} names: '
+                     f'{", ".join(pattern.fields)}')
+        if unmatched:
+            log.warning(describe_unmatched(pattern, unmatched, n_total))
+
+    def cameras(self) -> List[str]:
+        "Names of the tabs"
+        return segment_cameras(self.c_seg, self._vb.name_pattern)
+
     def update_names_panel(self):
         "Display the table of the annotation file, or one to fill"
-        names = [segment_name(seg) for seg in self._vb.segments]
-        text, saved = first_text(names[0]), False
+        names = [segment_names(seg) for seg in self._vb.segments]
+        text, saved = first_text(names[0].snippet), False
         if self._vb.name_pattern:
             try:
                 text, saved = NamePattern(self._vb.name_pattern).to_text(), True

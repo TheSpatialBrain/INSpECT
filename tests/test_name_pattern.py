@@ -1,6 +1,6 @@
 import pytest
 from core.models import Frames, Segment
-from core.name_pattern import NamePattern, segment_name
+from core.name_pattern import NamePattern, segment_cameras, segment_names
 
 TABLE = """string\tDDDDDDDD_SS_TT_AAAA
 date\tDDDDDDDD
@@ -58,7 +58,37 @@ def test_invalid(text, error):
     ('m1_02', ['m1_02.avi'], 'm1_02'),
     ('12', ['v/m1_02-cam_1.avi'], 'm1_02-cam_1'),  # Not a part of the names
     ('', ['m1_02.avi'], 'm1_02'), ('m1', [], 'm1')])
-def test_segment_name(uid, files, expected):
+def test_segment_names(uid, files, expected):
     segment = Segment(subject='', date='', session='', uid=uid, folder='.', files=files,
                       frames=Frames(begin=0, end=1), annotations=[])
-    assert segment_name(segment) == expected
+    assert segment_names(segment).snippet == expected
+
+
+def test_group():
+    pattern = NamePattern({'string': 'AA_camC_trialT', 'subject': 'AA', 'camera': 'C',
+                           'trial': 'T'})
+    assert pattern.fields == ['subject', 'trial']
+    names = [f'm{m}_cam{c}_trial{t}' for m in (1, 2) for c in (1, 2) for t in (1, 2)]
+    reading = pattern.group(names)
+    assert reading.is_valid() and reading.cameras() == ['1', '2'] and len(reading.snippets) == 4
+    assert reading.snippets['m1_cam_trial2'] == {'1': 'm1_cam1_trial2', '2': 'm1_cam2_trial2'}
+    reading = pattern.group([*names[:-1], 'other'])
+    assert not reading.is_valid() and reading.unmatched == ['other']
+    assert reading.missing() == {'m2_cam_trial2': ['2']}
+    # The camera comes first. The IMU signal is the last one
+    reading = NamePattern({'string': 'C+_mA', 'camera': 'C', 'x': 'A'}).group(
+        ['imu_m1', 'left_m1', 'imu_m2', 'z_m2', 'z_m1', 'left_m2'])
+    assert {uid: list(videos) for uid, videos in reading.snippets.items()} == {
+        'm1': ['left', 'z', 'imu'], 'm2': ['left', 'z', 'imu']}
+    # Without a camera
+    assert len(NamePattern({'string': 'mA', 'x': 'A'}).group(names).snippets) == len(names)
+
+
+def test_segment_cameras():
+    segment = Segment(subject='', date='', session='', uid='m1', folder='.', annotations=[],
+                      files=['v/left_m1.avi', 'v/right_m1.avi'], frames=Frames(begin=0, end=1))
+    table = {'string': 'C+_mA', 'camera': 'C', 'x': 'A'}
+    assert segment_cameras(segment, table) == ['left', 'right']
+    for other in (None, {'string': 'mA', 'x': 'A'}, {'string': 'C_x', 'camera': 'C'},
+                  {'string': '', 'camera': 'C'}):
+        assert segment_cameras(segment, other) == ['left_m1', 'right_m1']
