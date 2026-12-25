@@ -232,6 +232,22 @@ def test_rename_category_with_a_similar_name(make_vb):
     assert content(vb.segments[0])[0][2] == ['c - x', 'a - b - y', 'a - b - removed']
 
 
+def test_move():
+    categories = [Category(name=n, labels=list('xyz')) for n in 'abc']
+    crud.move_category(categories, 'a', 2)
+    assert [c.name for c in categories] == ['b', 'c', 'a']
+    crud.move_category(categories, 'a', 0)
+    assert [c.name for c in categories] == ['a', 'b', 'c']
+    crud.move_label(categories, 'b', 'z', 0)
+    crud.move_label(categories, 'c', 'x', 1)
+    assert [c.labels for c in categories] == [list('xyz'), list('zxy'), list('yxz')]
+    for args in (('unknown', 'x', 0), ('a', 'unknown', 0)):
+        with pytest.raises(ValueError):
+            crud.move_label(categories, *args)
+    with pytest.raises(ValueError):
+        crud.move_category(categories, 'unknown', 0)
+
+
 def test_rename_category_does_not_take_the_labels_of_another_one(make_vb):
     categories = [Category(name='a', labels=['b - c']), Category(name='a - b', labels=['x'])]
     vb = make_vb([('me', 'd', ['a - b - c', 'a - b - x', 'a - b - removed'])])
