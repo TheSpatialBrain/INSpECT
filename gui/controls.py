@@ -596,7 +596,7 @@ class NamePatternDialog(QtWidgets.QDialog):
     EXAMPLE = ('string\tDDDDDDDD_SS_TT_AAAA\ndate\tDDDDDDDD\nsession\tSS\ntrial\tTT\n'
                'subject\tAAAA')
 
-    def __init__(self, names: List[str], pattern: Optional[NamePattern] = None,
+    def __init__(self, names: List[str], text: str,
                  parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Information from the names of the videos')
@@ -639,9 +639,7 @@ class NamePatternDialog(QtWidgets.QDialog):
         lyt.setRowStretch(4, 1)
         self.resize(900, 700)
         self.text_edit.textChanged.connect(self.update_preview)
-        # Start from a real name, in which the information can be replaced
-        self.text_edit.setPlainText(pattern.to_text() if pattern is not None else
-                                    f'{STRING}\t{names[0]}\ndate\t\nsession\t\nsubject\t')
+        self.text_edit.setPlainText(text)
 
     @Slot()
     def update_preview(self):
@@ -658,7 +656,7 @@ class NamePatternDialog(QtWidgets.QDialog):
             rows = [(name, self.pattern.read(name)) for name in self.names]
             rows.sort(key=lambda row: row[1] is not None)
             n_found = sum(values is not None for _, values in rows)
-            message = f'Found in {n_found} of the {len(rows)} names'
+            message = self.pattern.describe_matches(n_found, len(rows))
             if 0 < n_found < len(rows):
                 message += '. The fields of the other ones will be empty'
             if n_found == 0:
@@ -677,6 +675,202 @@ class NamePatternDialog(QtWidgets.QDialog):
             for column, text in enumerate(texts):
                 self.table.setItem(ix, column, QtWidgets.QTableWidgetItem(text))
         self.table.resizeColumnsToContents()
+
+
+class NameTable(QtWidgets.QTableWidget):
+    """
+    Small table with the fields, their letters, and their value in the current snippet. There is
+    always an empty line at the end, to add a field.
+    """
+    edited = Signal()
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(0, 3, parent)
+        self.setHorizontalHeaderLabels(['Field', 'Letters', 'This snippet'])
+        self.verticalHeader().hide()
+        self.verticalHeader().setDefaultSectionSize(self.fontMetrics().height() + 8)
+        self.verticalHeader().setMinimumSectionSize(self.fontMetrics().height() + 8)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        self.setMinimumWidth(100)
+        self.cellChanged.connect(self.cell_edited)
+
+    def text(self) -> str:
+        "One line per row, with a tab between the field and its letters"
+        rows = [[self.item(row, column).text().strip() for column in range(2)]
+                for row in range(self.rowCount())]
+        return '\n'.join('\t'.join(row) for row in rows if any(row))
+
+    def set_text(self, text: str):
+        self.blockSignals(True)
+        self.setRowCount(0)
+        for line in text.splitlines():
+            if line.strip():
+                name, *letters = line.split('\t' if '\t' in line else None, 1)
+                self.add_row(name.strip(), letters[0].strip() if letters else '')
+        self.add_row()
+        self.blockSignals(False)
+        self.edited.emit()
+
+    def add_row(self, name: str = '', letters: str = ''):
+        row = self.rowCount()
+        self.insertRow(row)
+        for column, text in enumerate((name, letters, '')):
+            self.setItem(row, column, QtWidgets.QTableWidgetItem(text))
+        value = self.item(row, 2)
+        value.setFlags(value.flags() & ~QtCore.Qt.ItemIsEditable)
+
+    def show_values(self, values: Dict[str, str]):
+        "Display the value of each field for the current snippet"
+        self.blockSignals(True)
+        for row in range(self.rowCount()):
+            name = self.item(row, 0).text().strip()
+            self.item(row, 2).setText(values.get(name, values.get(name.lower(), '')))
+            for column in range(3):
+                self.item(row, column).setToolTip(self.item(row, column).text())
+        self.blockSignals(False)
+        self.viewport().update()
+        self.resizeColumnToContents(2)
+
+    @Slot(int, int)
+    def cell_edited(self, row: int, column: int):
+        if row == self.rowCount() - 1 and self.item(row, column).text().strip():
+            self.blockSignals(True)
+            self.add_row()
+            self.blockSignals(False)
+        self.edited.emit()
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        # Letters are typed in the table, and are not the keyboard shortcuts of the labels. Same
+        # thing for the arrows, which change the snippet otherwise
+        if event.type() == QtCore.QEvent.ShortcutOverride:
+            modifiers = event.modifiers() & ~(QtCore.Qt.ShiftModifier | QtCore.Qt.KeypadModifier)
+            if (modifiers == QtCore.Qt.NoModifier and event.key() != QtCore.Qt.Key_F1
+                    or event.matches(QtGui.QKeySequence.Paste)):
+                event.accept()
+                return True
+        return super().event(event)
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.matches(QtGui.QKeySequence.Paste):
+            self.paste(QtWidgets.QApplication.clipboard().text())
+        elif event.key() in (QtCore.Qt.Key_Delete, QtCore.Qt.Key_Backspace):
+            for item in self.selectedItems():
+                if item.column() < 2:
+                    item.setText('')
+        else:
+            super().keyPressEvent(event)
+
+    def paste(self, text: str):
+        "A whole table replaces this one. Otherwise, only the current cell changes"
+        if len(text.split('\n')) > 1 and STRING in text.lower():
+            self.set_text(text)
+        elif self.currentItem() is not None and self.currentColumn() < 2 and text.strip():
+            self.currentItem().setText(text.strip().splitlines()[0])
+
+
+class NamePanel(QtWidgets.QWidget):
+    """
+    Section that can be folded, to describe the names of the videos and see what is found in the
+    one of the current snippet.
+    """
+    applied = Signal(object)  # NamePattern
+    show_all = Signal()  # Ask for the window with all the names
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.names: List[str] = []
+        self.name = ''
+        self.pattern: Optional[NamePattern] = None
+        self._saved = ''  # Text of the pattern of the annotation file
+        self.fold_btn = QtWidgets.QToolButton()
+        self.fold_btn.setText('Information from the names')
+        self.fold_btn.setToolTip('Describe the names of your videos, to save the date, the '
+                                 'subject... of each snippet in the annotation file')
+        self.fold_btn.setCheckable(True)
+        self.fold_btn.setAutoRaise(True)
+        self.fold_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.fold_btn.toggled.connect(self.unfold)
+        self.content = QtWidgets.QWidget()
+        self.table = NameTable()
+        self.table.edited.connect(self.update_values)
+        self.table.setToolTip('In the first line, replace each piece of information of the name '
+                              'by letters. Then give the letters of each field')
+        self.table.setFixedHeight(7 * self.table.verticalHeader().defaultSectionSize()
+                                  + self.table.horizontalHeader().sizeHint().height())
+        self.message_lbl = QtWidgets.QLabel()
+        self.message_lbl.setTextFormat(QtCore.Qt.PlainText)
+        self.message_lbl.setWordWrap(True)
+        self.message_lbl.setMinimumHeight(2 * self.message_lbl.fontMetrics().lineSpacing())
+        self.apply_btn = QtWidgets.QPushButton('Apply to all snippets')
+        self.apply_btn.clicked.connect(self.apply_clicked)
+        self.all_btn = QtWidgets.QPushButton('Help and preview...')
+        self.all_btn.clicked.connect(self.show_all_clicked)
+        content_lyt = QtWidgets.QGridLayout(self.content)
+        content_lyt.setContentsMargins(0, 0, 0, 0)
+        content_lyt.addWidget(self.table, 0, 0, 1, 2)
+        content_lyt.addWidget(self.message_lbl, 1, 0, 1, 2)
+        content_lyt.addWidget(self.apply_btn, 2, 0)
+        content_lyt.addWidget(self.all_btn, 2, 1)
+        lyt = QtWidgets.QVBoxLayout(self)
+        lyt.addWidget(self.fold_btn)
+        lyt.addWidget(self.content)
+        self.unfold(False)
+
+    @Slot(bool)
+    def unfold(self, unfolded: bool):
+        self.fold_btn.setChecked(unfolded)
+        self.fold_btn.setArrowType(QtCore.Qt.DownArrow if unfolded else QtCore.Qt.RightArrow)
+        self.content.setVisible(unfolded)
+
+    def set_names(self, names: List[str], text: str, saved: bool):
+        "Names of all the snippets, and table. saved: it is the one of the annotation file"
+        self.names = names
+        self._saved = text if saved else ''
+        self.table.set_text(text)
+
+    def show_name(self, name: str):
+        "Name of the current snippet"
+        self.name = name
+        self.update_values()
+
+    def text(self) -> str:
+        return self.table.text()
+
+    @Slot()
+    def update_values(self):
+        self.pattern = None
+        values: Dict[str, str] = {}
+        if not self.names:
+            message = ''
+        else:
+            try:
+                pattern = NamePattern.from_text(self.text())
+            except ValueError as e:
+                message = str(e)
+            else:
+                values = pattern.read(self.name) or dict.fromkeys(pattern.codes, '-')
+                n_found = sum(pattern.read(name) is not None for name in self.names)
+                message = pattern.describe_matches(n_found, len(self.names))
+                if pattern.to_text() == self._saved:
+                    message += ', saved'
+                elif n_found > 0:
+                    self.pattern = pattern
+        self.table.show_values(values)
+        self.message_lbl.setText(message)
+        self.apply_btn.setEnabled(self.pattern is not None)
+
+    @Slot()
+    def apply_clicked(self):
+        self.apply_btn.setFocus()  # Ends the edition of a cell
+        if self.pattern is not None:
+            self.applied.emit(self.pattern)
+
+    @Slot()
+    def show_all_clicked(self):
+        self.all_btn.setFocus()
+        self.show_all.emit()
 
 
 class LabelTree(QtWidgets.QTreeWidget):
