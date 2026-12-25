@@ -139,8 +139,13 @@ def first_text(name: str) -> str:
 
 
 def segment_name(segment: Segment) -> str:
-    "Name in which the information is read: the one of the first video"
-    return video_name(segment.files[0]) if segment.files else segment.uid
+    """
+    Name in which the information is read: the part of the names of the videos which is the same
+    for all the cameras. Snippets of old annotation files can be identified by something else: the
+    name of the first video is used.
+    """
+    name = video_name(segment.files[0]) if segment.files else segment.uid
+    return segment.uid if segment.uid and name.startswith(segment.uid) else name
 
 
 def read_fields(segments: List[Segment], pattern: NamePattern) -> List[str]:
