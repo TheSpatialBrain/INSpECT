@@ -13,7 +13,8 @@ from core.models import Category
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, LabelEditor,
-                          NamePatternDialog, ShortcutDialog, VideoTab, best_grid, simplify_key)
+                          NamePatternDialog, ShortcutDialog,
+                          SnippetsDialog, VideoTab, best_grid, simplify_key)
 from gui.ui import UI, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -1111,15 +1112,25 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     assert not ui.isVisible()
 
 
-def choose_folder(ui, monkeypatch, folder, save_as, guess=0, proposed=None):
+def choose_folder(ui, monkeypatch, folder, save_as, guess=0, proposed=None, shown=None):
     def get_save_name(parent, title, path, *args):
         if proposed is not None:
             proposed.append(path)
         return str(save_as), ''
 
-    def get_item(parent, title, text, choices, *args):
-        return choices[guess], True
-    monkeypatch.setattr(QtWidgets.QInputDialog, 'getItem', get_item)
+    def fake_exec(dialog):
+        "guess: index of the choice (the last one is a single camera), or table"
+        if isinstance(guess, str):
+            dialog.choice_cb.setCurrentIndex(len(dialog.readings))
+            dialog.name_table.set_text(guess)
+        else:
+            dialog.choice_cb.setCurrentIndex(guess % len(dialog.readings))
+        if shown is not None:
+            shown.append((dialog.message_lbl.text(), dialog.ok_btn.isEnabled(), [
+                [item.text() if (item := dialog.preview.item(row, column)) else '' for column in
+                 range(dialog.preview.columnCount())] for row in range(dialog.preview.rowCount())]))
+        return dialog.ok_btn.isEnabled()
+    monkeypatch.setattr(SnippetsDialog, 'exec', fake_exec)
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getExistingDirectory', lambda *args: str(folder))
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', get_save_name)
     (ui.new_action if save_as is not None else ui.update_action).trigger()
@@ -1221,15 +1232,80 @@ def test_folder_with_a_single_camera(ui, import_labels, tmp_path, monkeypatch, e
     import_labels()
     folder = tmp_path / 'snippets'
     folder.mkdir()
-    for name in ['ab', 'cd', 'x']:
+    for name in ['ab', 'cd_e', 'kk']:
         make_video(folder / f'{name}.avi', 0, n_frames=2)
-    Box = QtWidgets.QMessageBox
-    monkeypatch.setattr(Box, 'question', lambda *args: Box.No)
-    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
-    assert ui.c_seg is None
-    monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)
-    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
-    assert [s.uid for s in ui._vb.segments] == ['ab', 'cd', 'x'] and errors == []
+    # No common pattern: the user has to choose
+    monkeypatch.setattr(SnippetsDialog, 'exec', lambda dialog: (
+        dialog.uses_table() and dialog.ok_btn.isEnabled()))
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getExistingDirectory', lambda *args: str(folder))
+    ui.new_action.trigger()
+    assert ui.c_seg is None and 'do not have a common pattern' in ui.console.toPlainText()
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'a.json')
+    assert len(ui._vb.segments) == 3 and errors == []
+
+
+def test_folder_with_a_missing_video(ui, import_labels, tmp_path, monkeypatch, errors):
+    import_labels()
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    for snippet, cameras in [('a', '123'), ('b', '123'), ('c', '13')]:
+        for camera in cameras:
+            make_video(folder / f'{snippet}_{camera}.avi', 0, n_frames=2)
+    shown = []
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'a.json', shown=shown)
+    message, enabled, rows = shown[0]
+    assert not enabled and '1 missing video' in message and ui.c_seg is None
+    assert rows[0] == ['c_', 'found', 'MISSING', 'found']
+    assert rows[1:] == [[uid, 'found', 'found', 'found'] for uid in ('a_', 'b_')]
+
+
+def test_table_with_the_camera(ui, import_labels, tmp_path, monkeypatch, errors):
+    "The camera is in the middle of the names, which can not be guessed"
+    import_labels()
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+
+    def add(subject, trial):
+        for camera in (1, 2):
+            make_video(folder / f'{subject}_cam{camera}_trial{trial}.avi', 0, n_frames=2)
+    for subject, trial in [('m1', 1), ('m1', 2), ('m2', 1), ('m2', 2)]:
+        add(subject, trial)
+    shown = []
+    # Problems in the table
+    for text, error in [('string XX_YY\ncamera Y', 'is not in'),
+                        ('string mA_camB_x\ncamera B', '8 of the 8 videos'),
+                        ('string mA_x\nsubject A', '0 of the 8 names')]:
+        choose_folder(ui, monkeypatch, folder, tmp_path / 'a.json', guess=text, shown=shown)
+        message, enabled, _ = shown.pop()
+        assert not enabled and error in message and ui.c_seg is None
+    table = 'string\tAA_camC_trialT\ncamera\tC\nsubject\tAA\ntrial\tT'
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'a.json', guess=table, shown=shown)
+    message, enabled, rows = shown.pop()
+    assert enabled and message == '4 snippets, 2 cameras: 1, 2'
+    assert rows[0] == ['m1_cam_trial1', 'found', 'found', 'm1', '1']
+    segments = json.loads((tmp_path / 'a.json').read_text())['segments']
+    assert [(seg['uid'], seg['subject'], seg['trial']) for seg in segments] == [
+        (f'{m}_cam_trial{t}', m, str(t)) for m in ('m1', 'm2') for t in (1, 2)]
+    assert 'camera' not in segments[0] and len(segments[0]['files']) == 2
+    tabs = ui.video_tabs.tabs
+    assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['1', '2', 'All cameras']
+    assert ui.names_panel.text() == table and ui.names_panel.message_lbl.text() == (
+        'Found in 4 of the 4 names, saved')
+    # The same table is used first for the update
+    add('m3', 1)
+    monkeypatch.setattr(SnippetsDialog, 'exec', lambda dialog: (
+        dialog.uses_table() and dialog.name_table.text() == table and dialog.ok_btn.isEnabled()))
+    ui.update_action.trigger()
+    assert [(seg.uid, seg.subject) for seg in ui._vb.segments[4:]] == [('m3_cam_trial1', 'm3')]
+    # With another table, all the snippets are read again. The snippets are the same
+    choose_folder(ui, monkeypatch, folder, None, guess='string A+_*C_\ncamera C\nmouse A')
+    assert [seg.__pydantic_extra__ for seg in ui._vb.segments] == [
+        {'mouse': m} for m in ('m1', 'm1', 'm2', 'm2', 'm3')]
+    # The names of the tabs are updated without losing the images
+    ui.names_panel.table.set_text('string *_D+_trialT\ncamera D\ntrial T')
+    ui.names_panel.apply_btn.click()
+    assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['cam1', 'cam2', 'All cameras']
+    assert ui._vb.segments[4].uid == 'm3_cam_trial1' and errors == []
 
 
 def test_console_colors(ui):

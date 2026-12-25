@@ -9,13 +9,17 @@ information is replaced by letters, and the letters of each field. Then with "20
     session  SS
     trial    TT
     subject  AAAA
+
+A line `camera` can also describe which part of the names is the camera.
 """
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional, Sequence
 from core.models import Segment, VideoBase
-from core.snippets import list_problems, video_name
+from core.snippets import Reading, Snippets, camera_names, list_problems, single_camera, video_name
 
 STRING = 'string'
+# Not a field of the snippets: the videos whose names only differ by the camera are a snippet
+CAMERA = 'camera'
 STANDARD_FIELDS = ('subject', 'date', 'session')  # Always in the annotation file
 RESERVED_FIELDS = set(Segment.model_fields) - set(STANDARD_FIELDS)
 # Letters and digits, but not "_" which is often a separator
@@ -69,6 +73,11 @@ class NamePattern:
             regex = f'{regex}(?!{CHARACTER})'
         self.regex = re.compile(regex)
 
+    @property
+    def fields(self) -> List[str]:
+        "Fields to save for each snippet"
+        return [name for name in self.codes if name != CAMERA]
+
     @staticmethod
     def code_regex(code: str) -> str:
         "Not as a part of a longer series of the same letters"
@@ -106,7 +115,7 @@ class NamePattern:
                 continue
             name, *code = line.split('\t' if '\t' in line else None, 1)
             name = name.strip()
-            name = name.lower() if name.lower() in (STRING, *STANDARD_FIELDS) else name
+            name = name.lower() if name.lower() in (STRING, CAMERA, *STANDARD_FIELDS) else name
             if name in table:
                 raise ValueError(f'"{name}" is on several lines')
             table[name] = code[0].strip() if code else ''
@@ -133,19 +142,73 @@ class NamePattern:
         return {name: values[name] for name in self.codes}
 
 
-def first_text(name: str) -> str:
+    def read_snippet(self, names: 'SnippetNames') -> Optional[Dict[str, str]]:
+        return self.read(names.video if CAMERA in self.codes else names.snippet)
+
+    def group(self, names: Sequence[str]) -> Reading:
+        """
+        Snippets of a list of videos. The ones whose names only differ by the camera are together,
+        wherever the camera is in the name. Without a camera, each video is a snippet.
+        """
+        if CAMERA not in self.codes:
+            return Reading(single_camera(list(names)))
+        snippets: Snippets = {}
+        unmatched = []
+        group = 1 + self._names.index(CAMERA)
+        for name in sorted(names):
+            match = self.regex.search(name)
+            uid = ''
+            if match is not None:
+                uid = name[:match.start(group)] + name[match.end(group):]
+                uid = re.sub(r'^[\W_]+', '', uid)
+            if not uid:
+                unmatched.append(name)
+                continue
+            videos = snippets.setdefault(uid, {})
+            if match[group] in videos:
+                raise ValueError(f'{videos[match[group]]} and {name} would be the same video')
+            videos[match[group]] = name
+        reading = Reading(snippets, unmatched)
+        order = reading.cameras()
+        return reading._replace(snippets={
+            uid: {camera: videos[camera] for camera in order if camera in videos}
+            for uid, videos in snippets.items()})
+
+
+def first_text(name: str, with_camera: bool = False) -> str:
     "Table to fill, with a real name in which the information can be replaced"
-    return '\n'.join([f'{STRING}\t{name}', 'date\t', 'session\t', 'subject\t'])
+    fields = [CAMERA] * with_camera + ['date', 'session', 'subject']
+    return '\n'.join([f'{STRING}\t{name}', *(f'{field}\t' for field in fields)])
 
 
-def segment_name(segment: Segment) -> str:
+class SnippetNames(NamedTuple):
+    "Names in which the information is read"
+    snippet: str  # Without the camera
+    video: str  # Of the first camera
+
+
+def segment_names(segment: Segment) -> SnippetNames:
     """
-    Name in which the information is read: the part of the names of the videos which is the same
-    for all the cameras. Snippets of old annotation files can be identified by something else: the
-    name of the first video is used.
+    The name of the snippet is the part of the names of the videos which is the same for all the
+    cameras. Snippets of old annotation files can be identified by something else: the name of the
+    first video is used.
     """
     name = video_name(segment.files[0]) if segment.files else segment.uid
-    return segment.uid if segment.uid and name.startswith(segment.uid) else name
+    is_part = segment.uid != '' and name.startswith(segment.uid)
+    return SnippetNames(segment.uid if is_part else name, name)
+
+
+def segment_cameras(segment: Segment, table: Optional[Dict[str, str]]) -> List[str]:
+    "Name of the camera of each video, with the table of the annotation file if it has a camera"
+    if table and table.get(CAMERA):
+        try:
+            values = [NamePattern(table).read(video_name(file)) for file in segment.files]
+        except ValueError:  # The file was edited by hand
+            values = [None]
+        cameras = [value[CAMERA] for value in values if value is not None]
+        if len(set(cameras)) == len(segment.files):
+            return cameras
+    return camera_names(segment.files, segment.uid)
 
 
 def read_fields(segments: List[Segment], pattern: NamePattern) -> List[str]:
@@ -159,12 +222,12 @@ def read_fields(segments: List[Segment], pattern: NamePattern) -> List[str]:
     """
     unmatched = []
     for segment in segments:
-        values = pattern.read(segment_name(segment))
+        names = segment_names(segment)
+        values = pattern.read_snippet(names)
         if values is None:
-            unmatched.append(segment_name(segment))
-            values = dict.fromkeys(pattern.codes, '')
-        for name, value in values.items():
-            set_field(segment, name, value)
+            unmatched.append(names.snippet)
+        for name in pattern.fields:
+            set_field(segment, name, values[name] if values else '')
     return unmatched
 
 
@@ -185,9 +248,9 @@ def apply_pattern(vb: VideoBase, pattern: NamePattern) -> List[str]:
     ValueError
         If no name matches. Nothing is changed.
     """
-    if all(pattern.read(segment_name(segment)) is None for segment in vb.segments):
+    if all(pattern.read_snippet(segment_names(segment)) is None for segment in vb.segments):
         raise ValueError(f'"{pattern.string}" was not found in any name')
-    for name in set(vb.name_pattern or {}) - {STRING, *pattern.codes}:
+    for name in set(vb.name_pattern or {}) - {STRING, CAMERA, *pattern.codes}:
         for segment in vb.segments:
             if name in STANDARD_FIELDS:
                 set_field(segment, name, '')
@@ -204,4 +267,4 @@ def read_new_segments(vb: VideoBase, segments: List[Segment]) -> List[str]:
 
 def describe_unmatched(pattern: NamePattern, unmatched: List[str], n_total: int) -> str:
     return (f'"{pattern.string}" was not found in {len(unmatched)} of the {n_total} names. Their '
-            f'fields are empty ({", ".join(pattern.codes)}):\n{list_problems(unmatched)}')
+            f'fields are empty ({", ".join(pattern.fields)}):\n{list_problems(unmatched)}')
