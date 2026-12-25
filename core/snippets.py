@@ -315,7 +315,13 @@ def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:
             guesses.append(guess)
     if not guesses:
         closest = closest_reading(names)
-        if closest is not None:
+        if closest is not None and closest.is_valid():
+            # The videos of a snippet are not next to each other: "a_left", "a_long_left",
+            # "a_long_right", "a_right"
+            order = closest.cameras()
+            guesses.append({uid: {camera: videos[camera] for camera in order}
+                            for uid, videos in closest.snippets.items()})
+        elif closest is not None:
             raise InconsistentNames(
                 invalid_folder(folder, naming_problems(folder, videos, closest)), closest)
     start = common_starts(names)[0]  # A single snippet, if there is a separator

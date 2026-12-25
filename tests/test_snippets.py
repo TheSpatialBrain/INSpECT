@@ -107,6 +107,13 @@ def product(*parts):
     (product(['rat A', 'rat B'], [' left', ' right']), ['rat A ', 'rat B '], ['left', 'right']),
     (product(['trial01', 'trial02'], ['A', 'B']), ['trial01', 'trial02'], ['A', 'B']),
     (product(['x1', 'x2'], ['_imu', '_z']), ['x1_', 'x2_'], ['z', 'imu']),
+    # Names of different lengths
+    (product(['m10_d2', 'm7_d10', 'rat_1'], ['_imu', '_left', '_z']),
+     ['m10_d2_', 'm7_d10_', 'rat_1_'], ['left', 'z', 'imu']),
+    # The videos of a snippet are not next to each other
+    (product(['m1', 'm1_long'], ['_left', '_right']), ['m1_', 'm1_long_'], ['left', 'right']),
+    (product(['m1', 'm1_long', 'm2', 'm3'], ['_left', '_right']),
+     ['m1_', 'm1_long_', 'm2_', 'm3_'], ['left', 'right']),
     # All combinations of animals, trials and cameras
     (product(['m1', 'm2'], ['_t1', '_t2'], ['_a', '_b']),
      ['m1_t1_', 'm1_t2_', 'm2_t1_', 'm2_t2_'], ['a', 'b']),
