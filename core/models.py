@@ -74,6 +74,8 @@ class VideoBase(_Model):
     labels: Optional[Dict[str, List[str]]] = None  # None in files from previous versions
     # For each user, key of the full labels that have one, e.g. "W" or "Shift+W"
     shortcuts: Optional[Dict[str, Dict[str, str]]] = None
+    # How to read the fields of the segments in the names of the videos, see core/name_pattern.py
+    name_pattern: Optional[Dict[str, str]] = None
     segments: List[Segment]
     notes: Optional[str] = None
 
