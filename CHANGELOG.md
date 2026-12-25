@@ -50,10 +50,11 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Labels are displayed as names that turn blue when they are selected, instead of check boxes.
 - A warning is displayed when trying to go after the last snippet, or before the first one.
 - Annotations can be exported to a spreadsheet, with one row per snippet and one column per label. The number of snippets with each label, and each combination of labels, can also be exported.
+- A snippet can be marked as seen when none of the labels describe it. It then counts as annotated, and is distinguished from the other ones in the exports and in the filter.
 - A single button plays and pauses the video, also with the space bar.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
-- "Labeled / Total" is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
+- "Labeled / Total" (now "Annotated / Total") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
 - The window fits in smaller screens.
 - Annotation files are opened from the menu. The location of the current one is displayed.
 - User names are not case sensitive, and are saved in lower case.

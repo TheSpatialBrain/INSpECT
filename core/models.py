@@ -28,6 +28,16 @@ class Annotation(_Model):
     user: str
     date: str
     labels: List[str]
+    # The user has seen the snippet, and none of the labels describe it. An empty list of labels is
+    # not enough to know: there are some in old files
+    no_label: bool = False
+
+    @model_serializer(mode='wrap')
+    def without_default(self, handler):
+        content = handler(self)
+        if not self.no_label:
+            del content['no_label']
+        return content
 
     # Also when reading a file
     _normalize_user = field_validator('user')(normalize_user)
@@ -59,6 +69,16 @@ class Segment(_Model):
         user = normalize_user(user)
         labels = [lb for an in self.annotations if an.user == user for lb in an.labels]
         return list(dict.fromkeys(labels))
+
+    def is_seen_without_label(self, user: str) -> bool:
+        "Did this user mark the segment as seen, without any label?"
+        user = normalize_user(user)
+        return (any(an.no_label for an in self.annotations if an.user == user)
+                and not self.user_labels(user))
+
+    def is_annotated_by(self, user: str) -> bool:
+        "Including without any label"
+        return len(self.user_labels(user)) > 0 or self.is_seen_without_label(user)
 
 
 class Category(_Model):
@@ -127,6 +147,6 @@ class VideoBase(_Model):
         "Return a list of bool indicating if the segments are annotated, by any user."
         return [s.has_annotations() for s in self.segments]
 
-    def segments_labeled_by(self, user: str) -> List[bool]:
-        "Return a list of bool indicating if the segments have labels from this user."
-        return [len(s.user_labels(user)) > 0 for s in self.segments]
+    def segments_annotated_by(self, user: str) -> List[bool]:
+        "Return a list of bool indicating if the segments were annotated by this user."
+        return [s.is_annotated_by(user) for s in self.segments]

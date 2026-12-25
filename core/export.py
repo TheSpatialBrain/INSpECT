@@ -14,7 +14,8 @@ from openpyxl.utils import get_column_letter
 from core.crud import missing_categories
 from core.models import VideoBase
 
-NO_LABEL = '(no label)'
+NO_LABEL = '(no label)'  # Seen by the user
+NOT_ANNOTATED = '(not annotated yet)'
 PERCENTAGE = '0.0%'
 Table = List[List[Any]]  # The first row contains the titles
 
@@ -41,7 +42,8 @@ def labels_of_user(vb: VideoBase, user: str) -> Tuple[List[str], List[List[str]]
 def annotation_table(vb: VideoBase, user: str) -> Table:
     """
     One row per snippet, and one column per label: 1 if it is selected, 0 otherwise. The columns
-    before the labels are the name of the snippet, and the fields read from the names if any.
+    before the labels are the name of the snippet, the fields read from the names if any, and
+    whether the snippet is annotated: it can be, without any label.
     """
     labels, selected = labels_of_user(vb, user)
     contents = [{'subject': segment.subject, 'date': segment.date, 'session': segment.session,
@@ -49,9 +51,9 @@ def annotation_table(vb: VideoBase, user: str) -> Table:
     names = dict.fromkeys(name for content in contents for name in content)
     fields = [name for name in names if any(content.get(name) for content in contents)]
     rows = [[segment.uid, *(content.get(field, '') for field in fields),
-             *(int(label in used) for label in labels)]
+             int(segment.is_annotated_by(user)), *(int(label in used) for label in labels)]
             for segment, content, used in zip(vb.segments, contents, selected, strict=True)]
-    return [['snippet', *fields, *labels], *rows]
+    return [['snippet', *fields, 'annotated', *labels], *rows]
 
 
 def label_counts(vb: VideoBase, user: str) -> Table:
@@ -68,10 +70,12 @@ def combination_counts(vb: VideoBase, user: str) -> Table:
     snippet is counted once: the sum of the percentages is 100%.
     """
     _, selected = labels_of_user(vb, user)
-    counts = Counter(map(tuple, selected))
+    names = [' + '.join(used) or (NO_LABEL if segment.is_annotated_by(user) else NOT_ANNOTATED)
+             for segment, used in zip(vb.segments, selected, strict=True)]
+    counts = Counter(zip(names, map(len, selected), strict=True))
     return [['labels', 'number of labels', 'snippets', 'percentage'],
-            *([' + '.join(used) or NO_LABEL, len(used), n, n / len(vb.segments)]
-              for used, n in sorted(counts.items(), key=lambda item: (-item[1], item[0])))]
+            *([name, n_labels, n, n / len(vb.segments)] for (name, n_labels), n in
+              sorted(counts.items(), key=lambda item: (-item[1], item[0])))]
 
 
 def export_annotations(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
