@@ -14,8 +14,8 @@ from openpyxl.utils import get_column_letter
 from core.crud import missing_categories
 from core.models import VideoBase
 
-NO_LABEL = '(no label)'  # Seen by the user
-NOT_ANNOTATED = '(not annotated yet)'
+NO_LABEL = '(no label)'
+NOT_SEEN = '(not seen yet)'
 PERCENTAGE = '0.0%'
 Table = List[List[Any]]  # The first row contains the titles
 
@@ -43,7 +43,7 @@ def annotation_table(vb: VideoBase, user: str) -> Table:
     """
     One row per snippet, and one column per label: 1 if it is selected, 0 otherwise. The columns
     before the labels are the name of the snippet, the fields read from the names if any, and
-    whether the snippet is annotated: it can be, without any label.
+    whether the user has seen the snippet, even without any label.
     """
     labels, selected = labels_of_user(vb, user)
     contents = [{'subject': segment.subject, 'date': segment.date, 'session': segment.session,
@@ -51,9 +51,9 @@ def annotation_table(vb: VideoBase, user: str) -> Table:
     names = dict.fromkeys(name for content in contents for name in content)
     fields = [name for name in names if any(content.get(name) for content in contents)]
     rows = [[segment.uid, *(content.get(field, '') for field in fields),
-             int(segment.is_annotated_by(user)), *(int(label in used) for label in labels)]
+             int(segment.is_seen_by(user)), *(int(label in used) for label in labels)]
             for segment, content, used in zip(vb.segments, contents, selected, strict=True)]
-    return [['snippet', *fields, 'annotated', *labels], *rows]
+    return [['snippet', *fields, 'seen', *labels], *rows]
 
 
 def label_counts(vb: VideoBase, user: str) -> Table:
@@ -70,7 +70,7 @@ def combination_counts(vb: VideoBase, user: str) -> Table:
     snippet is counted once: the sum of the percentages is 100%.
     """
     _, selected = labels_of_user(vb, user)
-    names = [' + '.join(used) or (NO_LABEL if segment.is_annotated_by(user) else NOT_ANNOTATED)
+    names = [' + '.join(used) or (NO_LABEL if segment.is_seen_by(user) else NOT_SEEN)
              for segment, used in zip(vb.segments, selected, strict=True)]
     counts = Counter(zip(names, map(len, selected), strict=True))
     return [['labels', 'number of labels', 'snippets', 'percentage'],
