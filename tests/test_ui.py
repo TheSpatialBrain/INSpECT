@@ -11,8 +11,8 @@ from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
 from core.video_reader import ALL_CAMERAS
-from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, ShortcutDialog,
-                          VideoTab, best_grid, simplify_key)
+from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, FilterDialog, LabelEditor,
+                          ShortcutDialog, VideoTab, best_grid, simplify_key)
 from gui.ui import UI, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -186,6 +186,68 @@ def test_label_editor(ui, segment, write_json, monkeypatch, errors):
     use_editor(ui, monkeypatch, 'other', names=['new'])
     editor.rename_btn.click()
     assert len(errors) == 1 and ui.c_path.read_text() == before
+
+
+def test_moving_labels(ui, segment, write_json, monkeypatch, errors):
+    walk = 'move - walk'
+    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', [walk])])],
+                             'shortcuts': {'me': {walk: 'W'}}}))
+    editor = ui.label_editor
+
+    def order():
+        labels = {name: list(group.checkboxes) for name, group in ui.panel.groups.items()}
+        assert list(labels.items()) == list(file_labels(ui).items())  # Dicts ignore the order
+        return labels
+    use_editor(ui, monkeypatch, 'move', 'walk')
+    assert not editor.up_btn.isEnabled() and editor.down_btn.isEnabled()
+    editor.down_btn.click()
+    assert order() == {'move': ['run', 'walk'], 'other': ['groom']}
+    assert editor.selected() == ('move', 'walk')
+    assert editor.up_btn.isEnabled() and not editor.down_btn.isEnabled()
+    use_editor(ui, monkeypatch, 'other')
+    editor.up_btn.click()
+    assert list(order()) == ['other', 'move'] and editor.selected() == ('other', '')
+    # Everything else is the same
+    assert ticked(ui) == [walk] and saved(ui) == [('me', [walk])]
+    assert file_shortcuts(ui) == {walk: 'W'} and errors == []
+    use_editor(ui, monkeypatch)
+    assert not editor.up_btn.isEnabled() and not editor.down_btn.isEnabled()
+
+
+def test_dragging_labels(qtbot):
+    tree = LabelEditor().tree
+    editor = tree.window()
+    qtbot.addWidget(editor)
+    editor.show_categories([Category(name=n, labels=[n + '1', n + '2', n + '3']) for n in 'ab'])
+    editor.show()
+    a, b = tree.topLevelItem(0), tree.topLevelItem(1)
+
+    def target(item, over, below):
+        "Drop on the upper or on the lower half of another item"
+        rect = tree.visualItemRect(over)
+        y = rect.bottom() - 2 if below else rect.top() + 2
+        return tree.drop_target(item, QPoint(rect.center().x(), y))[0]
+    a1, a2, a3 = (a.child(ix) for ix in range(3))
+    assert [target(a1, x, below) for x in (a1, a2, a3) for below in (0, 1)] == [0, 0, 0, 1, 1, 2]
+    assert [target(a3, x, below) for x in (a1, a2, a3) for below in (0, 1)] == [0, 1, 1, 2, 2, 2]
+    assert target(a3, a, True) == 0
+    # Not in another category
+    assert target(a1, b, True) is None and target(a1, b.child(0), True) is None
+    # Under the last item
+    end = QPoint(20, tree.visualItemRect(b.child(2)).bottom() + 30)
+    assert tree.drop_target(a1, end) == (None, None)
+    assert tree.drop_target(b.child(0), end)[0] == 2 and tree.drop_target(a, end)[0] == 1
+    # Categories can be dropped on labels: before or after the whole category
+    assert target(a, a3, True) == 0 and target(a, b, True) == 0
+    assert target(a, b.child(2), True) == 1 and target(b, a, True) == 0
+    b.setExpanded(False)
+    assert target(a, b, True) == 1
+    moves = []
+    tree.moved.connect(lambda *args: moves.append(args))
+    tree.move_to(a1, 0)  # Same place
+    tree.move_to(a1, 2)
+    tree.move_to(b, 0)
+    assert moves == [('a', 'a1', 2), ('b', '', 0)]
 
 
 def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):

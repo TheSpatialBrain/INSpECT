@@ -285,6 +285,26 @@ def create_category(categories: List[Category], name: str) -> List[Category]:
     return categories
 
 
+def move_category(categories: List[Category], name: str, position: int) -> List[Category]:
+    """Move a category to this position in the list. Annotations do not depend on the order."""
+    match = find_category(categories, name)
+    if match is None:
+        raise ValueError(f'There is no category "{name}"')
+    categories.insert(position, categories.pop(match[0]))
+    return categories
+
+
+def move_label(categories: List[Category], category: str, label: str,
+               position: int) -> List[Category]:
+    """Move a label to this position in its category."""
+    match = find_category(categories, category)
+    if match is None or label not in match[1].labels:
+        raise ValueError(f'There is no label "{label}" in "{category}"')
+    match[1].labels.remove(label)
+    match[1].labels.insert(position, label)
+    return categories
+
+
 def check_available(categories: List[Category], full_label: str) -> None:
     if any(full_label in cat.full_labels() for cat in categories):
         raise ValueError(f'"{full_label}" already exists')

@@ -878,6 +878,11 @@ class UI(QtWidgets.QMainWindow):
         editor.rename_label.connect(lambda category, old, new: self.change_labels(
             lambda: crud.rename_label(self.categories, self._vb, category, old, new),
             (category, new)))
+        editor.move_category.connect(lambda name, position: self.change_labels(
+            lambda: crud.move_category(self.categories, name, position), (name, '')))
+        editor.move_label.connect(lambda category, label, position: self.change_labels(
+            lambda: crud.move_label(self.categories, category, label, position),
+            (category, label)))
         editor.delete_category.connect(self.delete_category)
         editor.delete_label.connect(self.delete_label)
 

@@ -172,7 +172,7 @@ The menu is at the top left of the window:
 | | New annotation file | `Ctrl+N` | [Create an annotation file](#new_annotation_file) from a snippets folder, once there are labels |
 | | Open an annotation file | `Ctrl+O` | Continue a project |
 | | Quit | `Ctrl+Q` | |
-| **Edit** | Edit labels | `Ctrl+E` | [Add, rename or delete labels and categories](#label_edit) |
+| **Edit** | Edit labels | `Ctrl+E` | [Add, rename, move or delete labels and categories](#label_edit) |
 | | Keyboard shortcuts | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
 | **Tools** | Filter snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
 | | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
@@ -287,6 +287,7 @@ Use `Edit` > `Edit labels` to change the labels of the project, before or after 
 * `Add a category`
 * `Add a label`, to the selected category
 * `Rename` the selected category or label, or double-click on it
+* `Move up` or `Move down` the selected category or label. You can also drag it with the mouse. A label can not be moved to another category, as this would change the annotations
 * `Delete` the selected category or label. If it was used, INSpECT displays the number of snippets and asks for a confirmation, as **the annotations are deleted too**
 
 Changes are immediately saved in the annotation file, both in its list of labels and in the annotations of all the users. They are not made in the document from which the labels were imported, nor in other annotation files.
