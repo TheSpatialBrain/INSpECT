@@ -7,7 +7,7 @@ Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the art
 
 This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
-INSpECT displays short videos of an animal, filmed by one or several cameras, and lets you describe what happens in each of them by checking boxes.
+INSpECT helps you browse through a collection of short video scenes, filmed by one or several cameras, and lets you describe what happens in each of them by checking boxes. It was developed to help annotate segments clustered by [DISSeCT](https://github.com/TheSpatialBrain/DISSeCT-imu-python), and syllable instances isolated by [Keypoint MoSeq](https://github.com/dattalab/keypoint-moseq).
 
 ## <a name="files"></a> What you need
 
