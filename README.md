@@ -200,7 +200,7 @@ Names are easier to read if they are made of **the name of the snippet, followed
 
 contains two snippets and two cameras. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
 
-INSpECT guesses which part is the snippet and which part is the camera: it searches for the end of the names that is different for each camera, and is the same for all the snippets. Names are cut at a separator (`_`, `-`, a space...) if there is one. The camera names must be **exactly the same for all the snippets**.
+INSpECT guesses which part is the snippet and which part is the camera: it searches for the end of the names that is different for each camera, and is the same for all the snippets. Names are cut at a separator (`_`, `-`, a space...) if there is one. The camera names must be **exactly the same for all the snippets**. The names of the snippets, and the ones of the cameras, can have different lengths.
 
 If the camera is somewhere else in the names (e.g. `left_mouse1.avi` or `mouse1_cam1_trial1.avi`), or if the guess is wrong, you can [describe the names yourself](#camera) when you create the annotation file.
 
