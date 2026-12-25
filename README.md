@@ -9,6 +9,8 @@ This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT)
 
 INSpECT helps you browse through a collection of short video scenes, filmed by one or several cameras, and lets you describe what happens in each of them by checking boxes. It was developed to help annotate segments clustered by [DISSeCT](https://github.com/TheSpatialBrain/DISSeCT-imu-python), and syllable instances isolated by [Keypoint MoSeq](https://github.com/dattalab/keypoint-moseq).
 
+![INSpECT in use: selecting labels, zooming, displaying all the cameras and changing snippet](INSpECT_ui.gif)
+
 ## <a name="files"></a> What you need
 
 To start a project, you need two things:
@@ -160,8 +162,6 @@ The number of matching snippets is displayed while you choose. If there are none
 ### Console
 
 INSpECT writes what it does in the console, below the videos: files that are opened and saved in the history, number of snippets and cameras found in a folder... Warnings are in orange, and errors in red. The text can be selected and copied, e.g. to report a problem.
-
-![UI example](INSpECT_ui.gif)
 
 ### <a name="menu"></a> Menu
 
