@@ -1,8 +1,9 @@
 {
   "labels": {
-    "Category 1": [
+    "Blabla 1": [
       "Label 1",
       "Label 2",
+      "Label 4",
       "Label 3"
     ],
     "Category 2": [
@@ -17,7 +18,9 @@
     ]
   },
   "shortcuts": {
-    "Category 1 - Label 1": "Q"
+    "guillaume": {
+      "Blabla 1 - Label 1": "Q"
+    }
   },
   "segments": [
     {
@@ -123,8 +126,8 @@
           "user": "guillaume",
           "date": "2026_12_24-15_27_52",
           "labels": [
-            "Category 1 - Label 1",
-            "Category 1 - Label 2"
+            "Blabla 1 - Label 1",
+            "Blabla 1 - Label 2"
           ]
         }
       ]
@@ -212,7 +215,7 @@
           "user": "guillaume",
           "date": "2026_12_24-14_59_45",
           "labels": [
-            "Category 1 - Label 1"
+            "Blabla 1 - Label 1"
           ]
         }
       ]
