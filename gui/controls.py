@@ -9,7 +9,8 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import LabelFilter
 from core.models import Category
-from core.name_pattern import STRING, NamePattern
+from core.name_pattern import CAMERA, STRING, NamePattern, SnippetNames, first_text
+from core.snippets import Reading, describe
 from core.video_reader import ALL_CAMERAS
 
 
@@ -132,6 +133,10 @@ class Mosaic(QtWidgets.QWidget):
         self._frames = [None] * len(names)
         self.update()
 
+    def rename_cameras(self, names: List[str]):
+        self._names = names
+        self.update()
+
     def set_frame(self, camera: int, frame: np.ndarray):
         # Not copied, which would be the slowest step with several cameras
         self._images[camera] = np_to_qimage(frame)
@@ -221,10 +226,10 @@ class MultiVid(QtWidgets.QWidget):
             tab.deleteLater()
         for ix in range(n_cameras, len(names)):
             self.tabs.insertTab(ix, VideoTab(self), '')
-        for ix, name in enumerate(names):
-            self.tabs.setTabText(ix, name.replace('&', '&&'))  # Otherwise, defines a shortcut
+        for ix in range(len(names)):
             self.tabs.widget(ix).on_new_image(QImage())
         self.mosaic.set_cameras(names)
+        self.rename_cameras(names)
         if len(names) > 1 and not has_mosaic:
             self.tabs.addTab(self.mosaic, 'All cameras')
         elif len(names) <= 1 and has_mosaic:
@@ -232,6 +237,12 @@ class MultiVid(QtWidgets.QWidget):
         # If the tab of the current camera was removed, Qt selects the one of all the cameras
         if names and not showed_all and self.shows_all():
             self.tabs.setCurrentIndex(min(current, len(names) - 1))
+
+    def rename_cameras(self, names: List[str]):
+        "Same cameras, with other names. The images are kept"
+        for ix, name in enumerate(names):
+            self.tabs.setTabText(ix, name.replace('&', '&&'))  # Otherwise, defines a shortcut
+        self.mosaic.rename_cameras(names)
 
     def move_tab(self, step: int):
         if self.tabs.count() > 0:
@@ -596,7 +607,7 @@ class NamePatternDialog(QtWidgets.QDialog):
     EXAMPLE = ('string\tDDDDDDDD_SS_TT_AAAA\ndate\tDDDDDDDD\nsession\tSS\ntrial\tTT\n'
                'subject\tAAAA')
 
-    def __init__(self, names: List[str], text: str,
+    def __init__(self, names: List[SnippetNames], text: str,
                  parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Information from the names of the videos')
@@ -649,11 +660,11 @@ class NamePatternDialog(QtWidgets.QDialog):
             self.pattern = NamePattern.from_text(self.text_edit.toPlainText())
         except ValueError as e:
             self.pattern = None
-            rows = [(name, None) for name in self.names]
+            rows = [(names.snippet, None) for names in self.names]
             message = str(e)
         else:
-            fields = list(self.pattern.codes)
-            rows = [(name, self.pattern.read(name)) for name in self.names]
+            fields = self.pattern.fields
+            rows = [(names.snippet, self.pattern.read_snippet(names)) for names in self.names]
             rows.sort(key=lambda row: row[1] is not None)
             n_found = sum(values is not None for _, values in rows)
             message = self.pattern.describe_matches(n_found, len(rows))
@@ -780,8 +791,8 @@ class NamePanel(QtWidgets.QWidget):
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
-        self.names: List[str] = []
-        self.name = ''
+        self.names: List[SnippetNames] = []
+        self.name = SnippetNames('', '')
         self.pattern: Optional[NamePattern] = None
         self._saved = ''  # Text of the pattern of the annotation file
         self.fold_btn = QtWidgets.QToolButton()
@@ -824,13 +835,13 @@ class NamePanel(QtWidgets.QWidget):
         self.fold_btn.setArrowType(QtCore.Qt.DownArrow if unfolded else QtCore.Qt.RightArrow)
         self.content.setVisible(unfolded)
 
-    def set_names(self, names: List[str], text: str, saved: bool):
+    def set_names(self, names: List[SnippetNames], text: str, saved: bool):
         "Names of all the snippets, and table. saved: it is the one of the annotation file"
         self.names = names
         self._saved = text if saved else ''
         self.table.set_text(text)
 
-    def show_name(self, name: str):
+    def show_name(self, name: SnippetNames):
         "Name of the current snippet"
         self.name = name
         self.update_values()
@@ -850,8 +861,8 @@ class NamePanel(QtWidgets.QWidget):
             except ValueError as e:
                 message = str(e)
             else:
-                values = pattern.read(self.name) or dict.fromkeys(pattern.codes, '-')
-                n_found = sum(pattern.read(name) is not None for name in self.names)
+                values = pattern.read_snippet(self.name) or dict.fromkeys(pattern.codes, '-')
+                n_found = sum(pattern.read_snippet(name) is not None for name in self.names)
                 message = pattern.describe_matches(n_found, len(self.names))
                 if pattern.to_text() == self._saved:
                     message += ', saved'
@@ -871,6 +882,152 @@ class NamePanel(QtWidgets.QWidget):
     def show_all_clicked(self):
         self.all_btn.setFocus()
         self.show_all.emit()
+
+
+class SnippetsDialog(QtWidgets.QDialog):
+    """
+    Shows how the names of the videos of a folder are read, before using it. The user can choose
+    another possibility, or describe the names with a table.
+
+    If accepted, the result is in `reading`, and in `pattern` if the table was used.
+    """
+    MAX_ROWS = 100
+    HELP = ('In the <b>string</b> line, replace each piece of information of the name by letters, '
+            'then give the letters of each field. The videos whose names only differ by the '
+            '<b>camera</b> are a snippet. Each letter stands for one letter or digit. Add '
+            '<b>+</b> if there can be more, e.g. C+, and use <b>*</b> for anything.')
+
+    def __init__(self, names: List[str], readings: List[Reading], text: str = '',
+                 parent: Optional[QtWidgets.QWidget] = None) -> None:
+        "text: table to use first, instead of the first reading"
+        super().__init__(parent)
+        self.setWindowTitle('Content of the folder')
+        self.names = sorted(names)
+        self.readings = readings
+        self.reading: Optional[Reading] = None
+        self.pattern: Optional[NamePattern] = None
+        self.choice_cb = QtWidgets.QComboBox()
+        for reading in readings:
+            problem = '' if reading.is_valid() else ' (with problems)'
+            self.choice_cb.addItem(describe(reading.snippets) + problem)
+        self.choice_cb.addItem('Something else: describe the names with a table')
+        # The names of the cameras can be long
+        self.choice_cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.choice_cb.setMinimumContentsLength(40)
+        self.help_lbl = QtWidgets.QLabel(self.HELP)
+        self.help_lbl.setWordWrap(True)
+        self.name_table = NameTable()
+        self.name_table.setHorizontalHeaderLabels(['Field', 'Letters', 'First video'])
+        self.name_table.setMinimumHeight(8 * self.name_table.verticalHeader().defaultSectionSize())
+        self.name_table.set_text(text or first_text(self.names[0], with_camera=True))
+        self.message_lbl = QtWidgets.QLabel()
+        self.message_lbl.setTextFormat(QtCore.Qt.PlainText)
+        self.message_lbl.setWordWrap(True)
+        self.preview = QtWidgets.QTableWidget()
+        self.preview.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
+        self.preview.verticalHeader().hide()
+        self.buttons = QtWidgets.QDialogButtonBox()
+        self.ok_btn = self.buttons.addButton('&Use this', QtWidgets.QDialogButtonBox.AcceptRole)
+        self.buttons.addButton('&Cancel', QtWidgets.QDialogButtonBox.RejectRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lyt = QtWidgets.QVBoxLayout(self)
+        lyt.addWidget(QtWidgets.QLabel('INSpECT separates the snippets and the cameras from the '
+                                       'names of the videos. Is this correct?'))
+        for widget in (self.choice_cb, self.help_lbl, self.name_table, self.message_lbl):
+            lyt.addWidget(widget)
+        lyt.addWidget(self.preview, 1)
+        lyt.addWidget(self.buttons)
+        self.resize(900, 650)
+        self.choice_cb.setCurrentIndex(len(readings) if text or not readings else 0)
+        self.choice_cb.currentIndexChanged.connect(self.update_preview)
+        self.name_table.edited.connect(self.update_preview)
+        self.update_preview()
+
+    def uses_table(self) -> bool:
+        return self.choice_cb.currentIndex() == len(self.readings)
+
+    @Slot()
+    def update_preview(self):
+        "Read the names in the way that was chosen. Problems come first"
+        self.reading = self.pattern = None
+        self.help_lbl.setVisible(self.uses_table())
+        self.name_table.setVisible(self.uses_table())
+        error = ''
+        if self.uses_table():
+            try:
+                self.pattern = NamePattern.from_text(self.name_table.text())
+                self.reading = self.pattern.group(self.names)
+            except ValueError as e:
+                self.pattern, error = None, str(e)
+            values = self.pattern.read(self.names[0]) if self.pattern else None
+            self.name_table.show_values(values or {})
+        else:
+            self.reading = self.readings[self.choice_cb.currentIndex()]
+        self.message_lbl.setText(error or self.describe_reading())
+        self.ok_btn.setEnabled(self.reading is not None and self.reading.is_valid()
+                               and self.is_useful())
+        self.show_reading()
+
+    def is_useful(self) -> bool:
+        "Without a camera, the names do not have to match, but some of them should"
+        return self.pattern is None or any(self.pattern.read(name) for name in self.names)
+
+    def describe_reading(self) -> str:
+        n_missing = sum(len(cameras) for cameras in self.reading.missing().values())
+        problems = []
+        if self.reading.unmatched:
+            problems.append(f'{len(self.reading.unmatched)} of the {len(self.names)} videos have '
+                            'a name that is not like this')
+        if n_missing:
+            problems.append(f'{n_missing} missing video{"s" * (n_missing > 1)}')
+        if problems:
+            return (f'This folder can not be used in this way: {", ".join(problems)}. Correct the '
+                    'folder, or choose something else above.')
+        text = describe(self.reading.snippets)
+        if not self.is_useful():
+            return self.pattern.describe_matches(0, len(self.names))
+        if self.pattern is not None:
+            if CAMERA not in self.pattern.codes:
+                text += '. Add a "camera" line if there are several cameras'
+            n_unread = sum(self.pattern.read(name) is None for name in self.names)
+            if n_unread:
+                text += f'. {n_unread} names are not like this, their fields will be empty'
+        return text
+
+    def show_reading(self):
+        "One row per snippet, with its cameras and its fields"
+        self.preview.clear()
+        self.preview.setRowCount(0)
+        self.preview.setColumnCount(0)
+        if self.reading is None:
+            return
+        cameras, missing = self.reading.cameras(), self.reading.missing()
+        fields = self.pattern.fields if self.pattern else []
+        rows = [[name, *['not like this'] * len(cameras)] for name in self.reading.unmatched]
+        uids = sorted(self.reading.snippets, key=lambda uid: (uid not in missing, uid))
+        for uid in uids[:self.MAX_ROWS]:
+            videos = self.reading.snippets[uid]
+            values = self.pattern.read(next(iter(videos.values()))) if self.pattern else None
+            rows.append([uid, *('found' if camera in videos else 'MISSING' for camera in cameras),
+                         *(values[field] if values else '-' for field in fields)])
+        n_rows = len(self.reading.unmatched) + len(uids)
+        rows = rows[:self.MAX_ROWS]
+        if n_rows > len(rows):
+            rows.append([f'... and {n_rows - len(rows)} more'])
+        titles = [f'Camera {camera}' if camera else 'Camera' for camera in cameras]
+        self.preview.setColumnCount(1 + len(cameras) + len(fields))
+        self.preview.setHorizontalHeaderLabels(['Snippet', *titles, *fields])
+        self.preview.setRowCount(len(rows))
+        problem = QtGui.QColor('#c62828' if self.palette().base().color().lightness() > 128
+                               else '#ff6b6b')
+        for row, texts in enumerate(rows):
+            for column, text in enumerate(texts):
+                item = QtWidgets.QTableWidgetItem(text)
+                if text in ('MISSING', 'not like this') and 0 < column <= len(cameras):
+                    item.setForeground(problem)
+                self.preview.setItem(row, column, item)
+        self.preview.resizeColumnsToContents()
 
 
 class LabelTree(QtWidgets.QTreeWidget):

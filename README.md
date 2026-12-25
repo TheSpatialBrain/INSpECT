@@ -189,7 +189,7 @@ Snippets are videos that are already cut, and are always played entirely. All th
 
 ### <a name="names"></a> Names of the videos
 
-You can use any names, as long as they are made of **the name of the snippet, followed by something specific to each camera**. For example:
+Names are easier to read if they are made of **the name of the snippet, followed by something specific to each camera**. For example:
 
 ```
 20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi
@@ -200,7 +200,9 @@ You can use any names, as long as they are made of **the name of the snippet, fo
 
 contains two snippets and two cameras. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
 
-INSpECT guesses which part is the snippet and which part is the camera: it searches for the part that is different for each camera, and is the same for all the snippets. The camera names must therefore be **exactly the same for all the snippets**.
+INSpECT guesses which part is the snippet and which part is the camera: it searches for the end of the names that is different for each camera, and is the same for all the snippets. Names are cut at a separator (`_`, `-`, a space...) if there is one. The camera names must be **exactly the same for all the snippets**.
+
+If the camera is somewhere else in the names (e.g. `left_mouse1.avi` or `mouse1_cam1_trial1.avi`), or if the guess is wrong, you can [describe the names yourself](#camera) when you create the annotation file.
 
 If the end of a name is `imu` (e.g. `cam_imu`), it is the last tab. It can be used to display a plot of the IMU signal.
 
@@ -236,7 +238,7 @@ Values are saved as they are written in the names. The table is also saved in th
 
 The [labels](#labels) have to be defined first: they are saved in the annotation file.
 
-`File` > `New annotation file` lists all the videos of a folder and of its subfolders. INSpECT displays how it understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, and all the possibilities are listed in the console. **Check that it is correct**: some names can be read in several ways, in which case you can choose another possibility in the list.
+`File` > `New annotation file` lists all the videos of a folder and of its subfolders. A window displays how INSpECT understands the names, e.g. `10 snippets, 6 cameras: 02020172, ...`, with the list of the snippets and their cameras. **Check that it is correct**: some names can be read in several ways. For example, `mouse1_t1` and `mouse1_t2` can be two trials, or two cameras. If it is not correct, choose something else in the list at the top.
 
 The following is also checked:
 
@@ -244,7 +246,20 @@ The following is also checked:
 * Two videos do not have the same name, even in different subfolders
 * All the videos can be read
 
-If the names do not match, INSpECT asks if there is only one camera, in which case each video is a snippet.
+If a video is missing or has a different name, it is displayed first, in red, and the folder can not be used until this is corrected. If there is only one camera, choose the possibility with 1 camera: each video is a snippet.
+
+#### <a name="camera"></a> If INSpECT does not find the cameras
+
+Choose `Something else: describe the names with a table`, at the end of the list. The table is the one of [Information in the names](#name_pattern), with a line for the `camera`. For example, for `m1_cam1_trial1.avi`, `m1_cam2_trial1.avi`, `m1_cam1_trial2.avi`...:
+
+```
+string	AA_camC_trialT
+camera	C
+subject	AA
+trial	T
+```
+
+The videos whose names only differ by the camera are a snippet, wherever the camera is. The other fields are optional, and are saved for each snippet. The table is saved in the annotation file, and is proposed again when you [update](#update) it.
 
 Otherwise, **if a single video is not valid, the folder is refused** and the problems are listed. Files which are not videos, and hidden files, are ignored.
 

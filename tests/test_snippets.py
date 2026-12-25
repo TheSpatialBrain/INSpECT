@@ -5,8 +5,8 @@ import pytest
 from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
 from core.models import Annotation, VideoBase
-from core.snippets import (Update, camera_names, describe, generate_annotation_file,
-                           guess_snippets, read_snippets, update_from_snippets,
+from core.snippets import (InconsistentNames, Update, camera_names, describe,
+                           generate_annotation_file, guess_snippets, read_snippets, update_from_snippets,
                            write_annotation_file)
 
 UIDS = ['20211213_AM-RF012-00-0275967-0276543-cam_', '20211214_PM-RF010-01-0148266-0148874-cam_']
@@ -101,7 +101,9 @@ def product(*parts):
     (product(['a-1-10', 'a-1-11', 'a-2-10'], ['-cam_02020172', '-cam_02020176', '-cam_45']),
      ['a-1-10-cam_', 'a-1-11-cam_', 'a-2-10-cam_'], ['02020172', '02020176', '45']),
     (product(['a', 'b'], ['-cam_02020172', '-cam_02020176']),
-     ['a-cam_0202017', 'b-cam_0202017'], ['2', '6']),
+     ['a-cam_', 'b-cam_'], ['02020172', '02020176']),
+    (product(['m1', 'm2'], ['_left', '_lateral']), ['m1_', 'm2_'], ['lateral', 'left']),
+    (product(['m_1', 'm_2'], ['left', 'lateral']), ['m_1', 'm_2'], ['lateral', 'left']),
     (product(['rat A', 'rat B'], [' left', ' right']), ['rat A ', 'rat B '], ['left', 'right']),
     (product(['trial01', 'trial02'], ['A', 'B']), ['trial01', 'trial02'], ['A', 'B']),
     (product(['x1', 'x2'], ['_imu', '_z']), ['x1_', 'x2_'], ['z', 'imu']),
@@ -130,8 +132,6 @@ def test_choosing_the_number_of_cameras(tmp_path):
     assert [describe(g) for g in guess_snippets(tmp_path)] == [
         '6 snippets, 2 cameras: bottom, top',
         '3 snippets, 4 cameras: left_bottom, left_top, right_bottom, right_top',
-        '1 snippet, 12 cameras: 1_left_bottom, 1_left_top, 1_right_bottom, 1_right_top, '
-        '2_left_bottom, 2_left_top, ...',
         '12 snippets, 1 camera']
     for n_cameras, n_snippets in [(None, 6), (4, 3), (1, 12)]:
         segments = read_snippets(tmp_path, n_cameras)
@@ -238,7 +238,7 @@ def test_messages(folder, labels, tmp_path, caplog):
     generate_annotation_file(folder, labels, tmp_path / 'annotations.json')
     assert [line.partition(':')[0] for line in caplog.messages[1:]] == [
         'Number of cameras guessed from the names', 'Guess', 'Other possibility',
-        'Other possibility', 'Checking 6 videos',
+        'Checking 6 videos',
         'All the videos are valid', 'Annotation file created']
     assert caplog.messages[0].endswith('snippets: 6')
     assert caplog.messages[1].endswith(': 3')
@@ -258,3 +258,23 @@ def test_camera_names(files, names):
 def test_camera_names_are_the_ones_of_the_guess(folder):
     cameras = list(next(iter(guess_snippets(folder)[0].values())))
     assert all(camera_names(snippet.files) == cameras for snippet in read_snippets(folder))
+
+
+def test_missing_video_is_the_right_one(tmp_path):
+    "Not blamed on the other videos of the same camera"
+    names = product(['a_', 'b_', 'c_'], ['cam_1', 'cam_2', 'cam_imu'])
+    for name in names[:-1]:
+        (tmp_path / f'{name}.avi').touch()
+    with pytest.raises(InconsistentNames) as error:
+        guess_snippets(tmp_path)
+    assert str(error.value).endswith('valid:\n- c_cam_: no video for imu')
+    assert error.value.closest.missing() == {'c_cam_': ['imu']}
+    assert not error.value.closest.is_valid()
+
+
+@pytest.mark.parametrize('uid, names', [
+    ('a-cam_', ['02020172', '02020176']), ('', ['02020172', '02020176']),
+    ('a-cam_0202017', ['02020172', '02020176']),  # From a previous version
+    ('a-', ['cam_02020172', 'cam_02020176']), ('other', ['02020172', '02020176'])])
+def test_camera_names_after_the_snippet(uid, names):
+    assert camera_names(['a-cam_02020172.avi', 'a-cam_02020176.avi'], uid) == names
