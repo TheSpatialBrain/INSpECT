@@ -491,23 +491,6 @@ class LabelButton(QtWidgets.QPushButton):
         self.setStyleSheet(self.STYLE)
 
 
-class NoLabelButton(LabelButton):
-    "Marks the snippet as seen, when none of the labels describe it"
-    SHORTCUT = 'Ctrl+L'
-
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
-        key = QtGui.QKeySequence(self.SHORTCUT).toString(QtGui.QKeySequence.NativeText)
-        super().__init__(f'Seen, no label  [{key}]', parent)
-        self.setStyleSheet(self.STYLE + 'QPushButton { border-color: rgba(128, 128, 128, 100); }')
-        self.set_state(False, False, False)
-
-    def set_state(self, can_annotate: bool, has_labels: bool, is_marked: bool):
-        self.setChecked(is_marked)
-        self.setEnabled(can_annotate and not has_labels)
-        self.setToolTip('Unselect the labels first' if has_labels else
-                        'None of the labels describe this snippet: count it as annotated')
-
-
 class LabelGroup(QtWidgets.QWidget):
     # Full label ("category - label"), and whether it is now checked
     label_toggled = Signal(str, bool)
@@ -1513,7 +1496,7 @@ class FilterDialog(QtWidgets.QDialog):
         self.area = LabelGrid(categories)
         self.area.label_clicked.connect(self.label_clicked)
         self.labels = self.area.labels
-        self.not_annotated_cb = QtWidgets.QCheckBox('Only the snippets that are not annotated &yet')
+        self.not_seen_cb = QtWidgets.QCheckBox('Only the snippets that you have not seen &yet')
         # Result
         self.description_lbl = QtWidgets.QLabel()
         self.description_lbl.setWordWrap(True)
@@ -1534,17 +1517,18 @@ class FilterDialog(QtWidgets.QDialog):
         lyt.addWidget(help_lbl)
         lyt.addLayout(condition_lyt)
         lyt.addWidget(self.area, 1)
-        lyt.addWidget(self.not_annotated_cb)
-        self.no_label_cb = QtWidgets.QCheckBox('Only the snippets marked as "Seen, &no label"')
+        lyt.addWidget(self.not_seen_cb)
+        self.no_label_cb = QtWidgets.QCheckBox(
+            'Only the snippets that you have seen, without any &label')
         lyt.addWidget(self.no_label_cb)
         self.no_label_cb.toggled.connect(self.update_result)
         # Not both of them
-        self.no_label_cb.clicked.connect(lambda: self.not_annotated_cb.setChecked(False))
-        self.not_annotated_cb.clicked.connect(lambda: self.no_label_cb.setChecked(False))
+        self.no_label_cb.clicked.connect(lambda: self.not_seen_cb.setChecked(False))
+        self.not_seen_cb.clicked.connect(lambda: self.no_label_cb.setChecked(False))
         lyt.addWidget(self.description_lbl)
         lyt.addLayout(btn_lyt)
         self.resize(780, 760)
-        self.not_annotated_cb.toggled.connect(self.update_result)
+        self.not_seen_cb.toggled.connect(self.update_result)
         self.show_filter(current or LabelFilter())
 
     def show_filter(self, label_filter: LabelFilter, *_):
@@ -1552,13 +1536,13 @@ class FilterDialog(QtWidgets.QDialog):
             btn.set_condition(MUST_HAVE if full_label in label_filter.all_of else
                               AT_LEAST_ONE if full_label in label_filter.any_of else
                               MUST_NOT_HAVE if full_label in label_filter.none_of else None)
-        self.not_annotated_cb.setChecked(label_filter.not_annotated)
+        self.not_seen_cb.setChecked(label_filter.not_seen)
         self.no_label_cb.setChecked(label_filter.no_label)
         self.update_result()
 
     def filter(self) -> LabelFilter:
-        if self.not_annotated_cb.isChecked():
-            return LabelFilter(not_annotated=True)
+        if self.not_seen_cb.isChecked():
+            return LabelFilter(not_seen=True)
         if self.no_label_cb.isChecked():
             return LabelFilter(no_label=True)
         return LabelFilter(*(tuple(label for label, btn in self.labels.items()
@@ -1574,7 +1558,7 @@ class FilterDialog(QtWidgets.QDialog):
     @Slot()
     def update_result(self):
         "Display the number of matching snippets. There must be some to apply the filter"
-        self.area.setEnabled(not self.not_annotated_cb.isChecked()
+        self.area.setEnabled(not self.not_seen_cb.isChecked()
                              and not self.no_label_cb.isChecked())
         chosen = self.filter()
         n_matching = 0 if chosen.is_empty() else self._count(chosen)
@@ -1749,9 +1733,13 @@ class Status(QtWidgets.QWidget):
         self.c_viewing_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_viewing_lbl)
         h_lyt.addSpacing(50)
-        h_lyt.addWidget(QtWidgets.QLabel('Annotated / Total:'))
+        h_lyt.addWidget(QtWidgets.QLabel('Seen / Total:'))
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
+        h_lyt.addSpacing(50)
+        h_lyt.addWidget(QtWidgets.QLabel('Labeled:'))
+        self.labeled_lbl = QtWidgets.QLabel(self)
+        h_lyt.addWidget(self.labeled_lbl)
         h_lyt.addSpacing(50)
         self.filter_lbl = QtWidgets.QLabel(self)
         # Does not make the window wider if the text is long
@@ -1769,13 +1757,17 @@ class Status(QtWidgets.QWidget):
         self.filter_lbl.setToolTip(text)
         self.filter_btn.setVisible(text != '')
 
-    def set_counts(self, n_annotated: Optional[int], n_total: int):
-        "n_annotated depends on the user. None if there is no user"
-        if n_annotated is None:
+    def set_counts(self, n_total: int, n_seen: Optional[int] = None,
+                   n_labeled: Optional[int] = None):
+        "Snippets that were seen and labeled by the user. None if there is no user"
+        if n_seen is None:
             self.c_count_lbl.setText(f'- / {n_total}')
+            self.labeled_lbl.setText('-')
             return
-        self.c_count_lbl.setText(f'{n_annotated} / {n_total} ({n_total - n_annotated} more to go)')
+        self.c_count_lbl.setText(f'{n_seen} / {n_total} ({n_total - n_seen} more to go)')
+        self.labeled_lbl.setText(str(n_labeled))
 
     def clear(self):
         self.c_viewing_lbl.clear()
         self.c_count_lbl.clear()
+        self.labeled_lbl.clear()

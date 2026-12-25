@@ -1,7 +1,7 @@
 import openpyxl
 import pytest
 from core import crud
-from core.export import (NO_LABEL, NOT_ANNOTATED, annotation_table, combination_counts,
+from core.export import (NO_LABEL, NOT_SEEN, annotation_table, combination_counts,
                          export_annotations, export_counts, label_counts)
 from core.models import Category
 
@@ -33,7 +33,7 @@ def test_fields_of_the_names(vb):
     vb.segments[1].__pydantic_extra__['trial'] = '07'
     titles, *rows = annotation_table(vb, 'me')
     # Not the empty ones
-    assert titles[:5] == ['snippet', 'subject', 'session', 'trial', 'annotated']
+    assert titles[:5] == ['snippet', 'subject', 'session', 'trial', 'seen']
     assert [row[1:4] for row in rows[:2]] == [['RF12', '00', ''], ['RF12', '00', '07']]
 
 
@@ -42,14 +42,14 @@ def test_counts(vb):
     rows = combination_counts(vb, 'me')[1:]
     # The order in which the labels were selected does not matter
     assert rows[0] == [f'{WALK} + {RUN}', 2, 2, .5]
-    assert sorted(rows[1:]) == [[NOT_ANNOTATED, 0, 1, .25], [WALK, 1, 1, .25]]
-    assert combination_counts(vb, 'nobody')[1:] == [[NOT_ANNOTATED, 0, 4, 1]]
+    assert sorted(rows[1:]) == [[NOT_SEEN, 0, 1, .25], [WALK, 1, 1, .25]]
+    assert combination_counts(vb, 'nobody')[1:] == [[NOT_SEEN, 0, 4, 1]]
 
 
 def test_seen_without_label(vb):
-    crud.mark_no_label(vb.segments[2], 'me', 'd')
+    crud.mark_seen(vb.segments[2], 'me', 'd')
     titles, *rows = annotation_table(vb, 'me')
-    n = titles.index('annotated')
+    n = titles.index('seen')
     assert [row[n:] for row in rows[2:]] == [[1, 0, 0, 0], [1, 1, 1, 0]]
     assert [row[n] for row in annotation_table(vb, 'you')[1:]] == [1, 0, 1, 0]
     assert [NO_LABEL, 0, 1, .25] in combination_counts(vb, 'me')

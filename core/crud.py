@@ -18,10 +18,10 @@ VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
 
 
 def create_order(vb: VideoBase, user: str) -> np.ndarray:
-    """Random order in which to show the segments. The ones that this user did not annotate first"""
-    annotated = np.array(vb.segments_annotated_by(user), dtype=bool)
-    return np.append(np.random.permutation(np.flatnonzero(~annotated)),
-                     np.random.permutation(np.flatnonzero(annotated)))
+    """Random order in which to show the segments. The ones that this user has not seen first"""
+    seen = np.array(vb.segments_seen_by(user), dtype=bool)
+    return np.append(np.random.permutation(np.flatnonzero(~seen)),
+                     np.random.permutation(np.flatnonzero(seen)))
 
 
 def load_videobase(json_path: Union[Path, str]) -> VideoBase:
@@ -331,7 +331,6 @@ def create_annotation(segment: Segment, user: str, date: str, label: str) -> Seg
     user = normalize_user(user)
     if label in segment.user_labels(user):
         return segment
-    unmark_no_label(segment, user)
     for an in segment.annotations:
         if an.user == user and an.date == date:
             an.labels.append(label)
@@ -340,39 +339,23 @@ def create_annotation(segment: Segment, user: str, date: str, label: str) -> Seg
     return segment
 
 
-def mark_no_label(segment: Segment, user: str, date: str) -> Segment:
+def mark_seen(segment: Segment, user: str, date: str) -> bool:
     """
-    Mark a segment as seen by a user, who found that none of the labels describe it. The mark is
-    removed if a label is added afterwards.
-
-    Raises
-    ------
-    ValueError
-        If the user has already set labels: they have to be removed first
+    Remember that a user has seen a segment, to distinguish the ones without any label from the
+    ones that remain to be annotated. Return False if it was already known.
     """
     user = normalize_user(user)
-    if segment.user_labels(user):
-        raise ValueError('This snippet has labels')
-    if not segment.is_seen_without_label(user):
-        segment.annotations.append(Annotation(user=user, date=date, labels=[], no_label=True))
-    return segment
-
-
-def unmark_no_label(segment: Segment, user: str) -> Segment:
-    """Remove the mark of this user. Labels, and other users, are not affected."""
-    user = normalize_user(user)
-    segment.annotations = [an for an in segment.annotations
-                           if an.user != user or not an.no_label or an.labels]
-    for an in segment.annotations:
-        if an.user == user:
-            an.no_label = False
-    return segment
+    if segment.is_seen_by(user):
+        return False
+    segment.annotations.append(Annotation(user=user, date=date, labels=[], seen=True))
+    return True
 
 
 def remove_annotation(segment: Segment, user: str, label: str) -> Segment:
     """
     Remove a label from all the annotation sessions of a user. Other users are not affected.
-    Sessions that have no label left are removed, so that the segment counts as unlabelled again.
+    Sessions that have no label left are removed, except one if there are no labels at all: the
+    segment was still seen by the user.
 
     Parameters
     ----------
@@ -387,14 +370,17 @@ def remove_annotation(segment: Segment, user: str, label: str) -> Segment:
         Updated segment
     """
     user = normalize_user(user)
-    kept = []
+    emptied: List[Annotation] = []
     for an in segment.annotations:
         if an.user == user and label in an.labels:
             an.labels = [lb for lb in an.labels if lb != label]
-            if not an.labels:
-                continue
-        kept.append(an)
-    segment.annotations = kept
+            if not an.labels and not an.seen:
+                emptied.append(an)
+    if emptied and not segment.is_seen_by(user):
+        emptied.pop(0).seen = True
+    # Compared by identity: other sessions can have the same content
+    segment.annotations = [an for an in segment.annotations
+                           if not any(an is empty for empty in emptied)]
     return segment
 
 
@@ -515,30 +501,30 @@ class LabelFilter(NamedTuple):
     any_of: Tuple[str, ...] = ()
     none_of: Tuple[str, ...] = ()
     # The other conditions are not used with one of these
-    not_annotated: bool = False
-    no_label: bool = False  # Marked as seen, without any label
+    not_seen: bool = False
+    no_label: bool = False  # Seen, without any label
 
     @property
     def labels(self) -> Tuple[str, ...]:
         return self.all_of + self.any_of + self.none_of
 
     def is_empty(self) -> bool:
-        return not (self.not_annotated or self.no_label or self.labels)
+        return not (self.not_seen or self.no_label or self.labels)
 
     def describe(self) -> str:
-        if self.not_annotated:
-            return 'not annotated yet'
+        if self.not_seen:
+            return 'not seen yet'
         if self.no_label:
             return 'seen, without any label'
         parts = {'must have': self.all_of, 'must have at least one of': self.any_of,
                  'must not have': self.none_of}
         return '; '.join(f'{text} {", ".join(labels)}' for text, labels in parts.items() if labels)
 
-    def matches(self, labels: Set[str], seen_without_label: bool = False) -> bool:
-        if self.not_annotated:
-            return not labels and not seen_without_label
+    def matches(self, labels: Set[str], seen: bool = True) -> bool:
+        if self.not_seen:
+            return not seen
         if self.no_label:
-            return seen_without_label
+            return seen and not labels
         return (labels.issuperset(self.all_of) and labels.isdisjoint(self.none_of)
                 and (not self.any_of or not labels.isdisjoint(self.any_of)))
 
@@ -549,4 +535,4 @@ def filter_segments(vb: VideoBase, categories: List[Category], user: str,
     full = missing_categories(categories)
     return [ix for ix, seg in enumerate(vb.segments)
             if label_filter.matches({full.get(lb, lb) for lb in seg.user_labels(user)},
-                                    seg.is_seen_without_label(user))]
+                                    seg.is_seen_by(user))]

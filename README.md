@@ -118,13 +118,13 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 
 ## GUI use
 
-1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Annotated / Total`, so that several people can annotate the same snippets independently
-2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not annotated yet
+1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Seen / Total` and `Labeled`, so that several people can annotate the same snippets independently
+2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not seen yet
 3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the `Previous frame` and `Next frame` buttons, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Zoom on a part of the video with the mouse wheel, up to ×20: what is under the cursor stays in place. Then drag the image to move it, and double-click to display the whole image again. The zoom is displayed in the corner, and is reset when you change snippet. There is no zoom in `All cameras`: double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
-7. <a name="no_label"></a> If none of the labels describe the snippet, click on `Seen, no label`, below the labels, or press `Ctrl+L`. The snippet then counts as annotated, and is not confused with the ones that you have not watched yet. If you select a label afterwards, the mark is removed. If there are labels, unselect them first
+7. <a name="seen"></a> There is nothing to do if none of the labels describe the snippet. A snippet is marked as **seen** by the current user when it is displayed for one second: it is then distinguished from the ones that remain to be annotated. `Seen / Total` displays your progress, and `Labeled` how many of the snippets that you have seen have labels
 8. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys. A warning is displayed in the [console](#console) when there are no more snippets, or no more snippets that match the [filter](#filter)
 
 The limit between the videos and the controls below them can be moved, to change the size of the videos.
@@ -139,7 +139,6 @@ The limit between the videos and the controls below them can be moved, to change
 | Previous or next camera | `Page Up` or `Page Down`, `Ctrl+Shift+Tab` or `Ctrl+Tab` | Click on a tab |
 | A given camera | `Alt+1`, `Alt+2`... | Click on its tab, or double-click on it in `All cameras` |
 | Select or unselect a label | [The key that you chose](#shortcuts) | Click on the label |
-| Mark the snippet as seen, without any label | `Ctrl+L` | `Seen, no label` |
 | Zoom | | Wheel |
 | Move the zoomed image | | Drag it |
 | Display the whole image | | Double-click on it |
@@ -167,12 +166,12 @@ To review some of the snippets, use `Tools` > `Filter snippets by labels`. Selec
 | ◆ Must have at least one of these labels | Blue |
 | ✕ Must not have this label | Red |
 
-A snippet is displayed if it meets all of these conditions. For example, with `Rearing_up` in green and `Sniffing_while_rearing` in red, you get the snippets with `Rearing_up`, but without `Sniffing_while_rearing`. Click again on a label to remove it from the filter. You can also choose the snippets that are not annotated yet, or the ones marked as [`Seen, no label`](#no_label).
+A snippet is displayed if it meets all of these conditions. For example, with `Rearing_up` in green and `Sniffing_while_rearing` in red, you get the snippets with `Rearing_up`, but without `Sniffing_while_rearing`. Click again on a label to remove it from the filter. You can also choose the snippets that you have not [seen](#seen) yet, or the ones that you have seen and that have no label, e.g. to check them.
 
 The number of matching snippets is displayed while you choose. If there are none, the filter can not be applied. Then, click on `Apply filter`:
 
 * Only the matching snippets are then displayed with `Previous snippet` and `Next snippet`. The filter, and your position, are written below the videos
-* Snippets that are not annotated yet, or marked as `Seen, no label`, do not have any label. They match a filter that only has red labels
+* Snippets that you have not seen yet do not have any label. They match a filter that only has red labels
 * The filter uses the labels of the current user. It is removed if you change the user name
 * If you unselect a label that is part of the filter, the snippet stays in the list until you apply a filter again
 * Click on `Remove filter` to go back to all the snippets
@@ -181,20 +180,20 @@ The number of matching snippets is displayed while you choose. If there are none
 
 The `File` menu exports the annotations of the **current user** to a spreadsheet (`.xlsx`), which can be opened with Excel or LibreOffice, or read by Python, R or Matlab. To export the ones of someone else, change the `Current user` first. All the snippets are exported, even if there is a [filter](#filter).
 
-`Export annotations`: one row per snippet, and one column per label, with 1 if the label is selected and 0 otherwise. Before the labels, the column `annotated` is 1 if the snippet has labels or is marked as [`Seen, no label`](#no_label). It is 0 if the snippet is not annotated yet: do not use the 0 of its labels. If there is information [read from the names](#name_pattern), it is placed before them:
+`Export annotations`: one row per snippet, and one column per label, with 1 if the label is selected and 0 otherwise. Before the labels, the column `seen` is 1 if the user has [seen](#seen) the snippet. If it is 0, the snippet remains to be annotated: do not use the 0 of its labels. If there is information [read from the names](#name_pattern), it is placed before them:
 
-| snippet | subject | session | annotated | Rearing - Initiation | Rearing - Rearing_up |
+| snippet | subject | session | seen | Rearing - Initiation | Rearing - Rearing_up |
 |---|---|---|---|---|---|
 | 20211213_02_RF12-cam_ | RF12 | 02 | 1 | 1 | 1 |
 | 20211214_01_RF13-cam_ | RF13 | 01 | 1 | 0 | 0 |
 | 20211214_02_RF13-cam_ | RF13 | 02 | 0 | 0 | 0 |
 
-Here, the second snippet is marked as `Seen, no label`, and the third one is not annotated yet.
+Here, the user has seen the second snippet and did not select any label. The third one was not seen yet.
 
 `Export counts`: two sheets, with numbers of snippets and percentages of the total number of snippets.
 
 * `Labels`: snippets that have each label, alone or with other ones. A snippet with two labels is counted twice, so the sum can be more than 100%
-* `Combinations`: snippets that have exactly these labels, and no other one, e.g. `Rearing - Initiation + Rearing - Rearing_up`. Each snippet is counted once, including `(no label)` for the ones marked as seen, and `(not annotated yet)`, so the sum is 100%
+* `Combinations`: snippets that have exactly these labels, and no other one, e.g. `Rearing - Initiation + Rearing - Rearing_up`. Each snippet is counted once, including `(no label)` for the ones that were seen, and `(not seen yet)`, so the sum is 100%
 
 ### Console
 
@@ -428,7 +427,7 @@ rearing_annotations.json                          Current annotations
 
 A copy is also made before an update from a folder, before deleting a label or a category, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
-To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of snippets annotated by at least one user. The current version is saved in the history first, so that you can cancel by restoring it.
+To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of snippets seen by at least one user. The current version is saved in the history first, so that you can cancel by restoring it.
 
 Files starting with a dot are hidden. You do not need to see them, but if you want to:
 * Windows: in the File Explorer, `View` > `Show` > `Hidden items`
@@ -485,7 +484,7 @@ You do not need this to use INSpECT, but it is useful to analyze the annotations
 * `frames`: `end` is the number of frames, of the longest video if they are different. Not used by INSpECT, which always plays the entire videos
 * `annotations`: one element per user (in lower case) and session of work, `date` being the time at which the annotation file was opened
 * `annotations` > `labels`: each label with its category, `"category - label"`
-* `annotations` > `no_label`: only there, and `true`, if the user marked the snippet as [`Seen, no label`](#no_label). `labels` is then empty
+* `annotations` > `seen`: only there, and `true`, if the user has [seen](#seen) the snippet without selecting a label. A snippet that has labels was seen too
 
 Other fields can be added, they are kept when saving the annotations.
 
