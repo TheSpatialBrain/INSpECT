@@ -1,5 +1,6 @@
 import pytest
-from core.name_pattern import NamePattern
+from core.models import Frames, Segment
+from core.name_pattern import NamePattern, segment_name
 
 TABLE = """string\tDDDDDDDD_SS_TT_AAAA
 date\tDDDDDDDD
@@ -50,3 +51,14 @@ def test_text():
 def test_invalid(text, error):
     with pytest.raises(ValueError, match=error):
         NamePattern.from_text(text)
+
+
+@pytest.mark.parametrize('uid, files, expected', [
+    ('m1_02-cam_', ['v/m1_02-cam_1.avi', 'v/m1_02-cam_2.avi'], 'm1_02-cam_'),
+    ('m1_02', ['m1_02.avi'], 'm1_02'),
+    ('12', ['v/m1_02-cam_1.avi'], 'm1_02-cam_1'),  # Not a part of the names
+    ('', ['m1_02.avi'], 'm1_02'), ('m1', [], 'm1')])
+def test_segment_name(uid, files, expected):
+    segment = Segment(subject='', date='', session='', uid=uid, folder='.', files=files,
+                      frames=Frames(begin=0, end=1), annotations=[])
+    assert segment_name(segment) == expected

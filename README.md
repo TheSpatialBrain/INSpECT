@@ -220,7 +220,7 @@ trial	TT
 subject	AAAA
 ```
 
-* `string` is the text to look for in the names, in which each piece of information is replaced by letters. Only the useful part of the name is needed
+* `string` is the text to look for in the name of the snippet, without the part which is specific to each camera. In this text, each piece of information is replaced by letters. Only the useful part of the name is needed
 * The other lines are the fields, with any name you like, and the letters that represent them. Separate the columns with a tab or spaces
 * Each letter stands for one letter or digit: with `AAAA`, `RF12` is found but `RF012` is not. If the length can change, add `+`, which means "or more": `A+` finds both
 * `*` stands for anything, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
