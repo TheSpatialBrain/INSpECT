@@ -44,8 +44,7 @@ def test_generate(folder, labels, tmp_path):
     assert vb.labels == {'move': ['walk', 'run']}
     assert [s.uid for s in vb.segments] == UIDS
     first, second = vb.segments
-    assert (first.subject, first.date, first.session) == (
-        'RF012', '13/12/2021', '20211213_AM-RF012-00')
+    assert (first.subject, first.date, first.session) == ('', '', '')  # Until they are described
     assert (first.frames.begin, first.frames.end, first.annotations) == (0, N_FRAMES, [])
     # The IMU signal is the last one
     assert second.files == [f'snippets/more/again/{UIDS[1]}{camera}.avi'
