@@ -122,7 +122,7 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Zoom on a part of the video with the mouse wheel. Drag the image to move it, and double-click to display the whole image again. The zoom is reset when you change snippet. In `All cameras`, double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
-7. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys
+7. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys. A warning is displayed in the [console](#console) when there are no more snippets, or no more snippets that match the [filter](#filter)
 
 The limit between the videos and the controls below them can be moved, to change the size of the videos.
 
