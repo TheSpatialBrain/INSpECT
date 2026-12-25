@@ -345,6 +345,9 @@ def test_names_panel(qtbot, ui, segment, write_json, errors):
     panel.apply_btn.click()
     first = json.loads(Path(ui.c_path).read_text())['segments'][0]
     assert (first['trial'], first['subject']) == ('07', 'RF12')
+    # Not after the annotations, where it would seem to be a part of them
+    assert list(first) == ['subject', 'date', 'session', 'trial', 'uid', 'folder', 'files',
+                           'frames', 'annotations']
     assert panel.message_lbl.text().endswith(', saved') and not panel.apply_btn.isEnabled()
     # Paste a table, or a single cell
     table.paste('string\tDDDDDDDD_SS\r\nday\tDDDDDDDD\r\n')

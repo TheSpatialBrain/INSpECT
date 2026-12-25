@@ -1,5 +1,5 @@
 from typing import Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_serializer, model_validator
 
 
 def normalize_user(user: str) -> str:
@@ -42,6 +42,13 @@ class Segment(_Model):
     files: List[str]
     frames: Frames
     annotations: List[Annotation]
+
+    @model_serializer(mode='wrap')
+    def with_custom_fields_first(self, handler):
+        "Fields added by the user go with the subject, the date and the session"
+        content = handler(self)
+        first = ['subject', 'date', 'session', *(self.__pydantic_extra__ or {})]
+        return {name: content[name] for name in [*first, *(n for n in content if n not in first)]}
 
     def has_annotations(self) -> bool:
         "Return True the segment has annotations."
