@@ -200,7 +200,36 @@ Names are easier to read if they are made of **the name of the snippet, followed
 
 contains two snippets and two cameras. `mouse1 left.mp4` and `mouse1 right.mp4` are also valid.
 
-INSpECT guesses which part is the snippet and which part is the camera: it searches for the end of the names that is different for each camera, and is the same for all the snippets. Names are cut at a separator (`_`, `-`, a space...) if there is one. The camera names must be **exactly the same for all the snippets**. The names of the snippets, and the ones of the cameras, can have different lengths.
+INSpECT guesses which part is the snippet and which part is the camera: it searches for the end of the names that is different for each camera, and is the same for all the snippets. Names are cut at a separator (`_`, `-`, a space...) if there is one.
+
+Each name has a **constant part**, which is the same for all the videos of a snippet, and a **camera part**. In `mouse7_day3_left`, they are `mouse7_day3_` and `left`:
+
+| | Same length? | Identical? |
+|---|---|---|
+| Constant part, for the cameras of a snippet | Yes | **Yes** |
+| Constant part, from one snippet to another | Not needed | No, it must be different |
+| Camera part, from one camera to another | Not needed | No, it must be different |
+| Camera part, from one snippet to another | Yes | **Yes**: all the snippets have the same cameras |
+
+For example, these names are valid, although their lengths are different:
+
+```
+mouse7_day3_left.avi
+mouse7_day3_right.avi
+mouse12_day10_left.avi
+mouse12_day10_right.avi
+```
+
+These ones are not:
+
+| Videos of a snippet | Problem |
+|---|---|
+| `mouse7_day3_left`, `mouse7_day03_right` | The constant part is not the same: `day3` and `day03` |
+| `mouse7_day3_left`, `mouse7_day3_side` | The other snippets have a camera `right`, and not `side` |
+| `mouse7_day3_left`, `mouse7_day3_Right` | Same problem: upper and lower case letters are different |
+| `mouse7_day3_left` | There is no video for the camera `right` |
+
+If you [describe the names with a table](#camera), the same rules apply, but each letter stands for exactly one character: `AAAAAA_dayD` finds `mouse7_day3` and not `mouse12_day10`. Use `+` to accept both: `A+_dayD+`.
 
 If the camera is somewhere else in the names (e.g. `left_mouse1.avi` or `mouse1_cam1_trial1.avi`), or if the guess is wrong, you can [describe the names yourself](#camera) when you create the annotation file.
 
