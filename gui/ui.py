@@ -69,8 +69,8 @@ class UI(QtWidgets.QMainWindow):
         # The current snippet is marked as seen after a delay
         self._seen_timer = QtCore.QTimer(self, singleShot=True, interval=self.SEEN_DELAY)
         self._seen_timer.timeout.connect(self.snippet_seen)
-        self._was_displayed = False  # Long enough, but the user was not certain
-        self._is_active = False  # The user has done something with the current file
+        self._was_displayed = False  # Long enough, but not marked as seen yet
+        self._is_active = False  # The user has selected a label or changed snippet, in this file
         self._warned_by_press = False  # No more snippets: the click which follows does nothing
         self._held_arrow = 0  # Pressed when there are no more snippets: -1 left, 1 right
         self._order_user = ''  # User for whom the order was made
@@ -102,8 +102,7 @@ class UI(QtWidgets.QMainWindow):
         self._last_user = self.user
         self._automatic_user = False  # Chosen by INSpECT, when opening a file
         self.user_cb.lineEdit().editingFinished.connect(self.user_entered)
-        # Otherwise, the shortcuts of the labels would be typed in the name
-        self.user_cb.lineEdit().returnPressed.connect(self.focus_cameras)
+        self.user_cb.lineEdit().returnPressed.connect(self.user_confirmed)
         self.user_cb.activated.connect(self.confirm_user)
         self.label_editor = LabelEditor(self)
         self.connect_label_editor()
@@ -593,15 +592,15 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def snippet_seen(self):
         """
-        The current snippet was displayed for long enough. If the user is not certain, i.e. still
-        being typed, or chosen by INSpECT and maybe not the right one, it is only marked as seen
-        when changing snippet.
+        The current snippet was displayed for long enough. It is only marked as seen once the user
+        has selected a label or changed snippet: opening a file to look at it does not modify it,
+        which would be a problem if someone else is using it. The name can also still be the one
+        of someone else, or being typed.
         """
         if self._vb is None or self.video_reader.n_frames == 0:  # No video was found
             return
         self._was_displayed = True
-        is_certain = self._is_active or not self._automatic_user
-        if self.user and self.user == self._order_user and is_certain:
+        if self.user and self.user == self._order_user and self._is_active:
             self.mark_seen()
 
     def mark_seen(self):
@@ -881,7 +880,7 @@ class UI(QtWidgets.QMainWindow):
             return
         if not self.has_user('The filter uses the labels of the current user.'):
             return
-        self.order_for_user()
+        self.order_for_user(stay=True)
         dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
                                    self._filter, self)
         if dialog.exec():
@@ -961,22 +960,39 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def confirm_user(self):
-        "A name was chosen in the list, even if it is the same"
+        """
+        A name was chosen in the list, even if it is the same. Qt also calls this function when the
+        field loses the focus, if the name that was typed is in the list: see user_entered.
+        """
         self._automatic_user = False
-        self.order_for_user()
-        self.focus_cameras()
+        if self.user_cb.lineEdit().hasFocus():
+            self.order_for_user()
+            self.focus_cameras()
+        else:
+            self.order_for_user(stay=True)
 
     @Slot()
     def user_entered(self):
-        "The user has finished typing a name"
+        """
+        The field of the user name has lost the focus. This can be because of a click on a label:
+        it is for the snippet which is on display, that must not change now.
+        """
         self.user_cb.setEditText(self.user)  # As it is saved
-        self.order_for_user()
+        self.order_for_user(stay=True)
 
-    def order_for_user(self) -> bool:
+    @Slot()
+    def user_confirmed(self):
+        "Enter was pressed after typing a name"
+        self.order_for_user()
+        # Otherwise, the shortcuts of the labels would be typed in the name
+        self.focus_cameras()
+
+    def order_for_user(self, stay: bool = False) -> bool:
         """
         Show the snippets that the current user has not seen first, if the user has changed.
 
-        The current snippet stays on display if it is one of them. Return True if it has changed.
+        The current snippet stays on display if it is one of them, or if `stay` is True. Return
+        True if it has changed.
         Not done for each letter of the name, as another snippet could be displayed each time.
         """
         if self._vb is None or self.user == self._order_user:
@@ -985,13 +1001,14 @@ class UI(QtWidgets.QMainWindow):
         current = self._order[self._c_seg_ix]
         seen = self._vb.segments_seen_by(self.user)
         self._order = self._full_order = crud.create_order(self._vb, self.user)
-        if seen[current] and not all(seen):
+        if seen[current] and not all(seen) and not stay:
             self.seg_ix = 0
             return True
         others = self._order[self._order != current]
         self._order = self._full_order = np.insert(others, 0, current)
         self._c_seg_ix = 0
-        self.wait_before_seen()
+        if not self._was_displayed:  # Otherwise, the user has already had time to see it
+            self.wait_before_seen()
         return False
 
     @Slot()
@@ -1000,6 +1017,7 @@ class UI(QtWidgets.QMainWindow):
             return
         self._last_user = self.user
         self._automatic_user = False
+        self._is_active = False  # E.g. only to look at the labels of someone else
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
         self.set_shortcuts()
@@ -1020,6 +1038,7 @@ class UI(QtWidgets.QMainWindow):
     def new_annotation(self, label: str, checked: bool):
         if self.c_seg is None:
             return
+        self._is_active = True
         crud.add_categories(self._vb, self.categories)
         if checked:
             crud.create_annotation(self.c_seg, self.user, self._now, label)

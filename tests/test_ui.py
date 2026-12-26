@@ -838,6 +838,35 @@ def test_counts_and_order_depend_on_the_user(qtbot, ui, segment, write_json):
     assert ui.c_seg.uid == shown and ui.seg_ix == 0
 
 
+def test_clicking_just_after_typing_the_user_name(ui, qtbot, segment, write_json):
+    """
+    The field loses the focus when the mouse is pressed: the snippet must not change before the
+    button is released, otherwise the label would be given to another snippet.
+    """
+    walked = [('marie', 'd', ['move - walk'])]
+    ui.open_file(write_json({'segments': [segment('a', walked), segment('b', walked),
+                                          segment('c'), segment('d')]}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+
+    def type_marie_on(uid):
+        ui.user_cb.setEditText('me')
+        ui.user_confirmed()
+        ui.seg_ix = [ui._vb.segments[ix].uid for ix in ui._order].index(uid)
+        ui.user_cb.setFocus()
+        ui.user_cb.lineEdit().selectAll()
+        qtbot.keyClicks(ui.user_cb.lineEdit(), 'marie')
+        assert ui.c_seg.uid == uid
+    type_marie_on('a')
+    qtbot.mouseClick(ui.panel.button('move - run'), Qt.LeftButton)
+    assert ui.c_seg.uid == 'a' and saved(ui, 0)[-1] == ('marie', ['move - run'])
+    assert [saved(ui, ix) for ix in (2, 3)] == [[], []]
+    # The first snippet that was not seen is not skipped
+    type_marie_on('b')
+    qtbot.mouseClick(ui.nav.next_btn, Qt.LeftButton)
+    assert ui.c_seg.uid == 'c' and ui.seg_ix == 1
+
+
 def test_next_snippet_before_leaving_the_user_field(ui, segment, write_json):
     ui.open_file(write_json({'segments': [
         segment('a', [('zoe', 'd', ['move - walk'])]), segment('b'), segment('c')]}))
@@ -1393,10 +1422,13 @@ def test_seen(ui, segment, write_json):
                 if an['user'] == user and an.get('seen')]
     first = ui.c_seg.uid
     assert count.text() == '0 / 3' and labeled.text() == '0 / 3'
+    # Only looking at the file does not modify it
+    before = ui.c_path.read_text()
     wait()
+    assert ui.c_path.read_text() == before and count.text() == '0 / 3'
+    ui.next_seg()
     assert seen() == [first] and count.text() == '1 / 3'
     # Not if it is only displayed for an instant
-    ui.next_seg()
     ui.next_seg()
     assert seen() == [first]
     # A label is enough, and the snippet is still seen without it
@@ -1413,10 +1445,13 @@ def test_seen(ui, segment, write_json):
     ui.user_cb.lineEdit().setText('you')
     ui.user_entered()
     assert seen('yo') == [] and count.text() == '0 / 3'
-    wait()
-    assert seen('you') == [ui.c_seg.uid]
-    # The snippets that were not seen come first
+    assert seen('you') == []  # Maybe only to look at the labels of this user
     path, uid = ui.c_path, ui.c_seg.uid
+    ui.next_seg()
+    assert seen('you') == [uid]
+    wait()  # At once from now on
+    assert sorted(seen('you')) == sorted([uid, ui.c_seg.uid])
+    # The snippets that were not seen come first
     ui.open_file(str(path))
     assert ui.c_seg.uid != uid
     ui.close_file()
@@ -1449,7 +1484,8 @@ def test_not_seen(ui, segment, write_json, tmp_path):
 
 def test_filter_seen_without_label(qtbot, ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
-    ui._seen_timer.timeout.emit()
+    click(ui, 'walk')
+    click(ui, 'walk')
     dialog = FilterDialog(ui.categories, lambda f: len(crud.filter_segments(
         ui._vb, ui.categories, 'me', f)))
     qtbot.addWidget(dialog)
