@@ -11,7 +11,7 @@ To install INSpECT and try it with the example, start with the [main page](../RE
 | Go back to a previous version, share the annotations, read the file with a program | [The annotation file](annotation_file.md) |
 | Find a function or a keyboard shortcut | [Menu and keyboard shortcuts](shortcuts.md) |
 | Solve a problem | [Troubleshooting](troubleshooting.md) |
-| Modify INSpECT | [Development](development.md) |
+| Modify INSpECT | [Development](development.md), [Understanding the code](architecture.md) |
 
 ## The words used in this guide
 
