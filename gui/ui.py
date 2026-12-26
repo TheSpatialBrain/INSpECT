@@ -36,6 +36,8 @@ def wait_cursor():
 
 
 SHOW_PROGRESS = 'view/progress_bar'  # Name in the preferences
+RECENT_FILES = 'files/recent'
+MAX_RECENT = 10
 
 
 class UI(QtWidgets.QMainWindow):
@@ -203,6 +205,8 @@ class UI(QtWidgets.QMainWindow):
                                         self.import_labels)
         self.new_action = add(menu, '&New annotation file...', 'Ctrl+N', self.new_file)
         self.open_action = add(menu, '&Open an annotation file...', 'Ctrl+O', self.choose_file)
+        self.recent_menu = menu.addMenu('&Recent annotation files...')
+        menu.aboutToShow.connect(self.fill_recent_menu)  # Also changed by other windows
         menu.addSeparator()
         self.export_action = add(menu, 'Export &annotations...', None, self.export_annotations)
         self.export_counts_action = add(menu, 'Export &counts...', None, self.export_counts)
@@ -236,6 +240,39 @@ class UI(QtWidgets.QMainWindow):
         "Kept for the next time INSpECT is opened"
         self.player.progress.setVisible(visible)
         settings().setValue(SHOW_PROGRESS, visible)
+
+    @Slot()
+    def fill_recent_menu(self):
+        """
+        Most recent first, without the file which is open.
+
+        Whether the files still exist is only checked when one is chosen: this could be long for
+        the ones on a network drive.
+        """
+        self.recent_menu.clear()
+        paths = [path for path in recent_files() if Path(path) != self.c_path]
+        self.recent_menu.setEnabled(len(paths) > 0)
+        metrics = self.recent_menu.fontMetrics()
+        for ix, path in enumerate(paths):
+            text = metrics.elidedText(path, Qt.ElideMiddle, 700).replace('&', '&&')
+            action = self.recent_menu.addAction(f'&{ix + 1}  {text}' if ix < 9 else text)
+            action.setData(path)
+            action.triggered.connect(partial(self.open_recent, path))
+        self.recent_menu.addSeparator()
+        self.recent_menu.addAction('&Clear this list').triggered.connect(
+            lambda: settings().remove(RECENT_FILES))
+
+    def open_recent(self, path: str, *_):
+        with wait_cursor():
+            exists = Path(path).is_file()
+        if exists:
+            self.open_file(path)
+            return
+        Box = QtWidgets.QMessageBox
+        text = (f'{path}\n\nThis file was not found. It may have been moved or deleted, or its '
+                'drive may not be connected.\n\nRemove it from the recent files?')
+        if Box.question(self, 'File not found', text, Box.Yes | Box.No, Box.No) == Box.Yes:
+            set_recent_files([other for other in recent_files() if other != path])
 
     def update_controls(self):
         "Gray out the functions that can not be used yet"
@@ -429,6 +466,7 @@ class UI(QtWidgets.QMainWindow):
         self._c_seg_ix = 0
         self.c_path = Path(new_path)
         self._cwd = self.c_path.parent.as_posix()
+        remember_file(self.c_path)
         self.path_le.setText(str(self.c_path))
         self._now = datetime.now().strftime(crud.DATE_FORMAT)
         self._signature = signature
@@ -993,6 +1031,7 @@ class UI(QtWidgets.QMainWindow):
                 path = crud.dated_path(other, self._now)
                 crud.save_json(self._vb, path)
                 self.c_path = path
+                remember_file(path)
                 self._has_version = True  # This file only contains the current session
                 self.path_le.setText(str(path))
                 self.show_error('Annotations saved in another file',
@@ -1219,6 +1258,22 @@ def settings() -> QtCore.QSettings:
     "Preferences for the display, on this computer and for this account"
     return QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope,
                             'TheSpatialBrain', 'INSpECT')
+
+
+def recent_files() -> List[str]:
+    "Annotation files, starting with the last one that was opened"
+    paths = settings().value(RECENT_FILES)
+    # Qt does not return a list if there are less than two of them
+    return [paths] if isinstance(paths, str) else list(paths or [])
+
+
+def set_recent_files(paths: List[str]):
+    settings().setValue(RECENT_FILES, paths[:MAX_RECENT])
+
+
+def remember_file(path: Path):
+    new = str(path.absolute())
+    set_recent_files([new] + [other for other in recent_files() if Path(other) != Path(new)])
 
 
 def show_exception(exception_type, exception, traceback):

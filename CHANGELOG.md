@@ -54,9 +54,10 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - A single button plays and pauses the video, also with the space bar.
 - The buttons for the previous and the next frame have symbols, around the play button.
 - A bar displays the position in the snippet. Click on it to go to another moment. It can be hidden with `View` > `Progress bar`.
+- The last annotation files can be opened again from `File` > `Recent annotation files`.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
-- "Labeled / Total" (now "Seen / Total" and "Labeled") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
+- "Labeled / Total" (now "Seen / Total" and "Labeled / Total") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
 - The window fits in smaller screens.
 - Annotation files are opened from the menu. The location of the current one is displayed.
 - User names are not case sensitive, and are saved in lower case.
