@@ -1,0 +1,122 @@
+# Program for the people who do not use the terminal. See "Making the packages" in
+# docs/development.md
+name: Packages
+
+on:
+  release:
+    types: [published]
+  pull_request:  # Only to check that they can be made
+    paths:
+      - packaging/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/packages.yml
+  workflow_dispatch:  # Button "Run workflow", in the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+          - name: linux
+            os: ubuntu-22.04  # The program does not work on older systems than this one
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+          enable-cache: true
+      - name: Version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          if [ -n "$TAG" ] && [ "${TAG#v}" != "$version" ]; then
+            echo "The release is called $TAG, but pyproject.toml contains the version $version"
+            exit 1
+          fi
+          echo "PACKAGE=INSpECT-$version-${{ matrix.name }}" >> "$GITHUB_ENV"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - name: Qt system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libegl1 libgl1 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Make the program
+        run: |
+          uv sync --locked --no-dev --group package
+          uv run --no-sync pyinstaller packaging/INSpECT.spec
+      - name: Check that it contains everything
+        run: |
+          cp -r data "$RUNNER_TEMP/example"
+          cd "$RUNNER_TEMP"
+          check="$GITHUB_WORKSPACE/dist/INSpECT/INSpECT-check"
+          if [ "$RUNNER_OS" = Linux ]; then check="xvfb-run -a $check"; fi
+          $check example/snippets_annotations.json
+          rm "$GITHUB_WORKSPACE"/dist/INSpECT/INSpECT-check*
+      - name: Launch it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          code=0
+          xvfb-run -a timeout 10 dist/INSpECT/INSpECT || code=$?
+          test $code = 124  # Still open after 10 s
+      - name: Launch it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $program = Start-Process dist/INSpECT/INSpECT.exe -PassThru
+          Start-Sleep 10
+          $program.Refresh()
+          if ($program.HasExited) { throw 'The program has stopped' }
+          Write-Output "Window: $($program.MainWindowTitle)"
+          if ($program.MainWindowTitle -notlike 'INSpECT*') { throw 'The window is not displayed' }
+          Stop-Process $program
+      - name: Compress it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf "$PACKAGE.tar.gz" -C dist INSpECT
+          mkdir INSpECT-example
+          cp -r data/snippets examples/labels.txt INSpECT-example
+          zip -qr INSpECT-example.zip INSpECT-example
+      - name: Compress it (Windows)
+        if: runner.os == 'Windows'
+        run: cd dist && 7z a -bso0 "../$PACKAGE.zip" INSpECT
+      - name: Size
+        run: ls -lh INSpECT-*.*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: |
+            INSpECT-*.zip
+            INSpECT-*.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: Add them to the release
+    if: github.event_name == 'release'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release upload "$TAG" INSpECT-* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}

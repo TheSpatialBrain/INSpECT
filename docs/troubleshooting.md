@@ -6,6 +6,12 @@ When something is not as expected, start with the console, below the videos: war
 
 ## Installing and launching INSpECT
 
+**On Windows, the program that was downloaded does not start**
+
+* `Windows protected your PC`: click on `More info`, then on `Run anyway`
+* A file is missing: extract the whole ZIP file, and leave `INSpECT.exe` in its folder
+* It is blocked by your institute, or by an antivirus: [use the terminal](../README.md#use-the-terminal) instead
+
 **`uv` is not recognized, or not found**
 
 Close the terminal and open a new one. If this is not enough, restart the computer.
