@@ -5,7 +5,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 ## Format of the annotations
 - **The labels are saved in the annotation file.** There is no `labels.json` file anymore: the labels of a new project are imported from a text file, a Word document or a Writer document.
 - **Annotations are saved with their category**, e.g. `"Locomotion - Walking"` instead of `"Walking"`. The same label can be used in different categories. Existing files can still be opened: categories are added when an annotation is modified.
-- **Annotations are saved in the file that is open**, instead of a new file for each session. Previous versions are kept in a history.
+- **Annotations are saved in the file that is open**, instead of a new file for each session. Previous versions are kept in a hidden folder, `.annotation_history`.
 - If the file was modified by someone else in the meantime, annotations are saved in another file.
 
 ## Annotations that could be lost or modified

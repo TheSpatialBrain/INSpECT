@@ -15,6 +15,9 @@ import numpy as np
 MAX_VERSIONS = 20
 DATE_FORMAT = '%Y_%m_%d-%H_%M_%S'
 VERSION_REGEX = r'_(\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2})(?:_(\d+))?'
+HISTORY_FOLDER = '.annotation_history'
+# Next to the annotation file, before there was a folder
+OLD_VERSION_REGEX = r'\.(.+)' + VERSION_REGEX.replace(r'(?:_(\d+))?', r'(?:_\d+)?') + r'\.json'
 
 
 def create_order(vb: VideoBase, user: str) -> np.ndarray:
@@ -127,47 +130,90 @@ def undefined_labels(vb: VideoBase, categories: List[Category]) -> List[str]:
     return sorted(used - defined)
 
 
-def dated_path(source: Union[Path, str], date: str, prefix: str = '') -> Path:
-    """Path of a new file, next to the source one, with the date in its name."""
+def dated_path(source: Union[Path, str], date: str,
+               folder: Union[Path, str, None] = None) -> Path:
+    """Path of a new file with the date in its name, by default in the folder of the source one."""
     source = Path(source)
-    path = source.parent / f'{prefix}{source.stem}_{date}.json'
+    folder = source.parent if folder is None else Path(folder)
+    path = folder / f'{source.stem}_{date}.json'
     n = 2
     while path.exists():
-        path = source.parent / f'{prefix}{source.stem}_{date}_{n}.json'
+        path = folder / f'{source.stem}_{date}_{n}.json'
         n += 1
     return path
+
+
+def history_folder(json_path: Union[Path, str]) -> Path:
+    """Folder with the previous versions of the annotation files which are in the same folder."""
+    return Path(json_path).parent / HISTORY_FOLDER
+
+
+def create_history_folder(json_path: Union[Path, str]) -> Path:
+    folder = history_folder(json_path)
+    if not folder.is_dir():
+        folder.mkdir(exist_ok=True)
+        set_hidden(folder, True)
+    return folder
+
+
+def set_hidden(path: Path, hidden: bool) -> None:
+    """On Windows, where a dot at the beginning of the name is not enough."""
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), 2 if hidden else 128)  # Or normal
+
+
+def move_old_versions(json_path: Union[Path, str]) -> int:
+    """
+    Move the previous versions which are next to the annotation files, as they were before there
+    was a history folder. Return their number. The ones that can not be moved are still listed.
+    """
+    n_moved = 0
+    for path in sorted(Path(json_path).parent.iterdir()):
+        match = re.fullmatch(OLD_VERSION_REGEX, path.name)
+        if match is None or not path.is_file():
+            continue
+        try:
+            target = dated_path(f'{match[1]}.json', match[2], create_history_folder(json_path))
+            path.rename(target)
+        except FileNotFoundError:  # Moved by someone else at the same time
+            continue
+        set_hidden(target, False)  # The folder is hidden
+        n_moved += 1
+    return n_moved
 
 
 def list_versions(json_path: Union[Path, str]) -> List[Path]:
     """Previous versions of an annotation file, from the oldest to the newest."""
     json_path = Path(json_path)
+    name = re.escape(json_path.stem) + VERSION_REGEX + r'\.json'
     versions = []
-    for path in json_path.parent.iterdir():
-        match = re.fullmatch(re.escape(f'.{json_path.stem}') + VERSION_REGEX + r'\.json', path.name)
-        if match is not None:
-            versions.append((match[1], int(match[2] or 1), path))
+    for folder, regex in [(history_folder(json_path), name), (json_path.parent, r'\.' + name)]:
+        for path in (folder.iterdir() if folder.is_dir() else []):
+            match = re.fullmatch(regex, path.name)
+            if match is not None:
+                versions.append((match[1], int(match[2] or 1), path))
     return [path for _, _, path in sorted(versions)]
 
 
 def is_version(json_path: Union[Path, str]) -> bool:
     """Return True for a file of the history."""
-    return re.fullmatch(r'\..+' + VERSION_REGEX + r'\.json', Path(json_path).name) is not None
+    path = Path(json_path).absolute()
+    return (path.parent.name == HISTORY_FOLDER
+            or re.fullmatch(OLD_VERSION_REGEX, path.name) is not None)
 
 
 def save_version(json_path: Union[Path, str], date: Optional[str] = None,
                  max_versions: int = MAX_VERSIONS) -> Path:
     """
-    Copy an annotation file to its history, before modifying it: `.<name>_<date>.json`, in the same
-    folder. The first version is always kept, and only the last ones (max_versions) after it.
-    The date is the current one by default.
+    Copy an annotation file to its history, before modifying it: `<name>_<date>.json`, in the
+    history folder. The first version is always kept, and only the last ones (max_versions) after
+    it. The date is the current one by default.
     """
     if date is None:
         date = datetime.now().strftime(DATE_FORMAT)
-    version = dated_path(json_path, date, prefix='.')
+    version = dated_path(json_path, date, create_history_folder(json_path))
     shutil.copyfile(json_path, version)
-    if sys.platform == 'win32':  # The dot is not enough to hide it
-        import ctypes
-        ctypes.windll.kernel32.SetFileAttributesW(str(version), 2)
     for old in list_versions(json_path)[1:-max_versions]:
         old.unlink()
     return version
