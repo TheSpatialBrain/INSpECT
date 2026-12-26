@@ -21,6 +21,10 @@ First version of this repository. The original one is version 1.0.0. The changes
 - If someone else has modified the file in the meantime, annotations are saved in another file instead of replacing it.
 - Unknown fields of the file were deleted when saving it.
 
+### Installation
+
+- On Windows and Linux, INSpECT can be downloaded as a program, without installing Python or using the terminal.
+
 ### Projects
 
 - Annotation files are created from a folder of snippets, whatever the names of the videos, and can be updated when snippets are added or moved. The snippets and cameras that are found are displayed first, with the missing videos.

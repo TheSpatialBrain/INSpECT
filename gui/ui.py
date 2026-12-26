@@ -17,6 +17,7 @@ import sys
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
+from traceback import format_exception
 from typing import Callable, Dict, List, Optional, Set, Tuple
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
@@ -1444,8 +1445,12 @@ def show_qt_message(message_type: QtCore.QtMsgType, context, message: str):
 def show_exception(exception_type, exception, traceback):
     """Without this, unexpected errors would only be visible in the terminal"""
     sys.__excepthook__(exception_type, exception, traceback)
+    if sys.stderr is None:  # No terminal, when INSpECT is used without installing Python
+        details = ''.join(format_exception(exception_type, exception, traceback))
+    else:
+        details = 'The details are in the terminal. '
     log.error(f'Unexpected problem: {exception_type.__name__}: {exception}\n'
-              f'The details are in the terminal. Please report it: {about.REPOSITORY}/issues')
+              f'{details}Please report it: {about.REPOSITORY}/issues')
 
 
 def main(argv: Optional[List[str]] = None) -> int:

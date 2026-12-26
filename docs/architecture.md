@@ -65,6 +65,7 @@ flowchart LR
 | `ui.py` | Main window. Displays the project, and asks it to make the changes |
 | `controls.py` | The other widgets and the dialogs |
 | `label_editor.py` | Edition of the labels in the right panel |
+| **`packaging/`** | Makes the program that can be downloaded, see [Development](development.md#making-the-packages) |
 | **`tests/`** | One file per file of `core`, and `test_ui.py` for the whole interface |
 
 `core` never uses `gui`. Its functions can be used in a script, without the interface.
