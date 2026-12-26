@@ -4,6 +4,7 @@ from typing import Callable, List, NamedTuple, Optional, Tuple
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Qt, Signal, Slot
 from core.models import Category
+from gui.controls import MAX_LABEL_WIDTH, elide
 
 
 class NameField(QtWidgets.QLineEdit):
@@ -74,13 +75,17 @@ class Item(QtWidgets.QFrame):
                            '#item:focus { border-color: #1a73e8; }')
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.OpenHandCursor)
-        self.text_lbl = QtWidgets.QLabel(label or category)
+        self.text_lbl = QtWidgets.QLabel()
         self.text_lbl.setTextFormat(Qt.PlainText)
         self.text_lbl.setAttribute(Qt.WA_TransparentForMouseEvents)
         if not label:
             font = self.text_lbl.font()
             font.setBold(True)
             self.text_lbl.setFont(font)
+        text = elide(self.text_lbl, label or category, MAX_LABEL_WIDTH)
+        self.text_lbl.setText(text)
+        if text != (label or category):
+            self.setToolTip(label or category)
         self.delete_btn = QtWidgets.QToolButton(text='✕', autoRaise=True)
         self.delete_btn.setCursor(Qt.ArrowCursor)
         self.delete_btn.setFocusPolicy(Qt.NoFocus)

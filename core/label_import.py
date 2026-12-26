@@ -36,7 +36,8 @@ def read_labels(source: Union[Path, str]) -> List[Category]:
     elif suffix in ('.docx', '.odt'):
         try:
             items = list(read_docx(source) if suffix == '.docx' else read_odt(source))
-        except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
+        except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, RuntimeError) as e:
+            # RuntimeError: protected by a password
             raise ValueError(f'{source.name} is not a valid {suffix} document') from e
     else:
         raise ValueError(f'{source.name}: only {", ".join(DOCUMENT_SUFFIXES)} files are supported. '
@@ -169,6 +170,8 @@ def read_docx(source: Path) -> Iterator[Item]:
         return max(int(level or 0), style_level or 0)
 
     body = read_xml(source, 'word/document.xml').find('{*}body')
+    if body is None:
+        raise KeyError('body')
     for n, paragraph in enumerate(body.iterfind('.//{*}p'), start=1):
         # Deleted text (tracked changes) has another tag
         parts = [(e.text or '') if tag(e) == 't' else ' '

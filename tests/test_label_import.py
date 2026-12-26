@@ -146,3 +146,10 @@ def test_typed_labels():
                           ('a\n* x', 'hyphen'), ('a\n- x\n- x', 'twice')]:
         with pytest.raises(ValueError, match=re.escape(message)):
             parse_labels(text)
+
+
+def test_empty_word_document(tmp_path):
+    with zipfile.ZipFile(tmp_path / 'a.docx', 'w') as archive:
+        archive.writestr('word/document.xml', '<document/>')
+    with pytest.raises(ValueError, match='not a valid .docx document'):
+        read_labels(tmp_path / 'a.docx')

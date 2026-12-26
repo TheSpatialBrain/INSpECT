@@ -1,3 +1,4 @@
+import time
 import pytest
 from core.models import Frames, Segment
 from core.name_pattern import NamePattern, segment_cameras, segment_names
@@ -92,3 +93,17 @@ def test_segment_cameras():
     for other in (None, {'string': 'mA', 'x': 'A'}, {'string': 'C_x', 'camera': 'C'},
                   {'string': '', 'camera': 'C'}):
         assert segment_cameras(segment, other) == ['left_m1', 'right_m1']
+
+
+def test_many_stars():
+    "Searching for several of them must stay fast, also in names that do not match"
+    pattern = NamePattern({'string': '*-*-*-*-*-*_QQQ', 'x': 'QQQ'})
+    start = time.perf_counter()
+    assert pattern.read('-'.join(['ab'] * 60)) is None
+    assert time.perf_counter() - start < 1
+    assert pattern.read('-'.join(['ab'] * 60) + '_xyz') == {'x': 'xyz'}
+    pattern = NamePattern({'string': '*_AA_*_BB_*_C+_*', 'a': 'AA', 'b': 'BB', 'c': 'C'})
+    assert pattern.read('x_12_y_z_34_t_567_u') == {'a': '12', 'b': '34', 'c': '567'}
+    # The field with "+" is shorter if this is needed
+    pattern = NamePattern({'string': '*A+*cam*', 'a': 'A'})
+    assert pattern.read('mouse1cam2') == {'a': 'mouse1'}

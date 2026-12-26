@@ -1,10 +1,12 @@
 import itertools
 import json
+import os
+import sys
 from pathlib import Path
 import pytest
 from conftest import N_FRAMES, make_video
 from core.crud import list_versions, load_videobase, resolve_video_path
-from core.models import Annotation, VideoBase
+from core.models import Annotation, Category, VideoBase
 from core.snippets import (InconsistentNames, Update, camera_names, describe,
                            generate_annotation_file, guess_snippets, read_snippets,
                            update_from_snippets, write_annotation_file)
@@ -285,3 +287,17 @@ def test_missing_video_is_the_right_one(tmp_path):
     ('a-', ['cam_02020172', 'cam_02020176']), ('other', ['02020172', '02020176'])])
 def test_camera_names_after_the_snippet(uid, names):
     assert camera_names(['a-cam_02020172.avi', 'a-cam_02020176.avi'], uid) == names
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='These names are not possible')
+def test_names_that_can_not_be_saved(folder):
+    video = next(folder.glob('*.avi'))
+    (folder / os.fsdecode(b'caf\xe9_1.avi')).write_bytes(video.read_bytes())
+    with pytest.raises(ValueError, match='caf\ufffd_1.avi: rename this file'):
+        read_snippets(folder)
+
+
+def test_history_folder_is_reserved(folder, tmp_path):
+    with pytest.raises(ValueError, match='only for the previous versions'):
+        write_annotation_file(read_snippets(folder), [Category(name='a', labels=['b'])],
+                              tmp_path / '.annotation_history' / 'new.json')

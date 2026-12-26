@@ -182,7 +182,7 @@ The number of matching snippets is displayed while you choose. If there are none
 
 The `File` menu exports the annotations of the **current user** to a spreadsheet (`.xlsx`), which can be opened with Excel or LibreOffice, or read by Python, R or Matlab. To export the ones of someone else, change the `Current user` first. All the snippets are exported, even if there is a [filter](#filter).
 
-`Export annotations`: one row per snippet, and one column per label, with 1 if the label is selected and 0 otherwise. Before the labels, the column `seen` is 1 if the user has [seen](#seen) the snippet. If it is 0, the snippet remains to be annotated: do not use the 0 of its labels. If there is information [read from the names](#name_pattern), it is placed before them:
+`Export annotations`: one row per snippet, and one column per label, with 1 if the label is selected and 0 otherwise. Before the labels, the column `seen` is 1 if the user has [seen](#seen) the snippet. If it is 0, the snippet remains to be annotated: do not use the 0 of its labels. If there is information [read from the names](#name_pattern), it is placed before them. `(from the name)` is added to the fields called `snippet` or `seen`:
 
 | snippet | subject | session | seen | Rearing - Initiation | Rearing - Rearing_up |
 |---|---|---|---|---|---|
@@ -446,6 +446,8 @@ The file is saved in the [history](#history) before each deletion. If you delete
 ## <a name="annotation_file"></a> Annotation file
 
 The annotation file contains the labels of the project, the list of the snippets, and the annotations of all the users. INSpECT saves it each time a label is selected or unselected.
+
+If this is not possible, e.g. because the disk is full or a network drive is disconnected, a window displays the reason, and `The last annotations are not saved` stays in red at the bottom of the window. You can continue to annotate: INSpECT tries again at each change. If you close it or open another file before that, it asks for a confirmation.
 
 ### <a name="history"></a> History
 
