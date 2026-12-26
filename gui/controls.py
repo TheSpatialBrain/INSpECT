@@ -785,6 +785,28 @@ class Console(QtWidgets.QPlainTextEdit):
             return QtGui.QColor('#ffa726' if is_dark else '#d35400')
         return self.palette().text().color()
 
+    def copy_function(self, event: QtGui.QKeyEvent) -> Optional[Callable[[], None]]:
+        "Function of the usual keys to copy a message, which are also shortcuts of the menu"
+        if event.matches(QtGui.QKeySequence.SelectAll):
+            return self.selectAll
+        if event.matches(QtGui.QKeySequence.Copy) and self.textCursor().hasSelection():
+            return self.copy
+        return None
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        if (event.type() == QtCore.QEvent.ShortcutOverride
+                and self.copy_function(event) is not None):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        function = self.copy_function(event)
+        if function is not None:
+            function()
+        else:
+            super().keyPressEvent(event)
+
     def disconnect_logger(self):
         self._logger.removeHandler(self._handler)
 
@@ -1036,114 +1058,6 @@ class NameTable(QtWidgets.QTableWidget):
             self.set_text(text)
         elif self.currentItem() is not None and self.currentColumn() < 2 and text.strip():
             self.currentItem().setText(text.strip().splitlines()[0])
-
-
-class NamePanel(QtWidgets.QWidget):
-    """
-    Section that can be folded, to describe the names of the videos and see what is found in the
-    one of the current snippet.
-    """
-    applied = Signal(object)  # NamePattern
-    show_all = Signal()  # Ask for the window with all the names
-
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
-        super().__init__(parent)
-        self.names: List[SnippetNames] = []
-        self.name = SnippetNames('', '')
-        self.pattern: Optional[NamePattern] = None
-        self._saved = ''  # Text of the pattern of the annotation file
-        self.fold_btn = QtWidgets.QToolButton()
-        self.fold_btn.setText('Information from the names')
-        self.fold_btn.setToolTip('Describe the names of your videos, to save the date, the '
-                                 'subject... of each snippet in the annotation file')
-        self.fold_btn.setCheckable(True)
-        self.fold_btn.setAutoRaise(True)
-        self.fold_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
-        self.fold_btn.toggled.connect(self.unfold)
-        self.content = QtWidgets.QWidget()
-        self.table = NameTable()
-        self.table.edited.connect(self.update_values)
-        self.table.setToolTip('In the first line, replace each piece of information of the name '
-                              'by letters. Then give the letters of each field')
-        self.table.setFixedHeight(7 * self.table.verticalHeader().defaultSectionSize()
-                                  + self.table.horizontalHeader().sizeHint().height())
-        self.message_lbl = QtWidgets.QLabel()
-        self.message_lbl.setTextFormat(QtCore.Qt.PlainText)
-        self.message_lbl.setWordWrap(True)
-        self.message_lbl.setMinimumHeight(2 * self.message_lbl.fontMetrics().lineSpacing())
-        self.apply_btn = QtWidgets.QPushButton('Apply to all snippets')
-        self.apply_btn.clicked.connect(self.apply_clicked)
-        self.all_btn = QtWidgets.QPushButton('Help and preview...')
-        self.all_btn.clicked.connect(self.show_all_clicked)
-        content_lyt = QtWidgets.QGridLayout(self.content)
-        content_lyt.setContentsMargins(0, 0, 0, 0)
-        content_lyt.addWidget(self.table, 0, 0, 1, 2)
-        content_lyt.addWidget(self.message_lbl, 1, 0, 1, 2)
-        content_lyt.addWidget(self.apply_btn, 2, 0)
-        content_lyt.addWidget(self.all_btn, 2, 1)
-        lyt = QtWidgets.QVBoxLayout(self)
-        lyt.addWidget(self.fold_btn)
-        lyt.addWidget(self.content)
-        self.unfold(False)
-
-    @Slot(bool)
-    def unfold(self, unfolded: bool):
-        self.fold_btn.setChecked(unfolded)
-        self.fold_btn.setArrowType(QtCore.Qt.DownArrow if unfolded else QtCore.Qt.RightArrow)
-        self.content.setVisible(unfolded)
-
-    def set_names(self, names: List[SnippetNames], text: str, saved: bool):
-        "Names of all the snippets, and table. saved: it is the one of the annotation file"
-        self.names = names
-        self.name = names[0]
-        self._saved = text if saved else ''
-        self.table.set_text(text)
-
-    def show_name(self, name: SnippetNames):
-        "Name of the current snippet. It is also the text to fill, until the user changes it"
-        is_unchanged = self.text() == first_text(self.name.snippet)
-        self.name = name
-        if is_unchanged:
-            self.table.set_text(first_text(name.snippet))
-        else:
-            self.update_values()
-
-    def text(self) -> str:
-        return self.table.text()
-
-    @Slot()
-    def update_values(self):
-        self.pattern = None
-        values: Dict[str, str] = {}
-        if not self.names:
-            message = ''
-        else:
-            try:
-                pattern = NamePattern.from_text(self.text())
-            except ValueError as e:
-                message = str(e)
-            else:
-                values = pattern.read_snippet(self.name) or dict.fromkeys(pattern.codes, '-')
-                n_found = sum(pattern.read_snippet(name) is not None for name in self.names)
-                message = pattern.describe_matches(n_found, len(self.names))
-                if pattern.to_text() == self._saved:
-                    message += ', saved'
-                elif n_found > 0:
-                    self.pattern = pattern
-        self.table.show_values(values)
-        self.message_lbl.setText(message)
-        self.apply_btn.setEnabled(self.pattern is not None)
-
-    @Slot()
-    def apply_clicked(self):
-        self.apply_btn.setFocus()  # Ends the edition of a cell
-        if self.pattern is not None:
-            self.applied.emit(self.pattern)
-
-    @Slot()
-    def show_all_clicked(self):
-        self.all_btn.setFocus()
-        self.show_all.emit()
 
 
 class SnippetsDialog(QtWidgets.QDialog):
@@ -1693,9 +1607,8 @@ class Status(QtWidgets.QWidget):
             self.c_count_lbl.setText(f'- / {n_total}')
             self.labeled_lbl.setText(f'- / {n_total}')
             return
-        self.c_count_lbl.setText(f'{n_seen} / {n_total} ({n_total - n_seen} more to go)')
-        self.labeled_lbl.setText(
-            f'{n_labeled} / {n_total} ({n_total - n_labeled} more to go)')
+        self.c_count_lbl.setText(f'{n_seen} / {n_total}')
+        self.labeled_lbl.setText(f'{n_labeled} / {n_total}')
 
     def clear(self):
         self.c_viewing_lbl.clear()

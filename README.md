@@ -120,7 +120,7 @@ To continue later, open the same annotation file with `File` > `Recent annotatio
 
 1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Seen / Total` and `Labeled / Total`, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not seen yet
-3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the ◀❚ and ❚▶ buttons on both sides of it, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it. The light blue bar displays the position in the snippet: click on it, or drag the mouse, to go to another moment. The time under the cursor is displayed. Use `View` > `Progress bar` to hide it, or to show it again
+3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the ◀❚ and ❚▶ buttons on both sides of it, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it. The light blue bar displays the position in the snippet: click on it, or drag the mouse, to go to another moment. The time under the cursor is displayed. Use `View` > `Progress bar`, or `Ctrl+K`, to hide it or to show it again
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Zoom on a part of the video with the mouse wheel, up to ×20: what is under the cursor stays in place. Then drag the image to move it, and double-click to display the whole image again. The zoom is displayed in the corner, and is reset when you change snippet. There is no zoom in `All cameras`: double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
@@ -140,6 +140,7 @@ The limit between the videos and the controls below them can be moved, to change
 | Previous or next camera | `Page Up` or `Page Down`, `Ctrl+Shift+Tab` or `Ctrl+Tab` | Click on a tab |
 | A given camera | `Alt+1`, `Alt+2`... | Click on its tab, or double-click on it in `All cameras` |
 | Select or unselect a label | [The key that you chose](#shortcuts) | Click on the label |
+| Show or hide the light blue bar | `Ctrl+K` | |
 | Zoom | | Wheel |
 | Move the zoomed image | | Drag it |
 | Display the whole image | | Double-click on it |
@@ -217,12 +218,12 @@ The menu is at the top left of the window:
 | | New annotation file | `Ctrl+N` | [Create an annotation file](#new_annotation_file) from a snippets folder, once there are labels |
 | | Open an annotation file | `Ctrl+O` | Continue a project |
 | | Recent annotation files | | Open again one of the last 10 annotation files. The list is specific to your account on this computer. `Clear this list` empties it, without deleting the files |
-| | Export annotations | | [Save a table](#export) of the snippets and of their labels |
-| | Export counts | | [Count the snippets](#export) with each label, and each combination of labels |
+| | Export annotations | `Ctrl+A` | [Save a table](#export) of the snippets and of their labels |
+| | Export counts | `Ctrl+C` | [Count the snippets](#export) with each label, and each combination of labels |
 | | Quit | `Ctrl+Q` | |
 | **Edit** | Edit labels | `Ctrl+E` | [Add, rename, move or delete labels and categories](#label_edit) |
-| | Keyboard shortcuts | `Ctrl+K` | [Choose a key for each label](#shortcuts) |
-| **View** | Progress bar | | Show or hide the light blue bar with the position in the snippet. INSpECT remembers your choice |
+| | Keyboard shortcuts | `Ctrl+Shift+K` | [Choose a key for each label](#shortcuts) |
+| **View** | Progress bar | `Ctrl+K` | Show or hide the light blue bar with the position in the snippet. INSpECT remembers your choice |
 | **Tools** | Filter snippets by labels | `Ctrl+F` | [Only display the snippets with some labels](#filter) |
 | | Update from a snippets folder | `Ctrl+U` | [Add new snippets](#update) to the file which is open, or locate them again |
 | | Read information from the names | `Ctrl+J` | [Save the date, the subject...](#name_pattern) of each snippet in the annotation file |
@@ -230,7 +231,7 @@ The menu is at the top left of the window:
 | **Help** | INSpECT help | `F1` | Open this page |
 | | About INSpECT | | Version, authors, license and article to cite |
 
-On macOS, use `Cmd` instead of `Ctrl`. Functions that can not be used yet are grayed out.
+On macOS, use `Cmd` instead of `Ctrl`. Functions that can not be used yet are grayed out. While you are typing in a field, or if you have clicked on the [console](#console), `Ctrl+A` and `Ctrl+C` select and copy the text, as usual.
 
 ## <a name="snippets"></a> Snippets
 
@@ -290,7 +291,7 @@ Accepted formats: `.avi`, `.mp4`, `.mov`, `.mkv`, `.m4v`, `.mpg`, `.mpeg`, `.wmv
 
 ### <a name="name_pattern"></a> Information in the names
 
-The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and unfold `Information from the names`, below the labels. Describe your names with the table, which can be typed, or pasted from a spreadsheet (click on a cell and press `Ctrl+V`). These fields are empty until then. For example, for `20211213_02_07_RF12-cam_1.avi`:
+The names of the videos often contain the date, the subject, the session... To save them in the annotation file, for your analyses, open the file and use `Tools` > `Read information from the names` (`Ctrl+J`). Describe your names in the text on the left, with one field per line. It can be typed, or pasted from a spreadsheet. These fields are empty until then. For example, for `20211213_02_07_RF12-cam_1.avi`:
 
 ```
 string	DDDDDDDD_SS_TT_AAAA
@@ -313,7 +314,7 @@ subject	AAAA
 * `*` stands for anything, including separators, for the parts that change but are not useful, e.g. `DDDDDDDD_*_AAAA`
 * Everything else, such as `_`, has to be the same in the names. This includes letters that are not in the other lines of the table
 
-The last column displays what is found in the name of the current snippet. Then click on `Apply to all snippets`. To see what is found in all the names, use `Help and preview`, or `Tools` > `Read information from the names`.
+The table at the bottom of the window displays what is found in all the names, while you type. Then click on `Apply`.
 
 If some names do not match, their fields are empty and a warning is displayed in the console. If none of them match, the table can not be used.
 
@@ -407,7 +408,7 @@ If the structure is not valid, nothing is imported and the problems are listed w
 
 ##  <a name="label_edit"></a> Editing labels
 
-Click on `Edit labels`, above the labels, or use `Edit` > `Edit labels` (`Ctrl+E`), to change the labels of the project, before or after creating the annotation file. The labels can then be edited in place. They can not be used to annotate during this time, with the mouse nor with their keyboard shortcuts. Click on `Done`, or press `Escape`, to go back to the annotation.
+Use `Edit` > `Edit labels` (`Ctrl+E`) to change the labels of the project, before or after creating the annotation file. The labels can then be edited in place. They can not be used to annotate during this time, with the mouse nor with their keyboard shortcuts. Click on `Done`, or press `Escape`, to go back to the annotation.
 
 | Action | Mouse | Keyboard, on the selected item |
 |---|---|---|
