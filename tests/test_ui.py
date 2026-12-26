@@ -514,7 +514,7 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
     # A snippet has no label anymore, but was seen
     assert ui.stats.c_count_lbl.text() == '3 / 4 (1 more to go)' and errors == []
-    assert ui.stats.labeled_lbl.text() == '2'
+    assert ui.stats.labeled_lbl.text() == '2 / 4'
 
 
 def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
@@ -1125,6 +1125,44 @@ def test_hidden_progress_bar(qtbot, ui, segment, write_json):
     assert another.progress_action.isChecked() and not another.player.progress.isHidden()
 
 
+def test_recent_files(ui, segment, write_json, tmp_path, monkeypatch, errors):
+    def shown():
+        ui.fill_recent_menu()  # Done when the menu is opened
+        return [a for a in ui.recent_menu.actions() if not a.isSeparator()][:-1]
+
+    def names():
+        return [Path(a.data()).name for a in shown()]
+    assert shown() == [] and not ui.recent_menu.isEnabled()
+    content = {'segments': [segment('a')]}
+    paths = [write_json(content, f'{name}.json') for name in ('a', 'b, é & c', 'd')]
+    ui.open_file(paths[0])
+    assert names() == [] and not ui.recent_menu.isEnabled()  # Already open
+    ui.open_file(paths[1])
+    assert names() == ['a.json'] and ui.recent_menu.isEnabled()
+    ui.open_file(paths[2])
+    assert names() == ['b, é & c.json', 'a.json']
+    assert shown()[0].text().startswith('&1')
+    shown()[0].trigger()
+    assert ui.c_path == Path(paths[1]) and names() == ['d.json', 'a.json']
+    # Files that can not be opened are not added
+    ui.open_file(str(tmp_path / 'missing.json'))
+    assert len(errors) == 1 and names() == ['d.json', 'a.json']
+    # File which does not exist anymore
+    Box = QtWidgets.QMessageBox
+    Path(paths[2]).unlink()
+    answers = [Box.No, Box.Yes]
+    monkeypatch.setattr(Box, 'question', lambda *args: answers.pop(0))
+    shown()[0].trigger()
+    assert names() == ['d.json', 'a.json']
+    shown()[0].trigger()
+    assert names() == ['a.json'] and ui.c_path == Path(paths[1]) and answers == []
+    for ix in range(12):
+        ui.open_file(write_json(content, f'{ix}.json'))
+    assert names() == [f'{ix}.json' for ix in range(10, 1, -1)]
+    ui.recent_menu.actions()[-1].trigger()
+    assert shown() == [] and not ui.recent_menu.isEnabled()
+
+
 def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     walk = 'move - walk'
     assert not ui.export_action.isEnabled() and not ui.export_counts_action.isEnabled()
@@ -1184,7 +1222,7 @@ def test_seen(ui, segment, write_json):
         return [seg['uid'] for seg in segments for an in seg['annotations']
                 if an['user'] == user and an.get('seen')]
     first = ui.c_seg.uid
-    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0'
+    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0 / 3'
     wait()
     assert seen() == [first] and count.text() == '1 / 3 (2 more to go)'
     # Not if it is only displayed for an instant
@@ -1193,10 +1231,10 @@ def test_seen(ui, segment, write_json):
     assert seen() == [first]
     # A label is enough, and the snippet is still seen without it
     click(ui, 'walk')
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1'
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1 / 3'
     click(ui, 'walk')
     wait()
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0'
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0 / 3'
     assert sorted(seen()) == sorted([first, ui.c_seg.uid])
     # The other user, once the name is complete
     ui.user_cb.lineEdit().setText('yo')
@@ -1490,8 +1528,9 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
                                              if not a.isSeparator()] for menu in all_menus}
     assert menus == {
         'File': ['Import labels from a document...', 'New annotation file (import labels first)',
-                 'Open an annotation file...', 'Export annotations...', 'Export counts...',
-                 'Quit'],
+                 'Open an annotation file...', 'Recent annotation files...',
+                 'Export annotations...', 'Export counts...', 'Quit'],
+        'Recent annotation files...': [],
         'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
         'View': ['Progress bar'],
         'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
@@ -1499,7 +1538,7 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
         'Help': ['INSpECT help', 'About INSpECT']}
     actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions if not a.shortcut().isEmpty()]
-    assert len(actions) == 15 and len(set(shortcuts)) == len(shortcuts) == 11
+    assert len(actions) == 16 and len(set(shortcuts)) == len(shortcuts) == 11
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()

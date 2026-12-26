@@ -1888,7 +1888,7 @@ class Status(QtWidgets.QWidget):
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
         h_lyt.addSpacing(50)
-        h_lyt.addWidget(QtWidgets.QLabel('Labeled:'))
+        h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
         self.labeled_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.labeled_lbl)
         h_lyt.addSpacing(50)
@@ -1913,10 +1913,10 @@ class Status(QtWidgets.QWidget):
         "Snippets that were seen and labeled by the user. None if there is no user"
         if n_seen is None:
             self.c_count_lbl.setText(f'- / {n_total}')
-            self.labeled_lbl.setText('-')
+            self.labeled_lbl.setText(f'- / {n_total}')
             return
         self.c_count_lbl.setText(f'{n_seen} / {n_total} ({n_total - n_seen} more to go)')
-        self.labeled_lbl.setText(str(n_labeled))
+        self.labeled_lbl.setText(f'{n_labeled} / {n_total}')
 
     def clear(self):
         self.c_viewing_lbl.clear()
