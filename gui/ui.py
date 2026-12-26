@@ -4,9 +4,8 @@ Main window of INSpECT, and launch of the program.
 The UI class makes the link between the parts of the program:
 
 - the widgets, from gui/controls.py and gui/label_editor.py, which emit signals
-- the content of the annotation file, from core/models.py, which is only modified by the functions
-  of core/crud.py
-- the order of the snippets, the position and the filter, from core/order.py
+- the changes of the labels, from core/crud.py
+- the state of the work, from core/project.py: labels, open file, current snippet, saving
 - the videos, from core/video_reader.py
 
 docs/architecture.md describes how these parts work together, e.g. what happens when clicking on a
@@ -16,7 +15,6 @@ import argparse
 import platform
 import sys
 from contextlib import contextmanager, suppress
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
@@ -27,12 +25,11 @@ from core.log import log
 from core.export import export_annotations, export_counts
 from core.label_import import DOCUMENT_SUFFIXES, read_labels
 from core.snippets import (InconsistentNames, Reading, default_annotation_path, find_videos,
-                           guess_snippets, read_snippets, single_camera, update_from_snippets,
-                           write_annotation_file)
+                           guess_snippets, read_snippets, single_camera, write_annotation_file)
 from core.models import Category, Segment, VideoBase, normalize_user
-from core.order import SnippetOrder
 from core.name_pattern import (CAMERA, NamePattern, apply_pattern, describe_unmatched, first_text,
                                read_fields, read_new_segments, segment_cameras, segment_names)
+from core.project import Project
 from core.video_reader import VideoReader
 import gui.controls as ctrl
 from gui.label_editor import LabelEditor
@@ -70,21 +67,18 @@ class UI(QtWidgets.QMainWindow):
 
     Names that are used everywhere:
 
-    - vb: content of the annotation file (VideoBase). None if no file is open
-    - c_...: current. c_path is the annotation file, and c_seg the segment (snippet) on display
-    - categories: labels of the project. They are copied to vb when the file is saved
-    - order: which snippets are displayed, in which order, and the position of the current one
-      (SnippetOrder). seg_ix is this position, and not an index of vb.segments
+    - project: state of the work (Project). It makes the changes, and the window displays them
+    - project.vb: content of the annotation file (VideoBase). None if no file is open
+    - c_seg: current segment (snippet), which is on display
+    - seg_ix: its position in project.order, and not an index of vb.segments
     """
 
     SEEN_DELAY = 1000  # ms
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
-        self.categories: List[Category] = []
+        self.project = Project()
         self._label_shortcuts: List[QtGui.QShortcut] = []
-        self._vb: Optional[VideoBase] = None
-        self.order = SnippetOrder()
         # The current snippet is marked as seen after a delay
         self._seen_timer = QtCore.QTimer(self, singleShot=True, interval=self.SEEN_DELAY)
         self._seen_timer.timeout.connect(self.snippet_seen)
@@ -92,15 +86,8 @@ class UI(QtWidgets.QMainWindow):
         self._is_active = False  # The user has selected a label or changed snippet, in this file
         self._warned_by_press = False  # No more snippets: the click which follows does nothing
         self._held_arrow = 0  # Pressed when there are no more snippets: -1 left, 1 right
-        self._now = ''  # Identifies the annotation session, set when opening a file
-        self.c_path: Optional[Path] = None
         self._cwd = Path.home().as_posix()  # Folder in which the dialogs open
-        # Of the file as it was last read or saved, to know if someone else has modified it
-        self._signature = None
-        self._has_version = False  # Previous version saved in the history, for this session
-        self._unsaved = False  # Changes that are not in the file yet
         self._save_failed = False  # The last time, and the user knows it
-        self._labels_only_here = False  # Typed or edited, and not in an annotation file yet
 
         self.setWindowTitle('INSpECT - Multi-view video annotation tool')
         self.setWindowIcon(QtGui.QIcon(str(GUI_DIR / 'icon.svg')))
@@ -280,7 +267,7 @@ class UI(QtWidgets.QMainWindow):
         the ones on a network drive.
         """
         self.recent_menu.clear()
-        paths = [path for path in recent_files() if Path(path) != self.c_path]
+        paths = [path for path in recent_files() if Path(path) != self.project.path]
         self.recent_menu.setEnabled(len(paths) > 0)
         metrics = self.recent_menu.fontMetrics()
         for ix, path in enumerate(paths):
@@ -310,7 +297,7 @@ class UI(QtWidgets.QMainWindow):
     # Menu, and closing the window
     def update_controls(self):
         """Gray out the functions that can not be used yet"""
-        has_labels, has_file = len(self.categories) > 0, self._vb is not None
+        has_labels, has_file = len(self.project.categories) > 0, self.project.vb is not None
         self.new_action.setEnabled(has_labels)
         self.new_action.setText('&New annotation file...' if has_labels else
                                 '&New annotation file (define the labels first)')
@@ -372,7 +359,7 @@ class UI(QtWidgets.QMainWindow):
         Box = QtWidgets.QMessageBox
         return Box.question(
             self, 'Annotations not saved', f'The last annotations could not be saved in '
-            f'{self.c_path}.\n\nContinue and lose them?', Box.Yes | Box.No, Box.No) == Box.Yes
+            f'{self.project.path}.\n\nContinue and lose them?', Box.Yes | Box.No, Box.No) == Box.Yes
 
     def show_error(self, title: str, error) -> None:
         """Display an error in a window, and in the console where it can be copied."""
@@ -383,20 +370,20 @@ class UI(QtWidgets.QMainWindow):
     @property
     def c_seg(self) -> Optional[Segment]:
         """Segment on display"""
-        return self.order.current
+        return self.project.current
 
     @property
     def seg_ix(self) -> int:
         """Position of the current segment, in the order in which they are shown"""
-        return self.order.position
+        return self.project.order.position
 
     @seg_ix.setter
     def seg_ix(self, value: int):
-        if self._vb is None or not self.order.has_position(value):
+        if self.project.vb is None or not self.project.order.has_position(value):
             return
         self._seen_timer.stop()  # It was for the snippet that was on display until now
         self.save_annotations(in_background=True)  # If a previous attempt failed
-        self.order.position = value
+        self.project.order.position = value
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
         self.show_filter()
@@ -419,15 +406,16 @@ class UI(QtWidgets.QMainWindow):
         Is there another snippet in this direction? step: 1 for the next one, -1 for the previous
         one.
         """
-        return self.order.has_position(self.seg_ix + step)
+        return self.project.order.has_position(self.seg_ix + step)
 
     @Slot(int)
     def nav_pressed(self, step: int):
         """
         Buttons act when they are released, but the warning is displayed as long as they are held
         """
-        self._warned_by_press = (self._vb is not None and self.user == self.order.user
-                                 and not self.can_move(step))
+        self._warned_by_press = (
+            self.project.vb is not None and self.user == self.project.order.user
+            and not self.can_move(step))
         if self._warned_by_press:
             self.move_seg(step)
 
@@ -469,7 +457,7 @@ class UI(QtWidgets.QMainWindow):
 
     def move_seg(self, step: int) -> bool:
         """Return False, with a warning, if there are no more snippets in this direction"""
-        if self._vb is None:
+        if self.project.vb is None:
             return True
         self._is_active = True
         if self._was_displayed and self.user:
@@ -481,7 +469,7 @@ class UI(QtWidgets.QMainWindow):
             self.video_tabs.edge.hide()
             return True
         which, other = ('last', 'next') if step > 0 else ('first', 'previous')
-        filtered = ' that matches the filter' if self.order.filter is not None else ''
+        filtered = ' that matches the filter' if self.project.order.filter is not None else ''
         log.warning(f'This is the {which} snippet{filtered}: there is no {other} one')
         self.video_tabs.warn_edge(step)
         return False
@@ -503,50 +491,31 @@ class UI(QtWidgets.QMainWindow):
 
         This is also how a file is displayed after creating it or restoring a version.
         """
-        # Annotations of the previous file
         self.stop_editing()
         if not self.can_leave_file():
             return
+        previous_path = self.project.path
         try:
-            if crud.is_version(new_path):
-                raise ValueError('This file belongs to the history of an annotation file. To use '
-                                 'it, copy it to the folder of the annotation file, with another '
-                                 'name')
-            signature = crud.file_signature(new_path)
-            vb = crud.load_videobase(new_path)
-            if len(vb.segments) == 0:
-                raise ValueError('There are no segments in this file')
+            self.project.open(new_path)
         except (OSError, ValueError) as e:
             self.show_error('Can not open this file', f'{new_path}\n\n{e}')
             return
-        categories = vb.get_categories()
-        if not categories and self._vb is None:
-            # File from the first versions: use the labels that were just typed or imported, if
-            # any. They are added to the file when it is saved
-            categories = self.categories
-        same_file = self.c_path == Path(new_path)
-        self._vb = vb
-        self.order = SnippetOrder(vb)
-        self.set_unsaved(False)
-        self._labels_only_here = False
+        self.forget_failure()
         self.no_labels.text_edit.clear()
-        self.c_path = Path(new_path)
-        self._cwd = self.c_path.parent.as_posix()
-        remember_file(self.c_path)
-        self.path_le.setText(str(self.c_path))
-        self._now = datetime.now().strftime(crud.DATE_FORMAT)
-        self._signature = signature
-        self._has_version = False
+        self._cwd = self.project.path.parent.as_posix()
+        remember_file(self.project.path)
+        self.path_le.setText(str(self.project.path))
         self._is_active = False
-        log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
+        log.info(f'Annotation file opened: {self.project.path} '
+                 f'({len(self.project.vb.segments)} snippets)')
         self.move_old_versions()
-        self.set_categories(categories)
-        if not same_file:  # Otherwise, a previous version was restored
+        self.set_categories(self.project.categories)
+        if self.project.path != previous_path:  # Otherwise, a previous version was restored
             self.forget_automatic_user()
         self.choose_single_user()
-        self.order.start(self.user)
+        self.project.order.start(self.user)
         self.update_counts()
-        if not categories:
+        if not self.project.categories:
             log.warning('This file has no labels. Type them on the right, or import them from '
                         'a document, to annotate it')
         self.warn_undefined_labels()
@@ -563,7 +532,7 @@ class UI(QtWidgets.QMainWindow):
     def move_old_versions(self):
         """Files of the history that were saved next to the annotation file by a previous version"""
         try:
-            n_moved = crud.move_old_versions(self.c_path)
+            n_moved = crud.move_old_versions(self.project.path)
         except OSError as e:  # The file can still be used
             log.warning(f'The history could not be moved to {crud.HISTORY_FOLDER}: {e}')
             return
@@ -579,10 +548,10 @@ class UI(QtWidgets.QMainWindow):
     def warn_missing_videos(self):
         """List the videos that are not found. The file can be used without them."""
         with wait_cursor():
-            missing = crud.missing_videos(self._vb, self.c_path)
+            missing = crud.missing_videos(self.project.vb, self.project.path)
         if not missing:
             return
-        n_total = sum(len(seg.files) for seg in self._vb.segments)
+        n_total = sum(len(seg.files) for seg in self.project.vb.segments)
         shown = [f'- {file}' for file in missing[:5]]
         if len(missing) > 5:
             shown.append(f'... and {len(missing) - 5} more')
@@ -598,12 +567,10 @@ class UI(QtWidgets.QMainWindow):
         self.stop_editing()
         if not self.can_leave_file():
             return False
-        self._vb = None
-        self.order = SnippetOrder()
-        self.set_unsaved(False)
+        self.project.close()
+        self.forget_failure()
         self._seen_timer.stop()
         self._was_displayed = False
-        self.c_path = None
         self.forget_automatic_user()
         self.video_reader.close()
         self.video_tabs.set_cameras([])
@@ -622,7 +589,7 @@ class UI(QtWidgets.QMainWindow):
         errors = []
         for file in seg.files:
             try:
-                paths.append(crud.resolve_video_path(file, seg.folder, self.c_path))
+                paths.append(crud.resolve_video_path(file, seg.folder, self.project.path))
             except OSError as e:
                 paths.append(None)
                 errors.append(str(e))
@@ -650,17 +617,17 @@ class UI(QtWidgets.QMainWindow):
         which would be a problem if someone else is using it. The name can also still be the one
         of someone else, or being typed.
         """
-        if self._vb is None or self.video_reader.n_frames == 0:  # No video was found
+        if self.project.vb is None or self.video_reader.n_frames == 0:  # No video was found
             return
         self._was_displayed = True
-        if self.user and self.user == self.order.user and self._is_active:
+        if self.user and self.user == self.project.order.user and self._is_active:
             self.mark_seen()
 
     def mark_seen(self):
         """The current user has seen the current snippet. Only saved if this was not known yet."""
         self._was_displayed = False
-        if self.categories and crud.mark_seen(self.c_seg, self.user, self._now):
-            self.annotations_changed()
+        if self.project.mark_seen(self.user):
+            self.save_and_count()
 
     @Slot(int)
     def change_camera(self, camera: int):
@@ -726,7 +693,7 @@ class UI(QtWidgets.QMainWindow):
     def new_file(self):
         """Create an annotation file from a snippets folder and open it"""
         self.stop_editing()
-        if not self.categories:
+        if not self.project.categories:
             self.show_error('No labels', 'The labels have to be defined first. Type them on the '
                                          'right, or import them from a document.')
             return
@@ -750,49 +717,44 @@ class UI(QtWidgets.QMainWindow):
         has_suffix = target.lower().endswith('.json')
         try:
             path = write_annotation_file(
-                snippets, self.categories, target if has_suffix else f'{target}.json', has_suffix,
-                pattern.table() if pattern is not None else None)
+                snippets, self.project.categories, target if has_suffix else f'{target}.json',
+                has_suffix, pattern.table() if pattern is not None else None)
         except (OSError, ValueError) as e:
             self.show_error('Can not create the annotation file', e)
             return
         self.open_file(str(path))
         if unmatched:
             log.warning(describe_unmatched(pattern, unmatched, len(snippets)))
-        if self.c_path == Path(path) and (pattern is None or not pattern.fields):
+        if self.project.path == Path(path) and (pattern is None or not pattern.fields):
             log.info('Optional: to save the date, the subject... of each snippet, use "Tools > '
                      'Read information from the names"')
 
     @Slot()
     def update_file(self):
         """Add the new snippets of a folder to the current file, and locate the videos again"""
-        if self._vb is None or not self.save_annotations():
+        if self.project.vb is None or not self.save_annotations():
             return
-        chosen = self.choose_snippets(self._vb.name_pattern)
+        chosen = self.choose_snippets(self.project.vb.name_pattern)
         if chosen is None:
             return
         folder, reading, pattern = chosen
-        n_before = len(self._vb.segments)
+        n_before = len(self.project.vb.segments)
         snippets = self.read_folder(folder, reading)
         if snippets is None:
             return
         self.remove_filter()  # It would hide the new snippets
         try:
-            update = update_from_snippets(self._vb, snippets, self.c_path.parent)
+            update = self.project.update_snippets(snippets)
         except ValueError as e:
             self.show_error('Can not use this folder', e)
             return
-        # The new snippets are the next ones without annotations. This comes before the functions
-        # that can display a window: the order can then change, if a user name was being typed
-        self.order.add_new_segments()
-        new_table = pattern is not None and pattern.table() != self._vb.name_pattern
+        new_table = pattern is not None and pattern.table() != self.project.vb.name_pattern
         if new_table:  # Also for the other snippets
-            self.report_names(pattern, apply_pattern(self._vb, pattern))
+            self.report_names(pattern, apply_pattern(self.project.vb, pattern))
+            self.project.mark_changed(new_version=True)
         elif update.added:
-            self.read_new_names(self._vb.segments[n_before:])
-        if new_table or update.added or update.moved:
-            self._unsaved = True
-            self._has_version = False  # To be able to go back to just before the update
-            self.save_annotations()
+            self.read_new_names(self.project.vb.segments[n_before:])
+        self.save_annotations()
         self.update_counts()
         if update.moved:
             self.display_segment()
@@ -814,11 +776,13 @@ class UI(QtWidgets.QMainWindow):
         """
         Let the user choose a spreadsheet, and save the labels of the current user with a function
         """
-        if self._vb is None or not self.has_user('Only the labels of this user are exported.'):
+        if self.project.vb is None:
+            return
+        if not self.has_user('Only the labels of this user are exported.'):
             return
         # Users can have any name
         user = ''.join(c if c.isalnum() or c in ' -_.' else '_' for c in self.user)
-        proposed = self.c_path.with_name(f'{self.c_path.stem}_{user}_{name}.xlsx')
+        proposed = self.project.path.with_name(f'{self.project.path.stem}_{user}_{name}.xlsx')
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self, f'Export the {name}', str(proposed), 'Spreadsheet (*.xlsx)')
         if path == '':
@@ -830,12 +794,12 @@ class UI(QtWidgets.QMainWindow):
             return
         try:
             with wait_cursor():
-                function(self._vb, self.user, Path(target))
+                function(self.project.vb, self.user, Path(target))
         except (OSError, ValueError) as e:  # E.g. it is open in Excel
             self.show_error(f'Can not export the {name}', e)
             return
-        n_seen = sum(self._vb.segments_seen_by(self.user))
-        log.info(f'Exported the {name} of {self.user} ({n_seen} / {len(self._vb.segments)} '
+        n_seen = sum(self.project.vb.segments_seen_by(self.user))
+        log.info(f'Exported the {name} of {self.user} ({n_seen} / {len(self.project.vb.segments)} '
                  f'snippets seen): {target}')
 
     # Information in the names of the videos
@@ -844,9 +808,9 @@ class UI(QtWidgets.QMainWindow):
         """
         Let the user describe the names of the videos, and save the information that they contain
         """
-        if self._vb is None or not self.save_annotations():
+        if self.project.vb is None or not self.save_annotations():
             return
-        names = [segment_names(seg) for seg in self._vb.segments]
+        names = [segment_names(seg) for seg in self.project.vb.segments]
         dialog = ctrl.NamePatternDialog(names, self.names_text(), self)
         if dialog.exec():
             self.apply_names(dialog.pattern)
@@ -855,11 +819,10 @@ class UI(QtWidgets.QMainWindow):
     @Slot(object)
     def apply_names(self, pattern: NamePattern):
         """Save the information found in the names of the videos"""
-        if self._vb is None or not self.save_annotations():
+        if self.project.vb is None or not self.save_annotations():
             return
-        unmatched = apply_pattern(self._vb, pattern)
-        self._unsaved = True
-        self._has_version = False  # To be able to cancel
+        unmatched = apply_pattern(self.project.vb, pattern)
+        self.project.mark_changed(new_version=True)
         self.save_annotations()
         self.report_names(pattern, unmatched)
         self.video_tabs.rename_cameras(self.cameras())
@@ -867,7 +830,7 @@ class UI(QtWidgets.QMainWindow):
 
     def report_names(self, pattern: NamePattern, unmatched: List[str]):
         """Write in the console what was found in the names."""
-        n_total = len(self._vb.segments)
+        n_total = len(self.project.vb.segments)
         if pattern.fields:
             log.info(f'Information read from {n_total - len(unmatched)} of the {n_total} names: '
                      f'{", ".join(pattern.fields)}')
@@ -876,13 +839,13 @@ class UI(QtWidgets.QMainWindow):
 
     def cameras(self) -> List[str]:
         """Names of the tabs"""
-        return segment_cameras(self.c_seg, self._vb.name_pattern)
+        return segment_cameras(self.c_seg, self.project.vb.name_pattern)
 
     def names_text(self) -> str:
         """Table of the annotation file, or one to fill with the name of the current snippet"""
-        if self._vb.name_pattern:
+        if self.project.vb.name_pattern:
             try:
-                return NamePattern(self._vb.name_pattern).to_text()
+                return NamePattern(self.project.vb.name_pattern).to_text()
             except ValueError as e:  # The file was edited by hand
                 log.warning(f'The description of the names in this file is not valid. {e}')
         return first_text(segment_names(self.c_seg).snippet)
@@ -892,22 +855,22 @@ class UI(QtWidgets.QMainWindow):
         Read the information in the names of new snippets, if the names were already described.
         """
         try:
-            unmatched = read_new_segments(self._vb, segments)
+            unmatched = read_new_segments(self.project.vb, segments)
         except ValueError as e:
             log.warning(f'The description of the names in this file is not valid. {e}')
             return
         if unmatched:
-            pattern = NamePattern(self._vb.name_pattern)
+            pattern = NamePattern(self.project.vb.name_pattern)
             log.warning(describe_unmatched(pattern, unmatched, len(segments)))
 
     # History
     @Slot()
     def restore_file(self):
         """Let the user go back to a version of the history of the current file"""
-        if self._vb is None or not self.save_annotations():
+        if self.project.vb is None or not self.save_annotations():
             return
         choices = {}
-        for version in reversed(crud.list_versions(self.c_path)):
+        for version in reversed(crud.list_versions(self.project.path)):
             try:
                 seen = crud.load_videobase(version).segments_have_annotations()
             except (OSError, ValueError):  # Damaged
@@ -918,14 +881,14 @@ class UI(QtWidgets.QMainWindow):
                 text += ' '
             choices[text] = version
         if not choices:
-            log.info(f'{self.c_path.name} has no previous version')
+            log.info(f'{self.project.path.name} has no previous version')
             return
         # Saving something else now could delete the oldest versions of the list
         waits = self._seen_timer.isActive()
         self._seen_timer.stop()
         choice, accepted = QtWidgets.QInputDialog.getItem(
             self, 'Restore a previous version',
-            f'Version of {self.c_path.name} to restore, from the newest to the oldest.\n'
+            f'Version of {self.project.path.name} to restore, from the newest to the oldest.\n'
             'The current version is added to this list, so that you can go back to it.',
             list(choices), 0, False)
         if waits:
@@ -933,15 +896,15 @@ class UI(QtWidgets.QMainWindow):
         if not accepted:
             return
         try:
-            crud.restore_version(self.c_path, choices[choice])
+            crud.restore_version(self.project.path, choices[choice])
         except (OSError, ValueError) as e:
             self.show_error('Can not restore this version', e)
             return
         log.info(f'Version restored: {choice}')
         uid = self.c_seg.uid
-        self.open_file(str(self.c_path))
+        self.open_file(str(self.project.path))
         # Stay on the same snippet
-        shown = [seg.uid for seg in self.order.segments]
+        shown = [seg.uid for seg in self.project.order.segments]
         if uid in shown:
             self.seg_ix = shown.index(uid)
 
@@ -949,20 +912,21 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def choose_filter(self):
         """Let the user choose which snippets to show, from their labels"""
-        if self._vb is None or not self.categories:
+        if self.project.vb is None or not self.project.categories:
             return
         if not self.has_user('The filter uses the labels of the current user.'):
             return
         self.order_for_user(stay=True)
-        dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
-                                   self.order.filter, self)
+        dialog = ctrl.FilterDialog(
+            self.project.categories, lambda f: len(self.matching_segments(f)),
+            self.project.order.filter, self)
         if dialog.exec():
             self.apply_filter(dialog.filter())
         dialog.deleteLater()
 
     def matching_segments(self, label_filter: crud.LabelFilter) -> List[int]:
         """Indexes of the segments that match a filter, for the current user."""
-        return crud.filter_segments(self._vb, self.categories, self.user, label_filter)
+        return self.project.matching_segments(self.user, label_filter)
 
     def apply_filter(self, label_filter: crud.LabelFilter):
         """Only show the snippets that match the filter. Nothing changes if there are none"""
@@ -971,7 +935,7 @@ class UI(QtWidgets.QMainWindow):
             log.warning(f'No snippet matches: {label_filter.describe()}')
             return
         log.info(f'Filter: {len(matching)} snippets match: {label_filter.describe()}')
-        if self.order.set_filter(label_filter, matching):
+        if self.project.order.set_filter(label_filter, matching):
             self.seg_ix = 0
         else:  # Without restarting the videos
             self.show_filter()
@@ -979,18 +943,18 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def remove_filter(self):
         """Show all the snippets again. The one on display stays."""
-        if self.order.filter is not None:
+        if self.project.order.filter is not None:
             log.info('Filter removed: all the snippets are shown')
-            self.order.remove_filter()
+            self.project.order.remove_filter()
             self.show_filter()
 
     def show_filter(self):
         """Update the text of the filter, which includes the position of the snippet."""
-        if self.order.filter is None:
+        if self.project.order.filter is None:
             self.stats.set_filter('')
         else:
-            self.stats.set_filter(f'Filter: {self.seg_ix + 1} / {len(self.order)}, '
-                                  f'{self.order.filter.describe()}')
+            self.stats.set_filter(f'Filter: {self.seg_ix + 1} / {len(self.project.order)}, '
+                                  f'{self.project.order.filter.describe()}')
 
     # Users
     @property
@@ -1004,7 +968,7 @@ class UI(QtWidgets.QMainWindow):
 
         A name that was not chosen by the user of the application is not kept for other files.
         """
-        users = self._vb.get_users()
+        users = self.project.vb.get_users()
         if len(users) == 1 and (not self.user or self._automatic_user):
             self.user_cb.setEditText(users[0])
             self._automatic_user = True
@@ -1062,9 +1026,9 @@ class UI(QtWidgets.QMainWindow):
         True if it has changed.
         Not done for each letter of the name, as another snippet could be displayed each time.
         """
-        if self._vb is None or self.user == self.order.user:
+        if self.project.vb is None or self.user == self.project.order.user:
             return False
-        if self.order.change_user(self.user, stay):
+        if self.project.order.change_user(self.user, stay):
             self.seg_ix = 0
             return True
         if not self._was_displayed:  # Otherwise, the user has already had time to see it
@@ -1087,7 +1051,7 @@ class UI(QtWidgets.QMainWindow):
         self.remove_filter()  # It depends on the annotations of the user
         self.show_annotations()
         self.set_shortcuts()
-        if self._vb is not None:
+        if self.project.vb is not None:
             self.update_counts()
 
     # Annotations of the snippet on display, and saving the file
@@ -1097,9 +1061,7 @@ class UI(QtWidgets.QMainWindow):
         # Annotations need a snippet and a user
         self.panel.setEnabled(self.c_seg is not None and self.user != '')
         if self.c_seg is not None:
-            full = crud.missing_categories(self.categories)
-            labels = self.c_seg.user_labels(self.user)
-            self.panel.set_checked([full.get(label, label) for label in labels])
+            self.panel.set_checked(self.project.user_labels(self.user))
 
     @Slot(str, bool)
     def new_annotation(self, label: str, checked: bool):
@@ -1107,28 +1069,23 @@ class UI(QtWidgets.QMainWindow):
         if self.c_seg is None:
             return
         self._is_active = True
-        crud.add_categories(self._vb, self.categories)
-        if checked:
-            crud.create_annotation(self.c_seg, self.user, self._now, label)
-        else:
-            crud.remove_annotation(self.c_seg, self.user, label)
-        self.annotations_changed()
+        self.project.set_label(self.user, label, checked)
+        self.save_and_count()
 
-    def annotations_changed(self):
-        """Save the file, and update what is displayed below the videos."""
-        self._unsaved = True
+    def save_and_count(self):
+        """Save the annotations, and update what is displayed below the videos."""
         self.save_annotations(in_background=True)
         self.update_counts()
 
     def update_counts(self):
         """Number of snippets seen and labeled by the current user, and list of the users"""
-        n_total = len(self._vb.segments)
+        n_total = len(self.project.vb.segments)
         if self.user:
-            self.stats.set_counts(n_total, sum(self._vb.segments_seen_by(self.user)),
-                                  sum(self._vb.segments_labeled_by(self.user)))
+            self.stats.set_counts(n_total, sum(self.project.vb.segments_seen_by(self.user)),
+                                  sum(self.project.vb.segments_labeled_by(self.user)))
         else:
             self.stats.set_counts(n_total)
-        self.user_cb.set_users(self._vb.get_users())
+        self.user_cb.set_users(self.project.vb.get_users())
 
     def save_annotations(self, in_background: bool = False) -> bool:
         """
@@ -1138,56 +1095,40 @@ class UI(QtWidgets.QMainWindow):
         fails several times in a row, there is only one window with the error. There will be other
         attempts, and a message stays at the bottom of the window until one of them works.
         """
-        if not self._unsaved:
+        if not self.project.unsaved:
             return True
-        self._vb.set_categories(self.categories)
         try:
-            signature = crud.file_signature(self.c_path)
-            if signature is not None and signature != self._signature:
-                # Modified by someone else: do not overwrite their annotations
-                other = self.c_path
-                path = crud.dated_path(other, self._now)
-                crud.save_json(self._vb, path)
-                self.c_path = path
-                remember_file(path)
-                self._has_version = True  # This file only contains the current session
-                self.path_le.setText(str(path))
-                self.show_error('Annotations saved in another file',
-                                f'{other.name} was modified by another program or user since you '
-                                f'opened it. To keep both, your annotations are now saved in '
-                                f'{path.name}, in the same folder.')
-            else:
-                if not self._has_version and signature is not None:
-                    version = crud.save_version(self.c_path)
-                    log.info('Previous version saved in the history: '
-                             f'{crud.HISTORY_FOLDER}/{version.name}')
-                    self._has_version = True
-                crud.save_json(self._vb, self.c_path)
-            self._signature = crud.file_signature(self.c_path)
+            left = self.project.save()
         except OSError as e:
-            if not in_background or not self._save_failed:
+            # Before the window: during this time, there can be another attempt
+            is_known, self._save_failed = self._save_failed, True
+            self.unsaved_lbl.show()
+            if not in_background or not is_known:
                 self.show_error('Annotations not saved', (
                     f'{e}\n\nCheck that the folder still exists, that you can write in it and that '
                     'the disk is not full. You can continue: INSpECT tries again at each change.'))
-            self._save_failed = True
-            self.unsaved_lbl.show()
             return False
         if self._save_failed:
             log.info('The annotations are saved again')
-        self.set_unsaved(False)
+        self.forget_failure()
+        if left is not None:
+            remember_file(self.project.path)
+            self.path_le.setText(str(self.project.path))
+            self.show_error('Annotations saved in another file',
+                            f'{left.name} was modified by another program or user since you opened '
+                            f'it. To keep both, your annotations are now saved in '
+                            f'{self.project.path.name}, in the same folder.')
         return True
 
-    def set_unsaved(self, unsaved: bool):
-        """Are there changes that are not in the file? Hides the red message if there are none."""
-        self._unsaved = unsaved
-        if not unsaved:
-            self._save_failed = False
-            self.unsaved_lbl.hide()
+    def forget_failure(self):
+        """The annotations are saved, or belong to a file that was closed."""
+        self._save_failed = False
+        self.unsaved_lbl.hide()
 
     # Labels
     def set_categories(self, categories: List[Category]):
         """Display these labels"""
-        self.categories = categories
+        self.project.categories = categories
         self.panel = ctrl.LabelPanel(categories)
         self.panel.label_toggled.connect(self.new_annotation)
         self._panel_area.setWidget(self.panel)  # Deletes the previous one
@@ -1207,7 +1148,7 @@ class UI(QtWidgets.QMainWindow):
         Choose what is displayed on the right: the labels to annotate, their editor, or the field to
         type them if there are none.
         """
-        has_labels = len(self.categories) > 0
+        has_labels = len(self.project.categories) > 0
         self._panel_area.setVisible(has_labels and not self.is_editing)
         self.no_labels.setVisible(not has_labels and not self.is_editing)
         self.label_editor.setVisible(self.is_editing)
@@ -1221,7 +1162,7 @@ class UI(QtWidgets.QMainWindow):
         self._label_shortcuts = []
         active = {}
         reserved = self.reserved_keys()
-        shortcuts = {} if self._vb is None else self._vb.user_shortcuts(self.user)
+        shortcuts = {} if self.project.vb is None else self.project.vb.user_shortcuts(self.user)
         for full_label, key in shortcuts.items():
             button = self.panel.button(full_label)
             key = ctrl.simplify_key(key)
@@ -1246,25 +1187,25 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def choose_shortcuts(self):
         """Let the current user choose the keys of the labels."""
-        if self._vb is None or not self.categories:
+        if self.project.vb is None or not self.project.categories:
             return
         if not self.has_user('Each user has their own shortcuts.'):
             return
-        current = self._vb.user_shortcuts(self.user)
-        dialog = ctrl.ShortcutDialog(self.categories, current, self.reserved_keys(), self)
+        current = self.project.vb.user_shortcuts(self.user)
+        dialog = ctrl.ShortcutDialog(self.project.categories, current, self.reserved_keys(), self)
         dialog.setWindowTitle(f'Keyboard shortcuts of {self.user}')
         if dialog.exec() and dialog.shortcuts != current:
-            self._vb.set_user_shortcuts(self.user, dialog.shortcuts)
+            self.project.vb.set_user_shortcuts(self.user, dialog.shortcuts)
             self.set_shortcuts()
             self.update_counts()
-            self._unsaved = True
+            self.project.mark_changed()
             self.save_annotations()
             log.info(f'Keyboard shortcuts of {self.user} saved: {len(dialog.shortcuts)} labels')
         dialog.deleteLater()
 
     def warn_undefined_labels(self):
         """Tell that some annotations use labels that are not in the project. They are kept."""
-        undefined = crud.undefined_labels(self._vb, self.categories)
+        undefined = crud.undefined_labels(self.project.vb, self.project.categories)
         if undefined:
             log.warning('Some annotations are not displayed, because their labels are not defined '
                         f'in this project: {", ".join(undefined)}')
@@ -1284,7 +1225,7 @@ class UI(QtWidgets.QMainWindow):
         except (OSError, ValueError) as e:
             self.show_error('Can not import the labels', e)
             return
-        if self._vb is not None and self.categories:
+        if self.project.vb is not None and self.project.categories:
             # The labels of a project are only changed with the label editor
             if not self.confirm_new_project() or not self.close_file():
                 return
@@ -1299,27 +1240,27 @@ class UI(QtWidgets.QMainWindow):
         The labels were typed on the right. They are not saved anywhere yet, unless a file is open.
         """
         self.use_labels(categories, 'defined')
-        self._labels_only_here = self._vb is None
+        self.project.labels_only_here = self.project.vb is None
 
     def use_labels(self, categories: List[Category], origin: str):
         """For a new project, or for the current file if it has none"""
         n_labels = sum(len(cat.labels) for cat in categories)
         log.info(f'Labels {origin}: {n_labels} labels, {len(categories)} categories')
         self.no_labels.text_edit.clear()
-        self._labels_only_here = False
-        if self._vb is None:
+        self.project.labels_only_here = False
+        if self.project.vb is None:
             self.set_categories(categories)
             log.info('Next step: "File > New annotation file"')
             return
         # The file is open but has no labels, as the ones of the first versions
         self.set_categories(categories)
-        self._unsaved = True
+        self.project.mark_changed()
         self.save_annotations()
         self.warn_undefined_labels()
 
     def confirm_losing_labels(self) -> bool:
         """Labels that were typed are only saved with an annotation file"""
-        if not self._labels_only_here and not self.no_labels.has_text():
+        if not self.project.labels_only_here and not self.no_labels.has_text():
             return True
         Box = QtWidgets.QMessageBox
         return Box.question(
@@ -1331,7 +1272,7 @@ class UI(QtWidgets.QMainWindow):
         """Ask whether to close the current file, to start a project with other labels."""
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle('Start a new project?')
-        box.setText(f'{self.c_path.name} is open, and already has its own labels.\n\n'
+        box.setText(f'{self.project.path.name} is open, and already has its own labels.\n\n'
                     'Do you want to close it and start a new project with the labels of this '
                     'document? The annotations are already saved.\n\n'
                     'To change the labels of the current project, use "Edit > Edit labels" '
@@ -1347,8 +1288,8 @@ class UI(QtWidgets.QMainWindow):
         """Replace the labels by their editor, or go back to the annotation"""
         if start:
             self.show_label_widgets()
-            first = self.categories[0].name if self.categories else ''
-            self.label_editor.show_categories(self.categories, (first, ''))
+            first = self.project.categories[0].name if self.project.categories else ''
+            self.label_editor.show_categories(self.project.categories, (first, ''))
         else:
             self.label_editor.finish_field()  # Name being typed
             self.show_label_widgets()
@@ -1369,18 +1310,19 @@ class UI(QtWidgets.QMainWindow):
         """
         editor = self.label_editor
         editor.add_category.connect(lambda name: self.change_labels(
-            lambda: crud.create_category(self.categories, name), (name, '')))
+            lambda: crud.create_category(self.project.categories, name), (name, '')))
         editor.add_label.connect(lambda category, label: self.change_labels(
-            lambda: crud.create_label(self.categories, category, label), (category, label)))
+            lambda: crud.create_label(self.project.categories, category, label), (category, label)))
         editor.rename_category.connect(lambda old, new: self.change_labels(
-            lambda: crud.rename_category(self.categories, self._vb, old, new), (new, '')))
+            lambda: crud.rename_category(self.project.categories, self.project.vb, old, new),
+            (new, '')))
         editor.rename_label.connect(lambda category, old, new: self.change_labels(
-            lambda: crud.rename_label(self.categories, self._vb, category, old, new),
+            lambda: crud.rename_label(self.project.categories, self.project.vb, category, old, new),
             (category, new)))
         editor.move_category.connect(lambda name, position: self.change_labels(
-            lambda: crud.move_category(self.categories, name, position), (name, '')))
+            lambda: crud.move_category(self.project.categories, name, position), (name, '')))
         editor.move_label.connect(lambda category, label, position: self.change_labels(
-            lambda: crud.move_label(self.categories, category, label, position),
+            lambda: crud.move_label(self.project.categories, category, label, position),
             (category, label)))
         editor.change_category.connect(self.change_category)
         editor.done.connect(self.stop_editing)
@@ -1400,34 +1342,26 @@ class UI(QtWidgets.QMainWindow):
         delete: bool
             Save the current version in the history, to be able to go back to it
         """
-        if self._vb is not None:
-            # In the files of the first versions, annotations have no category. Add it before a
-            # change that could make them ambiguous, e.g. the same label in another category
-            crud.add_categories(self._vb, self.categories)
         try:
-            change()
+            self.project.change_labels(change, new_version=delete)
         except ValueError as e:
             self.show_error('Can not make this change', e)
             return
-        if self.order.filter is not None:
-            existing = {full for cat in self.categories for full in cat.full_labels()}
-            if not existing.issuperset(self.order.filter.labels):
+        if self.project.order.filter is not None:
+            existing = {full for cat in self.project.categories for full in cat.full_labels()}
+            if not existing.issuperset(self.project.order.filter.labels):
                 self.remove_filter()
-        self.set_categories(self.categories)
-        self.label_editor.show_categories(self.categories, select)
-        self._labels_only_here = self._vb is None and len(self.categories) > 0
-        if self._vb is not None:
-            self._unsaved = True
-            if delete:
-                self._has_version = False
+        self.set_categories(self.project.categories)
+        self.label_editor.show_categories(self.project.categories, select)
+        if self.project.vb is not None:
             self.save_annotations()
             self.update_counts()
 
     def change_category(self, category: str, label: str, new_category: str, position: int):
         """Move a label to another category, after a confirmation if it is already used."""
         full_label, new_full_label = f'{category} - {label}', f'{new_category} - {label}'
-        exists = label in crud.find_category(self.categories, new_category)[1].labels
-        n_snippets = self.count_snippets([full_label])
+        exists = label in crud.find_category(self.project.categories, new_category)[1].labels
+        n_snippets = self.project.count_snippets([full_label])
         if n_snippets > 0 and not exists:  # Otherwise, only an error is displayed
             Box = QtWidgets.QMessageBox
             text = (f'Move "{label}" from "{category}" to "{new_category}"?\n\nThe category is a '
@@ -1438,35 +1372,31 @@ class UI(QtWidgets.QMainWindow):
                             Box.No) != Box.Yes:
                 return
         self.change_labels(lambda: crud.change_category(
-            self.categories, self._vb, category, label, new_category, position),
+            self.project.categories, self.project.vb, category, label, new_category, position),
             (new_category, label))
-
-    def count_snippets(self, full_labels: List[str]) -> int:
-        """Snippets with at least one of these labels, for all the users"""
-        if self._vb is not None:
-            crud.add_categories(self._vb, self.categories)
-        return crud.count_snippets(self._vb, full_labels)
 
     def delete_label(self, category: str, label: str):
         """Delete a label and its annotations, after a confirmation."""
         full_label = f'{category} - {label}'
         if self.confirm_delete(f'the label "{full_label}"', [full_label]):
             self.change_labels(
-                lambda: crud.delete_label(self.categories, self._vb, category, label),
+                lambda: crud.delete_label(
+                    self.project.categories, self.project.vb, category, label),
                 (category, ''), delete=True)
 
     def delete_category(self, category: str):
         """Delete a category, its labels and their annotations, after a confirmation."""
-        cat = crud.find_category(self.categories, category)[1]
+        cat = crud.find_category(self.project.categories, category)[1]
         if self.confirm_delete(f'the category "{category}" and its {len(cat.labels)} labels',
                                cat.full_labels()):
             self.change_labels(
-                lambda: crud.delete_category(self.categories, self._vb, category), ('', ''),
-                delete=True)
+                lambda: crud.delete_category(
+                    self.project.categories, self.project.vb, category),
+                ('', ''), delete=True)
 
     def confirm_delete(self, what: str, full_labels: List[str]) -> bool:
         """Ask for a confirmation. what: text that describes what is deleted."""
-        n_snippets = self.count_snippets(full_labels)
+        n_snippets = self.project.count_snippets(full_labels)
         text = f'Delete {what}?'
         if n_snippets > 0:
             text += (f'\n\nThis also removes the annotations of {n_snippets} snippet'

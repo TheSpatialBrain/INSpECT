@@ -61,7 +61,7 @@ def ui(qtbot, monkeypatch, errors):
     # Show the segments in the order of the file
     monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
     ui = UI()
-    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
+    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w.project, 'unsaved', False))
     ui.user_cb.setEditText('me')
     return ui
 
@@ -87,17 +87,17 @@ def ticked(ui):
 
 
 def annotations(ui, ix=0):
-    return [(a.user, 'new' if a.date == ui._now else a.date, a.labels)
-            for a in ui._vb.segments[ix].annotations]
+    return [(a.user, 'new' if a.date == ui.project.date else a.date, a.labels)
+            for a in ui.project.vb.segments[ix].annotations]
 
 
 def saved(ui, ix=0):
-    content = json.loads(ui.c_path.read_text())
+    content = json.loads(ui.project.path.read_text())
     return [(a['user'], a['labels']) for a in content['segments'][ix]['annotations']]
 
 
 def file_labels(ui):
-    return json.loads(ui.c_path.read_text())['labels']
+    return json.loads(ui.project.path.read_text())['labels']
 
 
 def edit(ui, monkeypatch, category, label, new_name):
@@ -118,7 +118,7 @@ def test_annotations_are_saved_when_clicking(ui, segment, write_json):
     click(ui, 'walk')
     assert saved(ui) == [('me', ['other - groom'])]
     # Same file, with its previous version in the history
-    assert ui.c_path == Path(source)
+    assert ui.project.path == Path(source)
     versions = crud.list_versions(source)
     assert [v.read_text() for v in versions] == [before]
     assert crud.is_version(versions[0])
@@ -135,7 +135,7 @@ def test_old_versions_are_moved(ui, segment, write_json, errors, monkeypatch):
     assert not old.exists() and crud.list_versions(source) == [version]
     assert '1 previous version moved' in ui.console.toPlainText()
     ui.open_file(str(version))
-    assert len(errors) == 1 and 'history' in str(errors[0]) and ui.c_path == source
+    assert len(errors) == 1 and 'history' in str(errors[0]) and ui.project.path == source
     # The file can be opened even if this is not possible
     old.write_text(source.read_text())
 
@@ -232,7 +232,7 @@ def test_edit_mode(ui, editing, qtbot):
     assert ticked(ui) == ['move - walk']
     # Closed with the project
     for leave in (editing.done_btn.click, ui.edit_labels_action.trigger,
-                  lambda: ui.open_file(str(ui.c_path)), ui.close_file):
+                  lambda: ui.open_file(str(ui.project.path)), ui.close_file):
         ui.edit_labels_action.trigger()
         assert editing.isVisible()
         leave()
@@ -257,7 +257,7 @@ def test_names_in_the_editor(ui, editing, qtbot, errors):
     assert list(file_labels(ui)) == ['Locomotion', 'other', 'new']
     assert ticked(ui) == ['Locomotion - slow walk'] and errors == []
     # Cancelled, not changed, or impossible
-    before = ui.c_path.read_text()
+    before = ui.project.path.read_text()
     for start in (editing.add_btn.click, editing.box('other').add_btn.click,
                   editing.item('other').rename):
         for text, key in (('x', Qt.Key_Escape), (' ', Qt.Key_Return)):
@@ -265,10 +265,10 @@ def test_names_in_the_editor(ui, editing, qtbot, errors):
             type_name(ui, qtbot, text, key)
     editing.item('other').rename()
     type_name(ui, qtbot, 'other')
-    assert ui.c_path.read_text() == before and errors == [] and ui.is_editing
+    assert ui.project.path.read_text() == before and errors == [] and ui.is_editing
     editing.item('other').rename()
     type_name(ui, qtbot, 'new')
-    assert len(errors) == 1 and ui.c_path.read_text() == before
+    assert len(errors) == 1 and ui.project.path.read_text() == before
     assert editing.item('other').text_lbl.isVisible()
 
 
@@ -324,10 +324,10 @@ def test_moving_labels(ui, editing, qtbot, errors):
 
 def test_moving_to_another_category(ui, editing, monkeypatch, errors):
     item, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
-    before = ui.c_path.read_text()
+    before = ui.project.path.read_text()
     editing.move_to(item, 'other', 0)
     assert '2 snippets' in asked[0] and '"move - walk" becomes "other - walk"' in asked[0]
-    assert ui.c_path.read_text() == before
+    assert ui.project.path.read_text() == before
     item, asked = use_editor(ui, monkeypatch, 'move', 'walk')
     editing.move_to(item, 'other', 0)
     assert len(asked) == 1 and file_labels(ui) == {'move': ['run'], 'other': ['walk', 'groom']}
@@ -395,14 +395,14 @@ def test_dragging_labels(ui, editing, qtbot, monkeypatch):
     target = editing.find_target(editing.item('other'), last.center() + QPoint(last.width(), 0))
     assert target.position == 2 and target.rect == last
     # Outside, or cancelled
-    before = ui.c_path.read_text()
+    before = ui.project.path.read_text()
     qtbot.wait(5)
     send_drag(editing.item('move', 'run'), ui.nav.next_btn)
     send_drag(editing.item('move', 'run'), editing.item('new'), release=False)
     assert editing._line.isVisible() and editing._ghost.isVisible()
     qtbot.keyClick(editing.item('move', 'run'), Qt.Key_Escape)
     assert not editing._line.isVisible() and not editing._ghost.isVisible() and ui.is_editing
-    assert ui.c_path.read_text() == before
+    assert ui.project.path.read_text() == before
 
 
 def test_deleting_from_the_editor(ui, editing, qtbot, monkeypatch):
@@ -412,7 +412,8 @@ def test_deleting_from_the_editor(ui, editing, qtbot, monkeypatch):
     assert len(asked) == 2 and file_labels(ui) == {'other': ['groom']}
     editing.item('other').delete()
     # A category can still be added
-    assert ui.categories == [] and editing.add_btn.isVisible() and not ui.no_labels.isVisible()
+    assert ui.project.categories == [] and editing.add_btn.isVisible()
+    assert not ui.no_labels.isVisible()
     editing.add_btn.click()
     type_name(ui, qtbot, 'new')
     assert file_labels(ui) == {'new': []}
@@ -446,7 +447,7 @@ def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
     errors.clear()
 
     def content():
-        return json.loads(Path(ui.c_path).read_text())
+        return json.loads(Path(ui.project.path).read_text())
     before = content()
     # Nothing is saved without a valid table that matches some of the names
     for text, expected in [('', 'no "string" line'), ('string XX_YY\nx XX', '0 of the 3 names')]:
@@ -466,14 +467,14 @@ def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
     assert after['name_pattern']['string'] == 'DDDDDDDD_SS_TT_AAAA'
     console = ui.console.toPlainText()
     assert 'was not found in 1 of the 3 names' in console and '- other' in console
-    assert len(crud.list_versions(ui.c_path)) == 1
+    assert len(crud.list_versions(ui.project.path)) == 1
     # Can be changed. Fields that are not used anymore are removed
     initial, *_ = use_names_dialog(ui, monkeypatch, 'string DDDDDDDD_BB\ndate DDDDDDDD\nbox BB')
     assert initial == NAMES_TABLE
     first = content()['segments'][0]
     assert first['box'] == '02' and 'trial' not in first and first['subject'] == ''
-    ui.open_file(str(ui.c_path))
-    assert ui._vb.name_pattern == {'string': 'DDDDDDDD_BB', 'date': 'DDDDDDDD', 'box': 'BB'}
+    ui.open_file(str(ui.project.path))
+    assert ui.project.vb.name_pattern == {'string': 'DDDDDDDD_BB', 'date': 'DDDDDDDD', 'box': 'BB'}
     assert errors == [] or all('not' in str(e) for e in errors)  # Missing videos
 
 
@@ -520,7 +521,7 @@ def test_name_to_fill(ui, segment, write_json):
     # Until there is one in the file
     ui.apply_names(NamePattern.from_text('string DDDDDDDD_*\nday DDDDDDDD'))
     assert ui.names_text() == 'string\tDDDDDDDD_*\nday\tDDDDDDDD'
-    first = json.loads(Path(ui.c_path).read_text())['segments'][0]
+    first = json.loads(Path(ui.project.path).read_text())['segments'][0]
     # Not after the annotations, where it would seem to be a part of them
     assert first['day'] == '20211213' and list(first)[-1] == 'annotations'
 
@@ -554,7 +555,7 @@ def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):
     for name in ('m1_s01', 'm2_s01'):
         make_video(folder / f'{name}.avi', 0)
     ui.set_categories([Category(name='move', labels=['walk'])])
-    path = write_annotation_file(read_snippets(folder, n_cameras=1), ui.categories,
+    path = write_annotation_file(read_snippets(folder, n_cameras=1), ui.project.categories,
                                  tmp_path / 'a.json')
     ui.open_file(str(path))
     use_names_dialog(ui, monkeypatch, 'string A+_sSS\nsubject A\nsession SS')
@@ -563,7 +564,7 @@ def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):
     Box = QtWidgets.QMessageBox
     monkeypatch.setattr(Box, 'question', lambda *args: Box.Yes)  # There is a single camera
     choose_folder(ui, monkeypatch, folder, None)
-    segments = {seg.uid: (seg.subject, seg.session) for seg in ui._vb.segments}
+    segments = {seg.uid: (seg.subject, seg.session) for seg in ui.project.vb.segments}
     assert segments == {'m1_s01': ('m1', '01'), 'm2_s01': ('m2', '01'),
                         'mouse3_s02': ('mouse3', '02'), 'wrong': ('', '')}
     assert 'was not found in 1 of the 2 names' in ui.console.toPlainText()
@@ -578,7 +579,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     item, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
     item.delete_btn.click()
     assert '"move - walk"' in asked[0] and 'annotations of 2 snippets' in asked[0]
-    assert ticked(ui) == ['move - walk', 'move - run'] and crud.list_versions(ui.c_path) == []
+    assert ticked(ui) == ['move - walk', 'move - run'] and crud.list_versions(ui.project.path) == []
     use_editor(ui, monkeypatch, 'move', 'walk')[0].delete_btn.click()
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
@@ -591,7 +592,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     item.delete_btn.click()
     assert 'the category "other" and its 1 labels' in asked[0] and '2 snippets' in asked[0]
     assert file_labels(ui) == {'move': ['run']} and list(ui.panel.groups) == ['move']
-    version = json.loads(crud.list_versions(ui.c_path)[-1].read_text())
+    version = json.loads(crud.list_versions(ui.project.path)[-1].read_text())
     assert version['segments'][0]['annotations'][-1]['labels'] == ['other - groom']
     # Without any labels left
     use_editor(ui, monkeypatch, 'move')[0].delete_btn.click()
@@ -690,7 +691,7 @@ def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json,
     assert not filtered() and scroll(ui) == 'ba'
     ui.user_cb.setEditText('me')
     use_filter(ui, monkeypatch, ['move - stroll'])
-    ui.open_file(str(ui.c_path))
+    ui.open_file(str(ui.project.path))
     assert not filtered() and scroll(ui) == 'ba'
 
 
@@ -759,8 +760,8 @@ def test_file_modified_by_someone_else(ui, segment, write_json, errors):
     click(ui, 'run')
     # Both are kept
     assert Path(source).read_text() == other
-    assert ui.c_path.name == f'base_{ui._now}.json' and len(errors) == 1
-    assert ui.path_le.text() == str(ui.c_path)
+    assert ui.project.path.name == f'base_{ui.project.date}.json' and len(errors) == 1
+    assert ui.path_le.text() == str(ui.project.path)
     click(ui, 'groom')
     assert saved(ui) == [('me', ['move - walk', 'move - run', 'other - groom'])]
     assert len(errors) == 1
@@ -796,7 +797,7 @@ def test_failed_save(ui, segment, write_json, monkeypatch, errors):
     assert not ui.close()
     other = write_json({'segments': [segment('c')]}, 'other.json')
     ui.open_file(other)
-    assert ui.c_seg.uid == 'a' and ui._unsaved and answers == []
+    assert ui.c_seg.uid == 'a' and ui.project.unsaved and answers == []
     # Saved as soon as it is possible again
     monkeypatch.setattr(crud, 'save_json', save)
     ui.next_seg()
@@ -808,10 +809,10 @@ def test_failed_save(ui, segment, write_json, monkeypatch, errors):
     assert len(errors) == 3
     answers.append(Box.Yes)
     ui.open_file('missing.json')  # Then nothing is lost yet
-    assert ui._unsaved and len(errors) == 4
+    assert ui.project.unsaved and len(errors) == 4
     answers.append(Box.Yes)
     ui.open_file(other)
-    assert ui.c_seg.uid == 'c' and not ui._unsaved and not ui.unsaved_lbl.isVisible()
+    assert ui.c_seg.uid == 'c' and not ui.project.unsaved and not ui.unsaved_lbl.isVisible()
     assert 'groom' not in Path(source).read_text().split('segments')[1]
 
 
@@ -918,7 +919,7 @@ def test_clicking_just_after_typing_the_user_name(ui, qtbot, segment, write_json
     def type_marie_on(uid):
         ui.user_cb.setEditText('me')
         ui.user_confirmed()
-        ui.seg_ix = [seg.uid for seg in ui.order.segments].index(uid)
+        ui.seg_ix = [seg.uid for seg in ui.project.order.segments].index(uid)
         ui.user_cb.setFocus()
         ui.user_cb.lineEdit().selectAll()
         qtbot.keyClicks(ui.user_cb.lineEdit(), 'marie')
@@ -1019,7 +1020,7 @@ def test_all_the_cameras(ui, qtbot, segment, write_json, videos):
     assert tabs.currentIndex() == 1 and ui.video_reader.camera == 1
     # Kept when opening a file
     tabs.setCurrentWidget(mosaic)
-    ui.open_file(str(ui.c_path))
+    ui.open_file(str(ui.project.path))
     assert ui.video_tabs.shows_all() and None not in shown()
     ui.close_file()
     assert tabs.count() == 0
@@ -1393,7 +1394,7 @@ def test_recent_files(ui, segment, write_json, tmp_path, monkeypatch, errors):
     assert names() == ['b, é & c.json', 'a.json']
     assert shown()[0].text().startswith('&1')
     shown()[0].trigger()
-    assert ui.c_path == Path(paths[1]) and names() == ['d.json', 'a.json']
+    assert ui.project.path == Path(paths[1]) and names() == ['d.json', 'a.json']
     # Files that can not be opened are not added
     ui.open_file(str(tmp_path / 'missing.json'))
     assert len(errors) == 1 and names() == ['d.json', 'a.json']
@@ -1405,7 +1406,7 @@ def test_recent_files(ui, segment, write_json, tmp_path, monkeypatch, errors):
     shown()[0].trigger()
     assert names() == ['d.json', 'a.json']
     shown()[0].trigger()
-    assert names() == ['a.json'] and ui.c_path == Path(paths[1]) and answers == []
+    assert names() == ['a.json'] and ui.project.path == Path(paths[1]) and answers == []
     for ix in range(12):
         ui.open_file(write_json(content, f'{ix}.json'))
     assert names() == [f'{ix}.json' for ix in range(10, 1, -1)]
@@ -1445,7 +1446,7 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     ui.export_counts_action.trigger()
     counts = {row[0]: row[1] for row in openpyxl.load_workbook(tmp_path / 'b.xlsx').active.values}
     assert counts['move - run'] == 1 and counts[walk] == 0
-    stem = ui.c_path.stem
+    stem = ui.project.path.stem
     assert proposed[1:] == [f'{stem}_me_annotations.xlsx', f'{stem}_me_counts.xlsx',
                             f'{stem}_you_x_counts.xlsx']
     # Not possible to write there
@@ -1483,15 +1484,15 @@ def test_seen(ui, segment, write_json):
         ui._seen_timer.timeout.emit()
 
     def seen(user='me'):
-        segments = json.loads(Path(ui.c_path).read_text())['segments']
+        segments = json.loads(Path(ui.project.path).read_text())['segments']
         return [seg['uid'] for seg in segments for an in seg['annotations']
                 if an['user'] == user and an.get('seen')]
     first = ui.c_seg.uid
     assert count.text() == '0 / 3' and labeled.text() == '0 / 3'
     # Only looking at the file does not modify it
-    before = ui.c_path.read_text()
+    before = ui.project.path.read_text()
     wait()
-    assert ui.c_path.read_text() == before and count.text() == '0 / 3'
+    assert ui.project.path.read_text() == before and count.text() == '0 / 3'
     ui.next_seg()
     assert seen() == [first] and count.text() == '1 / 3'
     # Not if it is only displayed for an instant
@@ -1512,7 +1513,7 @@ def test_seen(ui, segment, write_json):
     ui.user_entered()
     assert seen('yo') == [] and count.text() == '0 / 3'
     assert seen('you') == []  # Maybe only to look at the labels of this user
-    path, uid = ui.c_path, ui.c_seg.uid
+    path, uid = ui.project.path, ui.c_seg.uid
     ui.next_seg()
     assert seen('you') == [uid]
     wait()  # At once from now on
@@ -1528,7 +1529,7 @@ def test_not_seen(ui, segment, write_json, tmp_path):
     "By mistake"
     def wait_and_read():
         ui._seen_timer.timeout.emit()
-        return [an for seg in json.loads(Path(ui.c_path).read_text())['segments']
+        return [an for seg in json.loads(Path(ui.project.path).read_text())['segments']
                 for an in seg['annotations'] if an.get('seen')]
     # No user
     ui.user_cb.setEditText('')
@@ -1552,8 +1553,8 @@ def test_filter_seen_without_label(qtbot, ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
     click(ui, 'walk')
     click(ui, 'walk')
-    dialog = FilterDialog(ui.categories, lambda f: len(crud.filter_segments(
-        ui._vb, ui.categories, 'me', f)))
+    dialog = FilterDialog(ui.project.categories, lambda f: len(crud.filter_segments(
+        ui.project.vb, ui.project.categories, 'me', f)))
     qtbot.addWidget(dialog)
     dialog.not_seen_cb.click()
     dialog.no_label_cb.click()
@@ -1650,7 +1651,8 @@ def test_frame_shortcuts(qtbot, ui, segment, write_json):
 
 
 def test_starting_a_project(ui, import_labels, tmp_path, monkeypatch, errors):
-    assert ui.categories == [] and ui.no_labels.isVisible() and not ui._panel_area.isVisible()
+    assert ui.project.categories == [] and ui.no_labels.isVisible()
+    assert not ui._panel_area.isVisible()
     for action in [ui.new_action, ui.edit_labels_action, ui.update_action, ui.restore_action]:
         assert not action.isEnabled()
     folder = tmp_path / 'any name'
@@ -1692,13 +1694,13 @@ def test_typing_the_labels(ui, qtbot, tmp_path, monkeypatch, errors):
     assert panel.text_edit.toPlainText() == 'move\n- walk\n- run\nother\n- groom\n- '
     assert panel.message_lbl.text() == 'Categories: 2, labels: 3'
     panel.use_btn.click()
-    assert {c.name: c.labels for c in ui.categories} == LABELS and not panel.isVisible()
+    assert {c.name: c.labels for c in ui.project.categories} == LABELS and not panel.isVisible()
     assert ui.new_action.isEnabled() and 'Labels defined: 3 labels' in ui.console.toPlainText()
     folder = tmp_path / 'snippets'
     folder.mkdir()
     make_video(folder / 'a_1.avi', 0)
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
-    assert file_labels(ui) == LABELS and not ui._labels_only_here and errors == []
+    assert file_labels(ui) == LABELS and not ui.project.labels_only_here and errors == []
 
 
 def test_editing_the_typed_text(qtbot):
@@ -1730,14 +1732,14 @@ def test_typed_labels_are_not_lost(ui, qtbot, segment, write_json, monkeypatch):
     for leave in (ui.open_action.trigger, ui.close, lambda: ui.open_recent(source)):
         answers.append(Box.No)
         leave()
-        assert ui.isVisible() and ui.c_path is None and ui.no_labels.use_btn.isEnabled()
+        assert ui.isVisible() and ui.project.path is None and ui.no_labels.use_btn.isEnabled()
     ui.no_labels.use_btn.click()
     answers.append(Box.No)
     ui.close()
-    assert ui.isVisible() and ui.categories[0].name == 'new' and len(asked) == 4
+    assert ui.isVisible() and ui.project.categories[0].name == 'new' and len(asked) == 4
     answers.append(Box.Yes)
     ui.open_action.trigger()
-    assert ui.c_path == Path(source) and list(ui.panel.groups) == ['move', 'other']
+    assert ui.project.path == Path(source) and list(ui.panel.groups) == ['move', 'other']
     # Saved with the file
     ui.close()
     assert not ui.isVisible() and len(asked) == 5 and answers == []
@@ -1754,7 +1756,7 @@ def test_labels_come_from_the_file(ui, import_labels, segment, write_json):
     assert ui.no_labels.isVisible() and not ui.new_action.isEnabled()
     assert 'This file has no labels' in ui.console.toPlainText()
     import_labels()
-    assert ui.c_path.name == 'old.json' and file_labels(ui) == LABELS
+    assert ui.project.path.name == 'old.json' and file_labels(ui) == LABELS
 
 
 def test_importing_labels_before_opening_a_previous_file(ui, import_labels, segment, write_json):
@@ -1772,10 +1774,10 @@ def test_importing_labels_with_an_open_file(ui, import_labels, segment, write_js
     ui.open_file(source)
     monkeypatch.setattr(ui, 'confirm_new_project', lambda: False)
     import_labels({'new': ['x']})
-    assert list(ui.panel.groups) == ['move', 'other'] and ui.c_path == Path(source)
+    assert list(ui.panel.groups) == ['move', 'other'] and ui.project.path == Path(source)
     monkeypatch.setattr(ui, 'confirm_new_project', lambda: True)
     import_labels({'new': ['x']})
-    assert ui.c_seg is None and ui.c_path is None and ui.path_le.text() == ''
+    assert ui.c_seg is None and ui.project.path is None and ui.path_le.text() == ''
     assert ui.video_tabs.tabs.count() == 0 and ui.stats.c_count_lbl.text() == ''
     assert list(ui.panel.groups) == ['new'] and not ui.panel.isEnabled()
     assert ui.new_action.isEnabled() and not ui.restore_action.isEnabled()
@@ -1798,7 +1800,7 @@ def test_confirm_new_project(ui, segment, write_json, monkeypatch, button, expec
 def test_importing_invalid_labels(ui, import_labels, errors):
     import_labels({'a': ['x', 'x']})
     assert len(errors) == 1 and 'twice' in str(errors[0][1])
-    assert ui.categories == [] and ui.no_labels.isVisible()
+    assert ui.project.categories == [] and ui.no_labels.isVisible()
 
 
 def test_different_numbers_of_frames(ui, import_labels, tmp_path, monkeypatch, errors):
@@ -1835,7 +1837,7 @@ def test_annotations_of_previous_versions(ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a', old), segment('b', old)]}))
     # Displayed, without any modification
     assert ticked(ui) == ['move - walk']
-    assert annotations(ui) == old and crud.list_versions(ui.c_path) == []
+    assert annotations(ui) == old and crud.list_versions(ui.project.path) == []
     # The whole file is completed when it is saved
     click(ui, 'walk')
     assert saved(ui) == [('me', ['unknown']), ('you', ['other - groom'])]
@@ -1931,7 +1933,7 @@ def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, '')  # Cancelled
     assert ui.c_seg is None
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new')
-    assert ui.c_path == tmp_path / 'new.json' and ui.video_reader.playing
+    assert ui.project.path == tmp_path / 'new.json' and ui.video_reader.playing
     assert ui.video_tabs.tabs.count() == 3
     # The names are not read until the user describes them
     assert (ui.c_seg.subject, ui.c_seg.date, ui.c_seg.session) == ('', '', '')
@@ -1940,10 +1942,10 @@ def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
     # Replacing the file: the annotations are in the history
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     assert ui.c_seg.annotations == [] and len(errors) == 1
-    assert 'move - walk' in crud.list_versions(ui.c_path)[-1].read_text()
+    assert 'move - walk' in crud.list_versions(ui.project.path)[-1].read_text()
     # Another reading of the names
     choose_folder(ui, monkeypatch, folder, tmp_path / 'other.json', guess=-1)
-    assert len(ui._vb.segments) == 2 and ui.video_tabs.tabs.count() == 1
+    assert len(ui.project.vb.segments) == 2 and ui.video_tabs.tabs.count() == 1
 
 
 def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
@@ -1956,7 +1958,7 @@ def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     click(ui, 'walk')
     choose_folder(ui, monkeypatch, folder, None)
-    assert len(crud.list_versions(ui.c_path)) == 1  # Nothing new
+    assert len(crud.list_versions(ui.project.path)) == 1  # Nothing new
     text = ui.console.toPlainText()
     assert text.count('Number of cameras guessed from the names: 2') == 2  # Once per function
     assert 'New snippets: 0' in text
@@ -1964,13 +1966,13 @@ def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
         for camera in range(2):
             make_video(folder / f'{snippet}-cam_{camera}.avi', camera)
     choose_folder(ui, monkeypatch, folder, None)
-    assert len(crud.list_versions(ui.c_path)) == 2
+    assert len(crud.list_versions(ui.project.path)) == 2
     assert ui.c_seg.uid == 'a-cam_' and ticked(ui) == ['move - walk']
     assert ui.stats.c_count_lbl.text() == '1 / 3'
     ui.next_seg()
     assert ui.c_seg.uid == 'b-cam_'
     click(ui, 'run')
-    content = json.loads(ui.c_path.read_text())['segments']
+    content = json.loads(ui.project.path.read_text())['segments']
     assert [(s['uid'], len(s['annotations'])) for s in content] == [
         ('a-cam_', 1), ('b-cam_', 1), ('c-cam_', 0)]
     assert errors == []
@@ -1992,14 +1994,14 @@ def test_update_while_the_file_can_not_be_saved(ui, import_labels, tmp_path, mon
     monkeypatch.setattr(crud, 'save_json', fail)
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: ui.user_entered())
     choose_folder(ui, monkeypatch, folder, None, guess=-1)
-    assert sorted(seg.uid for seg in ui.order.segments) == ['a', 'b', 'c']
+    assert sorted(seg.uid for seg in ui.project.order.segments) == ['a', 'b', 'c']
 
 
 def test_filter_while_the_file_can_not_be_saved(ui, segment, write_json, monkeypatch):
     "The current snippet does not match: what happens during the window with the error?"
     walk = [('me', 'd', ['move - walk'])]
     ui.open_file(write_json({'segments': [segment('a', walk), segment('b'), segment('c')]}))
-    ui.seg_ix = [seg.uid for seg in ui.order.segments].index('c')
+    ui.seg_ix = [seg.uid for seg in ui.project.order.segments].index('c')
     displayed = []
 
     def fail(*args):
@@ -2007,7 +2009,7 @@ def test_filter_while_the_file_can_not_be_saved(ui, segment, write_json, monkeyp
     monkeypatch.setattr(crud, 'save_json', fail)
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical',
                         lambda *args: displayed.append((ui.c_seg.uid, ui._seen_timer.isActive())))
-    ui._unsaved = True
+    ui.project.unsaved = True
     ui.apply_filter(LabelFilter(all_of=('move - walk',)))
     assert displayed == [('a', False)]
     assert ui.c_seg.uid == 'a' and ui.stats.c_viewing_lbl.text() == 'a'
@@ -2024,13 +2026,13 @@ def test_restore(ui, segment, write_json, monkeypatch, errors):
     ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])]),
                                           segment('b')]}))
     ui.next_seg()
-    source = ui.c_path
+    source = ui.project.path
     ui.restore_action.trigger()
     assert proposed == [] and 'has no previous version' in ui.console.toPlainText()
     click(ui, 'walk')
     click(ui, 'run')
     ui.restore_action.trigger()
-    assert ui.c_path == source and ticked(ui) == ['move - walk']
+    assert ui.project.path == source and ticked(ui) == ['move - walk']
     assert saved(ui) == [('me', ['move - walk'])]
     assert len(proposed[0]) == 1 and proposed[0][0].endswith(': 1 / 2 snippets seen')
     ui.restore_action.trigger()  # Cancel
@@ -2061,7 +2063,7 @@ def test_folder_with_a_single_camera(ui, import_labels, tmp_path, monkeypatch, e
     ui.new_action.trigger()
     assert ui.c_seg is None and 'do not have a common pattern' in ui.console.toPlainText()
     choose_folder(ui, monkeypatch, folder, tmp_path / 'a.json')
-    assert len(ui._vb.segments) == 3 and errors == []
+    assert len(ui.project.vb.segments) == 3 and errors == []
 
 
 def test_folder_with_a_missing_video(ui, import_labels, tmp_path, monkeypatch, errors):
@@ -2115,15 +2117,16 @@ def test_table_with_the_camera(ui, import_labels, tmp_path, monkeypatch, errors)
     monkeypatch.setattr(SnippetsDialog, 'exec', lambda dialog: (
         dialog.uses_table() and dialog.name_table.text() == table and dialog.ok_btn.isEnabled()))
     ui.update_action.trigger()
-    assert [(seg.uid, seg.subject) for seg in ui._vb.segments[4:]] == [('m3_cam_trial1', 'm3')]
+    assert [(seg.uid, seg.subject) for seg in ui.project.vb.segments[4:]] == [
+        ('m3_cam_trial1', 'm3')]
     # With another table, all the snippets are read again. The snippets are the same
     choose_folder(ui, monkeypatch, folder, None, guess='string A+_*C_\ncamera C\nmouse A')
-    assert [seg.__pydantic_extra__ for seg in ui._vb.segments] == [
+    assert [seg.__pydantic_extra__ for seg in ui.project.vb.segments] == [
         {'mouse': m} for m in ('m1', 'm1', 'm2', 'm2', 'm3')]
     # The names of the tabs are updated without losing the images
     ui.apply_names(NamePattern.from_text('string *_D+_trialT\ncamera D\ntrial T'))
     assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['cam1', 'cam2', 'All cameras']
-    assert ui._vb.segments[4].uid == 'm3_cam_trial1' and errors == []
+    assert ui.project.vb.segments[4].uid == 'm3_cam_trial1' and errors == []
 
 
 def test_console_colors(ui):
@@ -2205,7 +2208,7 @@ def use_shortcuts(ui, monkeypatch, qtbot, keys, save=True):
 
 
 def file_shortcuts(ui, user='me'):
-    return json.loads(ui.c_path.read_text())['shortcuts'][user]
+    return json.loads(ui.project.path.read_text())['shortcuts'][user]
 
 
 def label_text(ui, category, label):
@@ -2219,7 +2222,7 @@ def test_shortcuts(ui, qtbot, segment, write_json, monkeypatch):
     ui.activateWindow()
     qtbot.waitUntil(ui.isActiveWindow)
     use_shortcuts(ui, monkeypatch, qtbot, [(walk, Qt.Key_W)], save=False)
-    assert label_text(ui, 'move', 'walk') == 'walk' and crud.list_versions(ui.c_path) == []
+    assert label_text(ui, 'move', 'walk') == 'walk' and crud.list_versions(ui.project.path) == []
     use_shortcuts(ui, monkeypatch, qtbot, [
         (walk, Qt.Key_W), (run, (Qt.Key_W, Qt.ShiftModifier)), (groom, Qt.Key_5)])
     assert file_shortcuts(ui) == {walk: 'W', run: 'Shift+W', groom: '5'}
@@ -2300,14 +2303,14 @@ def test_shortcut_dialog(ui, qtbot, segment, write_json, monkeypatch):
     for answer, expected in [(Box.No, {walk: 'W'}), (Box.Yes, {run: 'W'})]:
         monkeypatch.setattr(Box, 'warning', lambda *args, a=answer: asked.append(args[2]) or a)
         use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W)])
-        assert ui._vb.shortcuts == {'me': expected}
+        assert ui.project.vb.shortcuts == {'me': expected}
     assert f'"W" is already the shortcut of "{walk}"' in asked[0]
     # No question for the label itself, or if the key is free
     use_shortcuts(ui, monkeypatch, qtbot, [(run, Qt.Key_W), (run, Qt.Key_R), (walk, Qt.Key_W),
                                            (groom, Qt.Key_G), (groom, Qt.Key_Delete)])
     assert len(asked) == 2 and file_shortcuts(ui) == {run: 'R', walk: 'W'}
 
-    dialog = ShortcutDialog(ui.categories, {walk: 'W', groom: 'G'})
+    dialog = ShortcutDialog(ui.project.categories, {walk: 'W', groom: 'G'})
     qtbot.addWidget(dialog)
     assert dialog.labels[walk].text() == '[W]  walk' and not dialog.remove_btn.isEnabled()
     dialog.labels[walk].click()
@@ -2331,7 +2334,7 @@ def test_shortcuts_depend_on_the_user(ui, qtbot, segment, write_json, monkeypatc
     assert file_shortcuts(ui) == {'new - run': 'W'}
     assert file_shortcuts(ui, 'you') == {'new - walk': 'W'}
     use_shortcuts(ui, monkeypatch, qtbot, [('new - walk', Qt.Key_Delete)])
-    assert json.loads(ui.c_path.read_text())['shortcuts'] == {'me': {'new - run': 'W'}}
+    assert json.loads(ui.project.path.read_text())['shortcuts'] == {'me': {'new - run': 'W'}}
     ui.user_cb.setEditText('')
     ui.shortcuts_action.trigger()
     assert len(errors) == 1 and errors[0][0] == 'No user name'
@@ -2370,7 +2373,7 @@ def test_list_of_users(ui, qtbot, segment, write_json):
 def test_the_user_is_empty_at_launch(qtbot, segment, write_json, monkeypatch, errors):
     monkeypatch.setattr(crud.np.random, 'permutation', lambda x: crud.np.asarray(x))
     ui = UI()
-    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w, '_unsaved', False))
+    qtbot.addWidget(ui, before_close_func=lambda w: setattr(w.project, 'unsaved', False))
 
     def highlighted():
         return ui.user_cb.lineEdit().styleSheet() != ''
@@ -2424,8 +2427,8 @@ def test_opening_the_same_file_keeps_the_single_user(ui, segment, write_json):
     ui.user_cb.setEditText('')
     ui.open_file(path)
     assert ui.user == 'marie'
-    ui._vb.set_user_shortcuts('marie', {})
-    ui._unsaved = True
+    ui.project.vb.set_user_shortcuts('marie', {})
+    ui.project.unsaved = True
     ui.save_annotations()
     ui.open_file(path)  # There is no user in the file anymore
     assert ui.user == 'marie'
@@ -2461,7 +2464,7 @@ def test_digits_that_need_shift(qtbot, ui, segment, write_json):
     walk = 'move - walk'
     ui.open_file(write_json({'segments': [segment('a')], 'shortcuts': {'me': {walk: 'Shift+1'}}}))
     assert label_text(ui, 'move', 'walk') == 'walk  [1]'
-    dialog = ShortcutDialog(ui.categories, {})
+    dialog = ShortcutDialog(ui.project.categories, {})
     qtbot.addWidget(dialog)
     dialog.select(walk)
     qtbot.keyClick(dialog, Qt.Key_1, Qt.ShiftModifier)
@@ -2512,3 +2515,29 @@ def test_a_user_is_needed_to_create_a_file(ui, import_labels, tmp_path, monkeypa
     ui.user_cb.setEditText('me')
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
     assert (tmp_path / 'new.json').exists() and len(errors) == 1
+
+
+@pytest.mark.parametrize('conflict', [True, False])
+def test_saving_again_during_the_window_with_the_problem(ui, segment, write_json, monkeypatch,
+                                                         tmp_path, conflict):
+    "The snippet is marked as seen, which also saves the file, while the window is displayed"
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.next_seg()
+
+    def fail(*args):
+        raise OSError('Disk full')
+    if conflict:
+        content = json.loads(ui.project.path.read_text())
+        ui.project.path.write_text(json.dumps({**content, 'notes': 'from someone else'}))
+    else:
+        monkeypatch.setattr(crud, 'save_json', fail)
+    shown = []
+
+    def show(*args):
+        shown.append(args[1])
+        if len(shown) < 4:
+            ui.snippet_seen()
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', show)
+    ui.change_labels(lambda: crud.create_label(ui.project.categories, 'move', 'jump'), ('', ''))
+    assert len(shown) == 1 and ui.c_seg.is_seen_by('me')
+    assert len(list(tmp_path.glob('*.json'))) == 1 + conflict

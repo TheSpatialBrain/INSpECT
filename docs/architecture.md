@@ -25,6 +25,7 @@ flowchart LR
     subgraph core
         crud["crud.py<br>everything that is done<br>with the annotation file"]
         models["models.py<br>content of the<br>annotation file"]
+        project["project.py<br>state of the work,<br>and saving"]
         order["order.py<br>order of the snippets,<br>position and filter"]
         reader["video_reader.py<br>plays the videos"]
         file["video_file.py<br>reads the images"]
@@ -32,8 +33,10 @@ flowchart LR
     end
     controls -- signals --> ui
     editor -- signals --> ui
+    ui --> project
     ui --> crud
-    ui --> order
+    project --> order
+    project --> crud
     ui --> others
     ui --> reader
     order --> crud
@@ -48,6 +51,7 @@ flowchart LR
 | **`core/`** | **Everything that does not display anything** |
 | `models.py` | Content of the annotation file: snippets, annotations, labels |
 | `crud.py` | Reads, saves and modifies this content. History |
+| `project.py` | State of the work: labels, open file, current snippet, changes to save |
 | `order.py` | Order of the snippets, position of the current one, filter |
 | `snippets.py` | Finds the snippets and the cameras in a folder, creates and updates the annotation file |
 | `name_pattern.py` | Reads the date, the subject... in the names of the videos |
@@ -58,7 +62,7 @@ flowchart LR
 | `log.py` | Messages for the console |
 | `about.py` | Version and authors |
 | **`gui/`** | **The interface** |
-| `ui.py` | Main window. Makes the link between everything else |
+| `ui.py` | Main window. Displays the project, and asks it to make the changes |
 | `controls.py` | The other widgets and the dialogs |
 | `label_editor.py` | Edition of the labels in the right panel |
 | **`tests/`** | One file per file of `core`, and `test_ui.py` for the whole interface |
@@ -75,7 +79,7 @@ Some names in the code are different from the ones of the interface:
 | `VideoBase`, `vb` | Content of an annotation file |
 | `uid` | Name of a snippet |
 | full label | `"category - label"`, e.g. `"Locomotion - Walking"`. This is how labels are saved in the annotations. In a `Category`, they are saved without the category |
-| `c_...` | Current: `c_path` is the current file, `c_seg` the current snippet |
+| `c_...` | Current: `c_seg` is the current snippet |
 | `ix` | Index |
 | order | In which the snippets are displayed. It is random, and not the one of the file |
 | version | Previous state of the annotation file, in the history |
@@ -87,19 +91,19 @@ Some names in the code are different from the ones of the interface:
 ### ...you click on a label
 
 1. Qt changes the `LabelButton`, which turns blue. The `LabelPanel` emits the signal `label_toggled` with the full label
-2. `UI.new_annotation` calls `crud.create_annotation` or `crud.remove_annotation`, which modifies the content of the file in memory, for the current user and the snippet on display
-3. `UI.save_annotations` checks that nobody else has modified the file, saves the previous version in the history if this is the first change since the file was opened, and writes the whole file
+2. `UI.new_annotation` calls `Project.set_label`, which modifies the content of the file in memory, for the current user and the snippet on display
+3. `UI.save_annotations` calls `Project.save`, which checks that nobody else has modified the file, saves the previous version in the history if this is the first change since the file was opened, and writes the whole file. The window then displays the errors, if there are any
 4. `UI.update_counts` updates `Seen / Total` and `Labeled / Total`
 
 A keyboard shortcut does the same, by clicking on the button.
 
 ### ...you open an annotation file
 
-`UI.open_file` saves the previous one, and reads the new one with `crud.load_videobase`. If it is not valid, nothing changes. Otherwise, it displays the labels, chooses the order of the snippets and displays the first one.
+`UI.open_file` saves the previous one, and reads the new one with `Project.open`. If it is not valid, nothing changes. Otherwise, it displays the labels, chooses the order of the snippets and displays the first one.
 
 ### ...you change snippet
 
-Everything goes through `UI.seg_ix`: giving it a new value displays the snippet. It is a position in `UI.order`, a `SnippetOrder`, which is the list of the snippets that can be displayed: the first ones are those that the user has not seen, and it is shorter if there is a filter. `UI.display_segment` then opens the videos and plays them.
+Everything goes through `UI.seg_ix`: giving it a new value displays the snippet. It is a position in `Project.order`, a `SnippetOrder`, which is the list of the snippets that can be displayed: the first ones are those that the user has not seen, and it is shorter if there is a filter. `UI.display_segment` then opens the videos and plays them.
 
 After one second, `UI.snippet_seen` marks the snippet as seen, if the user has already done something with this file.
 
@@ -111,18 +115,19 @@ A timer of the `VideoReader` goes to the next frame. It asks the `VideoFile` of 
 
 ### ...you edit the labels
 
-The `LabelEditor` only emits signals, such as `rename_label`. `UI.connect_label_editor` connects them to the functions of `crud.py`, through `UI.change_labels`, which saves the file and updates the interface.
+The `LabelEditor` only emits signals, such as `rename_label`. `UI.connect_label_editor` connects them to the functions of `crud.py`, through `UI.change_labels`, which makes the change with `Project.change_labels`, saves the file and updates the interface.
 
 ## Rules to follow
 
 These rules prevent losing or mixing up annotations. Most of them were bugs at some point.
 
 * **An annotation always goes to the snippet on display.** The snippet must not change when the user does something else, such as clicking elsewhere
-* **Never replace a file without being able to go back**: use `crud.save_json`, which writes a temporary file first, and `crud.save_version` before important changes
-* **Never replace the work of someone else**: `UI.save_annotations` compares the file with its state when it was last read or saved
+* **Never replace a file without being able to go back**: use `crud.save_json`, which writes a temporary file first, and `Project.mark_changed(new_version=True)` for important changes
+* **Never replace the work of someone else**: `Project.save` compares the file with its state when it was last read or saved
 * **Only looking does not modify the file**
 * **Finish changing the data before displaying a window.** While a message is on the screen, the rest of the interface still works: a timer can save the file, or the user field can lose the focus and change the order of the snippets
 * **Rename labels everywhere**: annotations and shortcuts, for all the users. Use the functions of `crud.py`
+* **Do not open windows from `core`**: a `Project` returns what happened or raises an error, and the window tells the user once everything is up to date
 * **Do not modify the videos**
 * **Accept the files of the first versions.** They have no list of labels, and their annotations have no category: see `crud.missing_categories`
 
@@ -150,6 +155,5 @@ About the code:
 ## Known limits
 
 * The whole file is written at each click. This is not noticeable with 1,000 snippets, but takes about 0.2 s with 10,000 ones
-* The `UI` class does many things: the open file and the way it is saved could be separated from the window, as it is already the case for the order of the snippets, in `core/order.py`
 * The annotations of all the users are in the same file, so two people can not work on it at the same time
 * There is no function to cancel the last action, except restoring a previous version
