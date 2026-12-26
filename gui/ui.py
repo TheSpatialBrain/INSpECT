@@ -64,6 +64,8 @@ class UI(QtWidgets.QMainWindow):
         self._seen_timer.timeout.connect(self.snippet_seen)
         self._was_displayed = False  # Long enough, but the user was not certain
         self._is_active = False  # The user has done something with the current file
+        self._warned_by_press = False  # No more snippets: the click which follows does nothing
+        self._held_arrow = 0  # Pressed when there are no more snippets: -1 left, 1 right
         self._order_user = ''  # User for whom the order was made
         self._filter: Optional[crud.LabelFilter] = None
         self._now = ''  # Identifies the annotation session, set when opening a file
@@ -136,8 +138,10 @@ class UI(QtWidgets.QMainWindow):
         self.names_panel.applied.connect(self.apply_names)
         self.names_panel.show_all.connect(self.read_names)
         self.nav = ctrl.Navigator(self)
-        self.nav.previous.connect(self.prev_seg)
-        self.nav.next.connect(self.next_seg)
+        self.nav.previous.connect(partial(self.nav_clicked, -1))
+        self.nav.next.connect(partial(self.nav_clicked, 1))
+        self.nav.pressed.connect(self.nav_pressed)
+        self.nav.released.connect(self.video_tabs.edge.release)
         right_lyt.addWidget(self.no_labels, 1)
         right_lyt.addWidget(self._panel_area, 1)
         right_lyt.addWidget(self.names_panel)
@@ -160,8 +164,8 @@ class UI(QtWidgets.QMainWindow):
         self.player.next.connect(self.video_reader.next_frame)
         self.player.speed_adjusted.connect(self.video_reader.change_speed)
         # Shortcuts
-        QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Right), self, self.next_seg)
-        QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, self.prev_seg)
+        QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Right), self, partial(self.arrow_pressed, 1))
+        QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Left), self, partial(self.arrow_pressed, -1))
         play_shortcut = QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, self.player.toggle)
         play_shortcut.setAutoRepeat(False)  # If the key is held down
         # Cmd on macOS
@@ -278,6 +282,7 @@ class UI(QtWidgets.QMainWindow):
         if not self.save_annotations() and not self.confirm_close():
             event.ignore()
             return
+        self.release_arrow()
         self.video_reader.close()
         self.console.disconnect_logger()
         super().closeEvent(event)
@@ -320,25 +325,74 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def prev_seg(self):
         self.move_seg(-1)
+        self.video_tabs.edge.release()
 
     @Slot()
     def next_seg(self):
         self.move_seg(1)
+        self.video_tabs.edge.release()
 
-    def move_seg(self, step: int):
-        if self._vb is None:
+    def can_move(self, step: int) -> bool:
+        return 0 <= self.seg_ix + step < len(self._order)
+
+    @Slot(int)
+    def nav_pressed(self, step: int):
+        "Buttons act when they are released, but the warning is displayed as long as they are held"
+        self._warned_by_press = (self._vb is not None and self.user == self._order_user
+                                 and not self.can_move(step))
+        if self._warned_by_press:
+            self.move_seg(step)
+
+    def nav_clicked(self, step: int):
+        if not self._warned_by_press:
+            self.move_seg(step)
+            self.video_tabs.edge.release()
+        self._warned_by_press = False
+
+    def arrow_pressed(self, step: int):
+        "Also called repeatedly while the key is held down: there is a single warning"
+        if self._held_arrow == step:
             return
+        self.release_arrow()
+        if self.move_seg(step):
+            return
+        self._held_arrow = step
+        # Only during this time, as all the events of the application go through the filter
+        QtWidgets.QApplication.instance().installEventFilter(self)
+
+    def release_arrow(self):
+        if self._held_arrow != 0:
+            self._held_arrow = 0
+            QtWidgets.QApplication.instance().removeEventFilter(self)
+            self.video_tabs.edge.release()
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.KeyRelease:
+            key = Qt.Key_Right if self._held_arrow > 0 else Qt.Key_Left
+            if event.key() == key and not event.isAutoRepeat():
+                self.release_arrow()
+        elif event.type() == QtCore.QEvent.WindowDeactivate:
+            self.release_arrow()  # The key will be released in another window
+        return False
+
+    def move_seg(self, step: int) -> bool:
+        "Return False, with a warning, if there are no more snippets in this direction"
+        if self._vb is None:
+            return True
         self._is_active = True
         if self._was_displayed and self.user:
             self.mark_seen()
         if self.order_for_user():
-            return
-        if 0 <= self.seg_ix + step < len(self._order):
+            return True
+        if self.can_move(step):
             self.seg_ix += step
-            return
+            self.video_tabs.edge.hide()
+            return True
         which, other = ('last', 'next') if step > 0 else ('first', 'previous')
         filtered = ' that matches the filter' if self._filter is not None else ''
         log.warning(f'This is the {which} snippet{filtered}: there is no {other} one')
+        self.video_tabs.warn_edge(step)
+        return False
 
     @Slot()
     def choose_file(self):

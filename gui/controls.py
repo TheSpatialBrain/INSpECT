@@ -244,6 +244,52 @@ class Mosaic(QtWidgets.QWidget):
                 self.camera_chosen.emit(camera)
 
 
+class EdgeWarning(QtWidgets.QWidget):
+    """
+    Orange strip on one side of the videos: there is no other snippet in this direction.
+
+    It is opaque and next to the edge, so that the colors of the image are not modified, and that
+    the image is not drawn again when it appears.
+    """
+    WIDTH = 24
+    MIN_DURATION = 400  # ms. Otherwise, hardly visible when a key is pressed briefly
+
+    def __init__(self, parent: QtWidgets.QWidget) -> None:
+        super().__init__(parent)
+        self.step = 0  # 1 on the right, after the last snippet. -1 on the left
+        self._is_held = False
+        self._timer = QtCore.QTimer(self, singleShot=True, interval=self.MIN_DURATION)
+        self._timer.timeout.connect(self._hide_if_released)
+        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+        self.setAutoFillBackground(True)
+        palette = self.palette()
+        palette.setColor(QtGui.QPalette.Window, QtGui.QColor('#ff8c00'))
+        self.setPalette(palette)
+        self.hide()
+
+    def warn(self, step: int, area: QtCore.QRect):
+        "Stays until it is released"
+        self.step = step
+        self._is_held = True
+        self.place(area)
+        self.show()
+        self.raise_()
+        self._timer.start()
+
+    def place(self, area: QtCore.QRect):
+        x = area.right() + 1 - self.WIDTH if self.step > 0 else area.left()
+        self.setGeometry(x, area.top(), self.WIDTH, area.height())
+
+    def release(self):
+        self._is_held = False
+        if not self._timer.isActive():
+            self.hide()
+
+    def _hide_if_released(self):
+        if not self._is_held:
+            self.hide()
+
+
 class MultiVid(QtWidgets.QWidget):
     """One tab per camera, then one with all of them if there are several"""
     camera_changed = Signal(int)  # Index of the camera, or ALL_CAMERAS
@@ -259,6 +305,22 @@ class MultiVid(QtWidgets.QWidget):
         self.tabs.currentChanged.connect(self.tab_changed)
         lyt.addWidget(self.tabs)
         self.setMinimumSize(480, 360)
+        self.edge = EdgeWarning(self)
+
+    def video_area(self) -> QtCore.QRect:
+        "Without the tab bar"
+        page = self.tabs.currentWidget()
+        if page is None:
+            return self.rect()
+        return QtCore.QRect(page.mapTo(self, QtCore.QPoint(0, 0)), page.size())
+
+    def warn_edge(self, step: int):
+        self.edge.warn(step, self.video_area())
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.edge.isVisible():
+            self.edge.place(self.video_area())
 
     def shows_all(self) -> bool:
         return self.tabs.count() > 0 and self.tabs.currentWidget() is self.mosaic
@@ -730,6 +792,8 @@ class Console(QtWidgets.QPlainTextEdit):
 class Navigator(QtWidgets.QWidget):
     previous = QtCore.Signal()
     next = QtCore.Signal()
+    pressed = QtCore.Signal(int)  # Before the click. -1 for the previous snippet, 1 for the next
+    released = QtCore.Signal()
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
@@ -740,6 +804,10 @@ class Navigator(QtWidgets.QWidget):
         lyt.addWidget(self.next_btn)
         self.prev_btn.clicked.connect(self._previous_clicked)
         self.next_btn.clicked.connect(self._next_clicked)
+        self.prev_btn.pressed.connect(partial(self.pressed.emit, -1))
+        self.next_btn.pressed.connect(partial(self.pressed.emit, 1))
+        self.prev_btn.released.connect(self.released)
+        self.next_btn.released.connect(self.released)
 
     @Slot()
     def _previous_clicked(self):

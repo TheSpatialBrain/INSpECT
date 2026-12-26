@@ -48,7 +48,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - The snippets and the cameras found in a folder are displayed before using it, with the missing videos. The camera can be anywhere in the names, if they are described with a table.
 - Videos can be zoomed with the mouse wheel, and viewed frame by frame with `Ctrl` + left and right arrow keys.
 - Labels are displayed as names that turn blue when they are selected, instead of check boxes.
-- A warning is displayed when trying to go after the last snippet, or before the first one.
+- A warning is displayed when trying to go after the last snippet, or before the first one: an orange strip on the side of the video, and a message in the console.
 - Annotations can be exported to a spreadsheet, with one row per snippet and one column per label, and warnings if some snippets have not been seen or have no label. The number of snippets with each label, and each combination of labels, can also be exported.
 - Snippets are marked as seen by the current user when they are displayed for one second. The ones without any label are then distinguished from the ones that remain to be annotated, in the counts, the filter and the exports.
 - A single button plays and pauses the video, also with the space bar.
