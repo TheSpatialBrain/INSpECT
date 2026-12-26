@@ -25,6 +25,7 @@ flowchart LR
     subgraph core
         crud["crud.py<br>everything that is done<br>with the annotation file"]
         models["models.py<br>content of the<br>annotation file"]
+        order["order.py<br>order of the snippets,<br>position and filter"]
         reader["video_reader.py<br>plays the videos"]
         file["video_file.py<br>reads the images"]
         others["snippets.py, label_import.py<br>name_pattern.py, export.py"]
@@ -32,8 +33,10 @@ flowchart LR
     controls -- signals --> ui
     editor -- signals --> ui
     ui --> crud
+    ui --> order
     ui --> others
     ui --> reader
+    order --> crud
     crud --> models
     others --> models
     reader --> file
@@ -44,7 +47,8 @@ flowchart LR
 | `main.py` | Launches the program |
 | **`core/`** | **Everything that does not display anything** |
 | `models.py` | Content of the annotation file: snippets, annotations, labels |
-| `crud.py` | Reads, saves and modifies this content. History, order of the snippets, filter |
+| `crud.py` | Reads, saves and modifies this content. History |
+| `order.py` | Order of the snippets, position of the current one, filter |
 | `snippets.py` | Finds the snippets and the cameras in a folder, creates and updates the annotation file |
 | `name_pattern.py` | Reads the date, the subject... in the names of the videos |
 | `label_import.py` | Reads the labels of a text, Word or Writer document |
@@ -95,7 +99,7 @@ A keyboard shortcut does the same, by clicking on the button.
 
 ### ...you change snippet
 
-Everything goes through `UI.seg_ix`: giving it a new value displays the snippet. It is a position in `UI._order`, the list of the snippets that can be displayed: the first ones are those that the user has not seen, and it is shorter if there is a filter. `UI.display_segment` then opens the videos and plays them.
+Everything goes through `UI.seg_ix`: giving it a new value displays the snippet. It is a position in `UI.order`, a `SnippetOrder`, which is the list of the snippets that can be displayed: the first ones are those that the user has not seen, and it is shorter if there is a filter. `UI.display_segment` then opens the videos and plays them.
 
 After one second, `UI.snippet_seen` marks the snippet as seen, if the user has already done something with this file.
 
@@ -146,6 +150,6 @@ About the code:
 ## Known limits
 
 * The whole file is written at each click. This is not noticeable with 1,000 snippets, but takes about 0.2 s with 10,000 ones
-* The `UI` class does many things: the state of the project (user, order, filter, saving) could be separated from the window
+* The `UI` class does many things: the open file and the way it is saved could be separated from the window, as it is already the case for the order of the snippets, in `core/order.py`
 * The annotations of all the users are in the same file, so two people can not work on it at the same time
 * There is no function to cancel the last action, except restoring a previous version

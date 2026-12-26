@@ -918,7 +918,7 @@ def test_clicking_just_after_typing_the_user_name(ui, qtbot, segment, write_json
     def type_marie_on(uid):
         ui.user_cb.setEditText('me')
         ui.user_confirmed()
-        ui.seg_ix = [ui._vb.segments[ix].uid for ix in ui._order].index(uid)
+        ui.seg_ix = [seg.uid for seg in ui.order.segments].index(uid)
         ui.user_cb.setFocus()
         ui.user_cb.lineEdit().selectAll()
         qtbot.keyClicks(ui.user_cb.lineEdit(), 'marie')
@@ -1992,7 +1992,25 @@ def test_update_while_the_file_can_not_be_saved(ui, import_labels, tmp_path, mon
     monkeypatch.setattr(crud, 'save_json', fail)
     monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: ui.user_entered())
     choose_folder(ui, monkeypatch, folder, None, guess=-1)
-    assert sorted(ui._order) == [0, 1, 2]
+    assert sorted(seg.uid for seg in ui.order.segments) == ['a', 'b', 'c']
+
+
+def test_filter_while_the_file_can_not_be_saved(ui, segment, write_json, monkeypatch):
+    "The current snippet does not match: what happens during the window with the error?"
+    walk = [('me', 'd', ['move - walk'])]
+    ui.open_file(write_json({'segments': [segment('a', walk), segment('b'), segment('c')]}))
+    ui.seg_ix = [seg.uid for seg in ui.order.segments].index('c')
+    displayed = []
+
+    def fail(*args):
+        raise OSError('Disk full')
+    monkeypatch.setattr(crud, 'save_json', fail)
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'critical',
+                        lambda *args: displayed.append((ui.c_seg.uid, ui._seen_timer.isActive())))
+    ui._unsaved = True
+    ui.apply_filter(LabelFilter(all_of=('move - walk',)))
+    assert displayed == [('a', False)]
+    assert ui.c_seg.uid == 'a' and ui.stats.c_viewing_lbl.text() == 'a'
 
 
 def test_restore(ui, segment, write_json, monkeypatch, errors):
