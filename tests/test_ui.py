@@ -2480,6 +2480,18 @@ def test_unexpected_errors_are_displayed(ui, capsys):
         show_exception(type(e), e, e.__traceback__)
     assert "Unexpected problem: KeyError: 'oops'" in ui.console.toPlainText()
     assert 'Traceback' in capsys.readouterr().err
+    assert 'in the terminal' in ui.console.toPlainText()
+
+
+def test_unexpected_problem_without_terminal(ui, monkeypatch):
+    "As in the packages on Windows"
+    monkeypatch.setattr(sys, 'stderr', None)
+    try:
+        {}['oops']
+    except KeyError as e:
+        show_exception(type(e), e, e.__traceback__)
+    text = ui.console.toPlainText()
+    assert 'Traceback' in text and "{}['oops']" in text and 'in the terminal' not in text
 
 
 def test_hidden_qt_message(monkeypatch, capfd, qapp):

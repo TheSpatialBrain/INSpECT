@@ -24,9 +24,32 @@ From them, INSpECT creates an **annotation file**. It contains everything: the l
 
 ## Installation
 
-INSpECT works on Windows, macOS and Linux. Commands are typed in a terminal: open `PowerShell` on Windows, or `Terminal` on macOS and Linux.
+INSpECT works on Windows, macOS and Linux. There are two ways to install it:
 
-### 1. Install uv
+* [Download the program](#download-the-program), on Windows and Linux. This is the easiest way
+* [Use the terminal](#use-the-terminal), on any system. Choose it on macOS, to have the last changes, or to modify INSpECT
+
+### Download the program
+
+Download it from the [last release](https://github.com/TheSpatialBrain/INSpECT/releases/latest), in `Assets`. There is nothing else to install.
+
+On **Windows**:
+
+1. Download `INSpECT-...-windows.zip`
+2. Right-click on it and choose `Extract All`. INSpECT does not work from inside the ZIP file
+3. In the folder `INSpECT`, double-click on `INSpECT.exe`. The other files are needed: do not move it out of this folder. You can create a shortcut
+
+The first time, Windows can display `Windows protected your PC`, because the program is not signed. Click on `More info`, then on `Run anyway`. If your institute blocks it, [use the terminal](#use-the-terminal).
+
+On **Linux** (Ubuntu 22.04, or any system from 2022 or later), extract `INSpECT-...-linux.tar.gz`, and launch the file `INSpECT` which is in the folder `INSpECT`.
+
+To update INSpECT, download the new version and replace the folder.
+
+### Use the terminal
+
+Commands are typed in a terminal: open `PowerShell` on Windows, or `Terminal` on macOS and Linux.
+
+#### 1. Install uv
 
 [uv](https://docs.astral.sh/uv/) downloads everything that INSpECT needs, including Python.
 
@@ -54,7 +77,7 @@ On **Linux**, INSpECT also needs a system library. On Debian and Ubuntu:
 sudo apt install libxcb-cursor0
 ```
 
-### 2. Download INSpECT
+#### 2. Download INSpECT
 
 * **Without git**: [download the ZIP file](https://github.com/TheSpatialBrain/INSpECT/archive/refs/heads/main.zip) and extract it. You get a folder called `INSpECT-main`
 * **With git**:
@@ -65,7 +88,7 @@ sudo apt install libxcb-cursor0
 
 Do not keep your own videos and annotation files in this folder, so that you can replace it to [update INSpECT](#updating-inspect).
 
-### 3. Launch INSpECT
+#### 3. Launch INSpECT
 
 In the terminal, go to the folder of INSpECT, the one that contains `main.py`, with `cd` followed by its location. You can also type `cd` and a space, then drag the folder to the terminal. For example:
 
@@ -81,22 +104,22 @@ uv run main.py
 
 The first launch takes longer and needs an internet connection. The next times, only these two commands are needed.
 
-If something does not work, see [Troubleshooting](docs/troubleshooting.md).
-
-### Updating INSpECT
+#### Updating INSpECT
 
 * **Without git**: download the ZIP file again, and replace the folder
 * **With git**: use `git pull` in the folder of INSpECT
 
 Your annotation files can still be opened, see the [changes](CHANGELOG.md).
 
+If something does not work, see [Troubleshooting](docs/troubleshooting.md).
+
 ## Quick start
 
-The folder of INSpECT contains 10 example snippets, filmed by 5 cameras. To try it in a few minutes:
+The folder of INSpECT contains 10 example snippets, filmed by 5 cameras. If you have downloaded the program, they are in another file of the [last release](https://github.com/TheSpatialBrain/INSpECT/releases/latest), `INSpECT-example.zip`, that you have to extract. To try INSpECT in a few minutes:
 
 1. **Launch INSpECT**, and enter your name in `Current user`, at the top of the window
-2. **Choose the labels**: on the right, click on `Import labels from a document` and choose `examples/labels.txt`. You could also type a few labels of your own, then click on `Use these labels`
-3. **Create the annotation file**: in the menu, choose `File` > `New annotation file`, and select the folder `data/snippets`. INSpECT displays what it has found: 10 snippets with 6 videos each, the last one being the plot of a signal. Click on `Use this`, then choose where to save the file. The first snippet is displayed
+2. **Choose the labels**: on the right, click on `Import labels from a document` and choose `labels.txt`, which is in the folder `examples`, or directly in `INSpECT-example`. You could also type a few labels of your own, then click on `Use these labels`
+3. **Create the annotation file**: in the menu, choose `File` > `New annotation file`, and select the folder `snippets`, which is in the folder `data`, or directly in `INSpECT-example`. INSpECT displays what it has found: 10 snippets with 6 videos each, the last one being the plot of a signal. Click on `Use this`, then choose where to save the file. The first snippet is displayed
 4. **Annotate**: click on the labels that describe the snippet. They turn blue. There is no need to save, this is done at each click
 5. **Go to the next snippet** with the right arrow key, or with `Next snippet`
 

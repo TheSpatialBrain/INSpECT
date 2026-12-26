@@ -31,7 +31,26 @@ Comments and descriptions are for someone who reads the code for the first time:
 
 The version is only written in `pyproject.toml`, from which `About INSpECT` reads it. For a release, change it (e.g. `2.1.0`), run `uv lock`, and complete the [changes](../CHANGELOG.md). Between two releases, it can end with `.dev0` (e.g. `2.1.0.dev0`): `About INSpECT` then tells that it is a development version.
 
+When it is merged, [create a release](https://github.com/TheSpatialBrain/INSpECT/releases/new) with a tag which is the same version, e.g. `v2.1.0`. The packages are then made, and added to the release after a few minutes.
+
 To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.
+
+## Making the packages
+
+The packages contain INSpECT, Python and all the dependencies, for the people who do not use the terminal. They are made by [PyInstaller](https://pyinstaller.org), with the settings of `packaging/INSpECT.spec`. GitHub makes them for each release, for Windows and Linux, as described in `.github/workflows/packages.yml`. They are not in the repository.
+
+GitHub also makes them, without publishing them, when a pull request changes the dependencies or the settings, or with the button `Run workflow` of the [Actions](https://github.com/TheSpatialBrain/INSpECT/actions/workflows/packages.yml) tab. They can be downloaded at the bottom of the page of the run, for 14 days and with a GitHub account.
+
+A package only works on the same system as the one on which it is made. To make it on your computer, in the folder `dist`:
+
+```bash
+uv sync --group package
+uv run pyinstaller packaging/INSpECT.spec
+```
+
+`INSpECT-check`, in the same folder, checks that nothing is missing: it uses the main functions of INSpECT with an annotation file, which is modified. GitHub uses it for each package, then removes it.
+
+If a new dependency is added, also complete the list of `packaging/licenses/README.txt`.
 
 ## Documentation
 

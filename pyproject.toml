@@ -15,6 +15,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest", "pytest-qt", "ruff"]
+package = ["pyinstaller>=6.10"]  # See docs/development.md
 
 [tool.uv]
 package = false  # Run from the repository, not installed
