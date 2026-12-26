@@ -1,0 +1,30 @@
+# Development
+
+[← User guide](README.md)
+
+The code is in two folders: `core` reads and writes the files, and `gui` contains the interface. From the folder of INSpECT:
+
+```bash
+uv run pytest
+uv run ruff check .
+```
+
+These commands run the tests and check the code. GitHub also runs them for each pull request, on Linux, Windows and macOS.
+
+To display a message in the console from any function:
+
+```python
+from core.log import log
+
+log.info('10 snippets were found')
+```
+
+## Releasing a version
+
+The version is only written in `pyproject.toml`, from which `About INSpECT` reads it. For a release, remove `.dev0` (e.g. `1.0.0`), run `uv lock`, and complete the [changes](../CHANGELOG.md).
+
+To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.
+
+## Documentation
+
+The guide is in `docs`. When the interface changes, also update the pictures in `docs/images`, and the animation `INSpECT_ui.gif`. A test checks the links, and that all the functions of the menu are in [Menu and keyboard shortcuts](shortcuts.md).

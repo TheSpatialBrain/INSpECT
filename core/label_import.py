@@ -1,7 +1,7 @@
 """
 Read the labels of a project from a text file, a Word (.docx) or a Writer (.odt) document.
 
-The expected structure is described in the "Labels" section of the README.
+The expected structure is described in docs/labels.md.
 """
 import codecs
 import re
