@@ -125,7 +125,7 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 5. Zoom on a part of the video with the mouse wheel, up to ×20: what is under the cursor stays in place. Then drag the image to move it, and double-click to display the whole image again. The zoom is displayed in the corner, and is reset when you change snippet. There is no zoom in `All cameras`: double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
 7. <a name="seen"></a> There is nothing to do if none of the labels describe the snippet. A snippet is marked as **seen** by the current user when it is displayed for one second: it is then distinguished from the ones that remain to be annotated. `Seen / Total` displays your progress, and `Labeled` how many of the snippets that you have seen have labels
-8. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys. A warning is displayed in the [console](#console) when there are no more snippets, or no more snippets that match the [filter](#filter)
+8. Change snippet with the `Previous snippet` and `Next snippet` buttons, or the left and right arrow keys. When there are no more snippets, or no more snippets that match the [filter](#filter), an orange strip appears on the side of the video (on the right after the last one, on the left before the first one) as long as the button or the key is held down, with a warning in the [console](#console)
 
 The limit between the videos and the controls below them can be moved, to change the size of the videos.
 

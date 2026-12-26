@@ -1277,6 +1277,55 @@ def test_no_more_snippets(ui, segment, write_json):
         'This is the last snippet that matches the filter: there is no next one')
 
 
+def test_edge_warning(qtbot, ui, segment, write_json):
+    edge = ui.video_tabs.edge
+    edge._timer.setInterval(50)
+    ui.show()
+    qtbot.waitExposed(ui)
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.user_cb.setEditText('me')
+    ui.focus_cameras()
+
+    def n_warnings():
+        return ui.console.toPlainText().count('WARNING: This is the')
+    # As long as the button is held down
+    qtbot.mousePress(ui.nav.prev_btn, Qt.LeftButton)
+    qtbot.wait(100)
+    area = ui.video_tabs.video_area()
+    assert edge.isVisible() and edge.geometry().left() == area.left()
+    assert edge.height() == area.height()
+    qtbot.mouseRelease(ui.nav.prev_btn, Qt.LeftButton)
+    assert not edge.isVisible() and n_warnings() == 1 and ui.seg_ix == 0
+    # Not when there is another snippet, even if it is the last one
+    qtbot.mousePress(ui.nav.next_btn, Qt.LeftButton)
+    assert not edge.isVisible()
+    qtbot.mouseRelease(ui.nav.next_btn, Qt.LeftButton)
+    assert not edge.isVisible() and n_warnings() == 1 and ui.seg_ix == 1
+    # A short press is visible. Going back hides the strip at once
+    qtbot.keyClick(ui, Qt.Key_Right)
+    assert edge.isVisible() and edge.geometry().right() == area.right() and n_warnings() == 2
+    qtbot.waitUntil(lambda: not edge.isVisible())
+    qtbot.keyClick(ui, Qt.Key_Right)
+    assert edge.isVisible() and n_warnings() == 3
+    qtbot.keyClick(ui, Qt.Key_Left)
+    assert not edge.isVisible() and ui.seg_ix == 0
+    # A single warning when the key is held down
+    for _ in range(5):
+        qtbot.keyPress(ui, Qt.Key_Left)
+    qtbot.wait(100)
+    assert edge.isVisible() and n_warnings() == 4
+    ui.resize(ui.width() + 50, ui.height() + 50)
+    assert edge.height() == ui.video_tabs.video_area().height()
+    qtbot.keyRelease(ui, Qt.Key_Left)
+    assert not edge.isVisible()
+    # The key is released in another window
+    qtbot.keyPress(ui, Qt.Key_Left)
+    qtbot.wait(100)
+    assert edge.isVisible() and n_warnings() == 5
+    QtWidgets.QApplication.sendEvent(ui, QEvent(QEvent.WindowDeactivate))
+    assert not edge.isVisible()
+
+
 def test_frame_shortcuts(qtbot, ui, segment, write_json):
     ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
     uid = ui.c_seg.uid
