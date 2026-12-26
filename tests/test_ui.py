@@ -514,7 +514,7 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
     # A snippet has no label anymore, but was seen
     assert ui.stats.c_count_lbl.text() == '3 / 4 (1 more to go)' and errors == []
-    assert ui.stats.labeled_lbl.text() == '2 / 4'
+    assert ui.stats.labeled_lbl.text() == '2 / 4 (2 more to go)'
 
 
 def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
@@ -1222,7 +1222,7 @@ def test_seen(ui, segment, write_json):
         return [seg['uid'] for seg in segments for an in seg['annotations']
                 if an['user'] == user and an.get('seen')]
     first = ui.c_seg.uid
-    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0 / 3'
+    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0 / 3 (3 more to go)'
     wait()
     assert seen() == [first] and count.text() == '1 / 3 (2 more to go)'
     # Not if it is only displayed for an instant
@@ -1231,10 +1231,10 @@ def test_seen(ui, segment, write_json):
     assert seen() == [first]
     # A label is enough, and the snippet is still seen without it
     click(ui, 'walk')
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1 / 3'
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1 / 3 (2 more to go)'
     click(ui, 'walk')
     wait()
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0 / 3'
+    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0 / 3 (3 more to go)'
     assert sorted(seen()) == sorted([first, ui.c_seg.uid])
     # The other user, once the name is complete
     ui.user_cb.lineEdit().setText('yo')
