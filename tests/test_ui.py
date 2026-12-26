@@ -5,16 +5,18 @@ import openpyxl
 import pytest
 from PySide6 import QtWidgets
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt, QTimer
-from PySide6.QtGui import QDesktopServices, QImage, QMouseEvent, QTextCursor, QWheelEvent
+from PySide6.QtGui import (QDesktopServices, QImage, QKeySequence, QMouseEvent, QShortcut,
+                           QTextCursor, QWheelEvent)
 from conftest import N_FRAMES, frame_id, make_video
 from core import about, crud
 from core.crud import LabelFilter
 from core.log import log
 from core.models import Category
+from core.name_pattern import NamePattern
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
-                          NamePatternDialog, ShortcutDialog, SnippetsDialog,
+                          NamePatternDialog, NameTable, ShortcutDialog, SnippetsDialog,
                           VideoTab, best_grid, simplify_key)
 from gui.ui import UI, show_exception
 
@@ -185,12 +187,12 @@ def editing(ui, qtbot, segment, write_json):
     qtbot.waitUntil(ui.isActiveWindow)
     ui.next_seg()  # The first one was seen by the user, and is shown last
     assert ui.c_seg.uid == 'a'
-    ui.edit_btn.click()
+    ui.edit_labels_action.trigger()
     return ui.label_editor
 
 
 def test_edit_mode(ui, editing, qtbot):
-    assert editing.isVisible() and not ui._panel_area.isVisible() and not ui.edit_btn.isVisible()
+    assert editing.isVisible() and not ui._panel_area.isVisible()
     assert ui.edit_labels_action.isChecked() and focused(ui) == ('move', '')
     # The shortcuts of the labels do nothing, but the other ones can be used
     qtbot.keyClick(ui.focusWidget(), Qt.Key_W)
@@ -199,7 +201,7 @@ def test_edit_mode(ui, editing, qtbot):
     assert ui.c_seg.uid == 'b'
     ui.user_cb.setEditText('you')
     qtbot.keyClick(ui.focusWidget(), Qt.Key_Escape)
-    assert not editing.isVisible() and ui._panel_area.isVisible() and ui.edit_btn.isVisible()
+    assert not editing.isVisible() and ui._panel_area.isVisible()
     ui.user_cb.setEditText('me')
     assert ticked(ui) == []
     qtbot.keyClick(ui.focusWidget(), Qt.Key_W)
@@ -441,77 +443,75 @@ def test_reading_the_names(ui, segment, write_json, monkeypatch, errors):
     assert errors == [] or all('not' in str(e) for e in errors)  # Missing videos
 
 
-def test_names_panel(qtbot, ui, segment, write_json, errors):
-    names = {'a': '20211213_02_07_RF12-cam_1.avi', 'b': 'other.avi'}
-    panel, table = ui.names_panel, ui.names_panel.table
-    assert panel.isHidden()  # Until a file is open
-    ui.open_file(write_json({'segments': [segment(k, files=[f]) for k, f in names.items()],
-                             'shortcuts': {'me': {'move - walk': 'D'}}}))
-    errors.clear()
-    assert not panel.isHidden() and panel.content.isHidden()
-    panel.fold_btn.click()
-    assert not panel.content.isHidden() and not panel.apply_btn.isEnabled()
-    assert panel.text() == (
-        'string\t20211213_02_07_RF12-cam_1\ndate\t\nsession\t\nsubject\t')
-
-    def values():
-        return [table.item(row, 2).text() for row in range(table.rowCount())]
+def test_name_table(qtbot):
+    window = QtWidgets.QWidget()
+    qtbot.addWidget(window)
+    used = []
+    for key in (Qt.Key_D, Qt.Key_Right):
+        QShortcut(QKeySequence(key), window, lambda: used.append(1))
+    table = NameTable(window)
+    table.resize(400, 300)
+    table.set_text('string\t20211213_RF12\ndate\t')
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
     # Typing is not using the shortcuts
     table.setFocus()
     table.setCurrentCell(1, 1)
     qtbot.keyClick(table, Qt.Key_D)
     qtbot.keyClick(table, Qt.Key_Right)
-    assert ticked(ui) == [] and ui.c_seg.uid == 'a'
+    assert used == []
     # A line can be added
-    for (row, column), text in {(0, 1): 'DDDDDDDD_SS_TT_AAAA', (1, 1): 'DDDDDDDD', (2, 1): 'SS',
-                                (3, 1): 'AAAA', (4, 0): 'trial', (4, 1): 'TT'}.items():
+    for (row, column), text in {(0, 1): 'DDDDDDDD_AAAA', (1, 1): 'DDDDDDDD', (2, 0): 'subject',
+                                (2, 1): 'AAAA'}.items():
         table.item(row, column).setText(text)
-    assert table.rowCount() == 6
-    assert values() == ['', '20211213', '02', 'RF12', '07', '']
-    assert panel.message_lbl.text().startswith('Found in 1 of the 2 names. In the string, delete')
-    # Values depend on the snippet, and nothing is saved yet
-    ui.next_seg()
-    assert values() == ['', '-', '-', '-', '-', ''] and ui._vb.name_pattern is None
-    panel.apply_btn.click()
-    first = json.loads(Path(ui.c_path).read_text())['segments'][0]
-    assert (first['trial'], first['subject']) == ('07', 'RF12')
-    # Not after the annotations, where it would seem to be a part of them
-    assert list(first) == ['subject', 'date', 'session', 'trial', 'uid', 'folder', 'files',
-                           'frames', 'annotations']
-    assert panel.message_lbl.text().endswith(', saved') and not panel.apply_btn.isEnabled()
+    assert table.rowCount() == 4
+    assert table.text() == 'string\tDDDDDDDD_AAAA\ndate\tDDDDDDDD\nsubject\tAAAA'
     # Paste a table, or a single cell
     table.paste('string\tDDDDDDDD_SS\r\nday\tDDDDDDDD\r\n')
-    assert panel.text() == 'string\tDDDDDDDD_SS\nday\tDDDDDDDD'
-    assert panel.message_lbl.text().endswith('0 of the 2 names. No field has these letters: SS')
-    table.item(0, 1).setText('DDDDDDDD_*')
-    assert panel.apply_btn.isEnabled()
+    assert table.text() == 'string\tDDDDDDDD_SS\nday\tDDDDDDDD'
     table.setCurrentCell(1, 0)
     table.paste('date\n')
+    assert table.text().endswith('date\tDDDDDDDD')
     qtbot.keyClick(table, Qt.Key_Delete)
-    assert panel.text() == 'string\tDDDDDDDD_*\n\tDDDDDDDD'
-    assert 'no field name' in panel.message_lbl.text() and not panel.apply_btn.isEnabled()
-    # The table of the file is displayed when it is opened
-    ui.open_file(str(ui.c_path))
-    assert panel.text().startswith('string\tDDDDDDDD_SS_TT_AAAA')
-    ui.close_file()
-    assert panel.isHidden()
+    assert table.text() == 'string\tDDDDDDDD_SS\n\tDDDDDDDD'
 
 
-def test_the_name_to_fill_is_the_one_of_the_current_snippet(ui, segment, write_json):
-    names = ['20211213_a', '20211214_b', '20211215_c']
+def test_name_to_fill(ui, segment, write_json):
+    names = ['20211213_a', '20211214_b']
     ui.open_file(write_json({'segments': [segment(n, files=[f'{n}.avi']) for n in names]}))
-    table = ui.names_panel.table
-    for _ in names:
-        assert table.item(0, 1).text() == ui.c_seg.uid
+    for name in names:
+        assert ui.names_text().splitlines()[0] == f'string\t{name}'
         ui.next_seg()
-    # The value is displayed at once
-    table.item(0, 1).setText('DDDDDDDD' + ui.c_seg.uid[8:])
-    table.item(1, 1).setText('DDDDDDDD')
-    assert table.item(1, 2).text() == ui.c_seg.uid[:8]
-    # Not replaced once it was changed
-    text = ui.names_panel.text()
-    ui.prev_seg()
-    assert ui.names_panel.text() == text and table.item(1, 2).text() == '-'
+    # Until there is one in the file
+    ui.apply_names(NamePattern.from_text('string DDDDDDDD_*\nday DDDDDDDD'))
+    assert ui.names_text() == 'string\tDDDDDDDD_*\nday\tDDDDDDDD'
+    first = json.loads(Path(ui.c_path).read_text())['segments'][0]
+    # Not after the annotations, where it would seem to be a part of them
+    assert first['day'] == '20211213' and list(first)[-1] == 'annotations'
+
+
+def test_copying_from_the_console(ui, qtbot, segment, write_json, monkeypatch):
+    exported = []
+    for name in ('export_action', 'export_counts_action'):
+        action = getattr(ui, name)
+        action.triggered.disconnect()
+        action.triggered.connect(lambda *_, name=name: exported.append(name))
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    ui.console.setFocus()
+    qtbot.keyClick(ui.console, Qt.Key_A, Qt.ControlModifier)
+    qtbot.keyClick(ui.console, Qt.Key_C, Qt.ControlModifier)
+    assert exported == [] and ui.console.textCursor().selectedText().count('opened') == 1
+    assert 'Annotation file opened' in QtWidgets.QApplication.clipboard().text()
+    ui.focus_cameras()
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_A, Qt.ControlModifier)
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_C, Qt.ControlModifier)
+    assert exported == ['export_action', 'export_counts_action']
+    # Also when the menu is closed
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_K, Qt.ControlModifier)
+    assert ui.player.progress.isHidden()
 
 
 def test_names_of_new_snippets_are_read(ui, monkeypatch, tmp_path):
@@ -549,7 +549,7 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
         [('me', ['move - run']), ('you', [])], [('you', [])], [('you', ['other - groom'])]]
-    assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
+    assert ui.stats.c_count_lbl.text() == '1 / 3'
     assert focused(ui) == ('move', '')
     # Including the changes made just before, in the same session
     click(ui, 'groom')
@@ -635,8 +635,8 @@ def test_filter(ui, segment, write_json, monkeypatch, errors):
     ui.stats.filter_btn.click()
     assert ui.c_seg.uid == 'b' and scroll(ui) == 'dabc' and ui.stats.filter_lbl.text() == ''
     # A snippet has no label anymore, but was seen
-    assert ui.stats.c_count_lbl.text() == '3 / 4 (1 more to go)' and errors == []
-    assert ui.stats.labeled_lbl.text() == '2 / 4 (2 more to go)'
+    assert ui.stats.c_count_lbl.text() == '3 / 4' and errors == []
+    assert ui.stats.labeled_lbl.text() == '2 / 4'
 
 
 def test_filter_is_removed_when_it_is_not_valid_anymore(ui, segment, write_json, monkeypatch):
@@ -782,20 +782,20 @@ def test_counts_and_order_depend_on_the_user(qtbot, ui, segment, write_json):
     # The snippet does not change while typing the name
     line = ui.user_cb.lineEdit()
     qtbot.keyClicks(line, 'marie')
-    assert ui.c_seg.uid == 'a' and count.text() == '2 / 4 (2 more to go)'
+    assert ui.c_seg.uid == 'a' and count.text() == '2 / 4'
     qtbot.keyClick(line, Qt.Key_Return)
     assert ui.c_seg.uid == 'c' and scroll(ui) == 'cdab'
     # The current snippet is not labeled by the other user: it stays on display
     ui.seg_ix = 3
     ui.user_cb.setEditText('paul')
     line.editingFinished.emit()
-    assert ui.c_seg.uid == 'b' and count.text() == '2 / 4 (2 more to go)'
+    assert ui.c_seg.uid == 'b' and count.text() == '2 / 4'
     assert scroll(ui) == 'bdac'
     # Everything is labeled: stay on the same one
     for ix in (0, 1):
         ui.seg_ix = ix
         click(ui, 'walk')
-    assert count.text() == '4 / 4 (0 more to go)'
+    assert count.text() == '4 / 4'
     ui.user_cb.setEditText('')
     ui.order_for_user()
     ui.seg_ix = 2
@@ -818,9 +818,9 @@ def test_next_snippet_before_leaving_the_user_field(ui, segment, write_json):
 def test_counts(ui, segment, write_json):
     ui.open_file(write_json({'segments': [
         segment('a', [('me', 'd', ['walk'])]), segment('b'), segment('c', [('me', 'd', ['x'])])]}))
-    assert ui.stats.c_count_lbl.text() == '2 / 3 (1 more to go)'
+    assert ui.stats.c_count_lbl.text() == '2 / 3'
     click(ui, 'groom')
-    assert ui.stats.c_count_lbl.text() == '3 / 3 (0 more to go)'
+    assert ui.stats.c_count_lbl.text() == '3 / 3'
 
 
 @pytest.mark.parametrize('content', [{'segments': []}, {'wrong': 1}])
@@ -1359,19 +1359,19 @@ def test_seen(ui, segment, write_json):
         return [seg['uid'] for seg in segments for an in seg['annotations']
                 if an['user'] == user and an.get('seen')]
     first = ui.c_seg.uid
-    assert count.text() == '0 / 3 (3 more to go)' and labeled.text() == '0 / 3 (3 more to go)'
+    assert count.text() == '0 / 3' and labeled.text() == '0 / 3'
     wait()
-    assert seen() == [first] and count.text() == '1 / 3 (2 more to go)'
+    assert seen() == [first] and count.text() == '1 / 3'
     # Not if it is only displayed for an instant
     ui.next_seg()
     ui.next_seg()
     assert seen() == [first]
     # A label is enough, and the snippet is still seen without it
     click(ui, 'walk')
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '1 / 3 (2 more to go)'
+    assert count.text() == '2 / 3' and labeled.text() == '1 / 3'
     click(ui, 'walk')
     wait()
-    assert count.text() == '2 / 3 (1 more to go)' and labeled.text() == '0 / 3 (3 more to go)'
+    assert count.text() == '2 / 3' and labeled.text() == '0 / 3'
     assert sorted(seen()) == sorted([first, ui.c_seg.uid])
     # The other user, once the name is complete
     ui.user_cb.lineEdit().setText('yo')
@@ -1379,7 +1379,7 @@ def test_seen(ui, segment, write_json):
     wait()
     ui.user_cb.lineEdit().setText('you')
     ui.user_entered()
-    assert seen('yo') == [] and count.text() == '0 / 3 (3 more to go)'
+    assert seen('yo') == [] and count.text() == '0 / 3'
     wait()
     assert seen('you') == [ui.c_seg.uid]
     # The snippets that were not seen come first
@@ -1406,7 +1406,7 @@ def test_not_seen(ui, segment, write_json, tmp_path):
     assert ui.user == 'marie' and wait_and_read() == []
     ui.next_seg()  # The first one is now seen
     ui._seen_timer.stop()
-    assert ui.stats.c_count_lbl.text() == '1 / 2 (1 more to go)'
+    assert ui.stats.c_count_lbl.text() == '1 / 2'
     assert [an['user'] for an in wait_and_read()] == ['marie', 'marie']
     # The videos are missing
     ui.user_cb.setEditText('me')
@@ -1675,7 +1675,7 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
         'Help': ['INSpECT help', 'About INSpECT']}
     actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions if not a.shortcut().isEmpty()]
-    assert len(actions) == 16 and len(set(shortcuts)) == len(shortcuts) == 11
+    assert len(actions) == 16 and len(set(shortcuts)) == len(shortcuts) == 14
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
@@ -1731,7 +1731,7 @@ def test_new_annotation_file(ui, import_labels, tmp_path, monkeypatch, errors):
     assert ui.video_tabs.tabs.count() == 3
     # The names are not read until the user describes them
     assert (ui.c_seg.subject, ui.c_seg.date, ui.c_seg.session) == ('', '', '')
-    assert not ui.names_panel.content.isHidden()
+    assert 'Read information from the names' in ui.console.toPlainText()
     click(ui, 'walk')
     # Replacing the file: the annotations are in the history
     choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
@@ -1762,7 +1762,7 @@ def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
     choose_folder(ui, monkeypatch, folder, None)
     assert len(crud.list_versions(ui.c_path)) == 2
     assert ui.c_seg.uid == 'a-cam_' and ticked(ui) == ['move - walk']
-    assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
+    assert ui.stats.c_count_lbl.text() == '1 / 3'
     ui.next_seg()
     assert ui.c_seg.uid == 'b-cam_'
     click(ui, 'run')
@@ -1868,8 +1868,7 @@ def test_table_with_the_camera(ui, import_labels, tmp_path, monkeypatch, errors)
     assert 'camera' not in segments[0] and len(segments[0]['files']) == 2
     tabs = ui.video_tabs.tabs
     assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['1', '2', 'All cameras']
-    assert ui.names_panel.text() == table and ui.names_panel.message_lbl.text() == (
-        'Found in 4 of the 4 names, saved')
+    assert ui.names_text() == table
     # The same table is used first for the update
     add('m3', 1)
     monkeypatch.setattr(SnippetsDialog, 'exec', lambda dialog: (
@@ -1881,8 +1880,7 @@ def test_table_with_the_camera(ui, import_labels, tmp_path, monkeypatch, errors)
     assert [seg.__pydantic_extra__ for seg in ui._vb.segments] == [
         {'mouse': m} for m in ('m1', 'm1', 'm2', 'm2', 'm3')]
     # The names of the tabs are updated without losing the images
-    ui.names_panel.table.set_text('string *_D+_trialT\ncamera D\ntrial T')
-    ui.names_panel.apply_btn.click()
+    ui.apply_names(NamePattern.from_text('string *_D+_trialT\ncamera D\ntrial T'))
     assert [tabs.tabText(ix) for ix in range(tabs.count())] == ['cam1', 'cam2', 'All cameras']
     assert ui._vb.segments[4].uid == 'm3_cam_trial1' and errors == []
 
