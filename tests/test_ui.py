@@ -15,6 +15,7 @@ from core.models import Category
 from core.name_pattern import NamePattern
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
+import gui.controls
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
                           LabelButton, LabelText, NamePatternDialog, NameTable, ShortcutDialog,
                           SnippetsDialog, VideoTab, best_grid, simplify_key)
@@ -835,7 +836,8 @@ def test_long_names(ui, qtbot, segment, write_json):
     assert ui.label_editor._field.text() == label
 
 
-def test_names_are_not_shortened_for_nothing(qtbot):
+def test_names_are_not_shortened_for_nothing(qtbot, monkeypatch):
+    monkeypatch.setattr(gui.controls, 'MAX_LABEL_WIDTH', 1000)  # Some systems have large fonts
     for text in ('Walking', 'Sniffing_rearing  [S]', 'R&&D'):
         button = LabelButton(text)
         qtbot.addWidget(button)

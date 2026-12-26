@@ -1,5 +1,5 @@
 # INSpECT
-[![DOI](https://zenodo.org/badge/825763459.svg)](https://zenodo.org/badge/latestdoi/825763459)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17077911.svg)](https://doi.org/10.5281/zenodo.17077911)
 
 Interface for Navigating Spates of video Excerpts and Categorizing Them.
 
