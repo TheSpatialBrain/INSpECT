@@ -34,7 +34,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Annotation files can be created from a folder of snippets, whatever the names of the videos, and updated when snippets are added or moved.
 - Previous versions of an annotation file can be restored.
 - All the functions are in a menu, with keyboard shortcuts.
-- Labels and categories can be added, renamed and deleted in the same window. Annotations are updated.
+- Labels and categories can be added, renamed, moved and deleted in place, with `Edit labels`. Labels can be moved to another category. Annotations are updated.
 - There are no labels when INSpECT is launched. They come from the annotation file, or from the document that was imported.
 - An annotation file can not be created before the labels are defined.
 - A different number of frames between the cameras of a snippet is reported.
@@ -43,7 +43,6 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Videos that are not found are listed when opening a file.
 - The size of the videos can be changed.
 - The number of labeled snippets, and the order in which snippets are shown, depend on the current user.
-- Labels and categories can be moved in `Edit labels`.
 - Information such as the date or the subject can be read from the names of the snippets, whatever their pattern.
 - The snippets and the cameras found in a folder are displayed before using it, with the missing videos. The camera can be anywhere in the names, if they are described with a table.
 - Videos can be zoomed with the mouse wheel, and viewed frame by frame with `Ctrl` + left and right arrow keys.
