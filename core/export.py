@@ -78,8 +78,24 @@ def combination_counts(vb: VideoBase, user: str) -> Table:
               sorted(counts.items(), key=lambda item: (-item[1], item[0])))]
 
 
+def annotation_warnings(vb: VideoBase, user: str) -> List[str]:
+    "Tell if the work of the user does not seem to be finished"
+    n_total = len(vb.segments)
+    n_unseen = n_total - sum(vb.segments_seen_by(user))
+    n_unlabelled = n_total - sum(vb.segments_labeled_by(user))
+    warnings = []
+    if n_unseen:
+        warnings.append('Warning: not all snippets have been seen '
+                        f'(unseen = {n_unseen}/{n_total})')
+    if n_unlabelled:
+        warnings.append('Warning: not all snippets have labels '
+                        f'(unlabelled = {n_unlabelled}/{n_total})')
+    return warnings
+
+
 def export_annotations(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
-    save_tables([('Annotations', annotation_table(vb, user))], path)
+    save_tables([('Annotations', annotation_table(vb, user))], path,
+                annotation_warnings(vb, user))
 
 
 def export_counts(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
@@ -87,8 +103,9 @@ def export_counts(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
                  ('Combinations', combination_counts(vb, user))], path)
 
 
-def save_tables(tables: Sequence[Tuple[str, Table]], path: Union[Path, str]) -> None:
-    "One sheet per table, whose titles stay visible"
+def save_tables(tables: Sequence[Tuple[str, Table]], path: Union[Path, str],
+                warnings: Sequence[str] = ()) -> None:
+    "One sheet per table, whose titles stay visible. Warnings are below the table, after a gap"
     book = Workbook(write_only=True)
     for name, (titles, *rows) in tables:
         sheet = book.create_sheet(name)
@@ -110,6 +127,12 @@ def save_tables(tables: Sequence[Tuple[str, Table]], path: Union[Path, str]) -> 
                     cell.number_format = PERCENTAGE
                 cells.append(cell)
             sheet.append(cells)
+        if warnings:
+            sheet.append([])
+        for warning in warnings:
+            cell = WriteOnlyCell(sheet, value=warning)
+            cell.font = Font(bold=True, color='D35400')  # Orange
+            sheet.append([cell])
     # An existing file is only replaced once everything is ready
     content = BytesIO()
     book.save(content)

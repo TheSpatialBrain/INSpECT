@@ -401,6 +401,63 @@ class PlayButton(SymbolButton):
         self.set_symbol(*(('||', 'Pause') if playing else ('>', 'Play')), 'space bar')
 
 
+class ProgressBar(QtWidgets.QWidget):
+    "Position in the snippet. Click on it, or drag the mouse, to go to another one"
+    moved = Signal(int)  # Frame
+
+    COLOR = QtGui.QColor('#a9cdf0')  # Discreet, to not distract from the video
+    BACKGROUND = QtGui.QColor(128, 128, 128, 50)
+    HEIGHT = 8
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.frame, self.n_frames = 0, 0
+        self.frame_rate = 1.
+        self.setMinimumWidth(80)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+        self.setMouseTracking(True)  # The time under the cursor is displayed
+        self.setAccessibleName('Position in the snippet')
+
+    @Slot(int, int)
+    def set_position(self, frame: int, n_frames: int):
+        self.frame, self.n_frames = frame, n_frames
+        self.setCursor(QtCore.Qt.PointingHandCursor if n_frames else QtCore.Qt.ArrowCursor)
+        self.update()
+
+    def frame_at(self, x: float) -> int:
+        return min(max(int(x / self.width() * self.n_frames), 0), self.n_frames - 1)
+
+    def describe(self, frame: int) -> str:
+        "Times are the ones of the recording, and do not depend on the playback speed"
+        return (f'{frame / self.frame_rate:.2f} s / {self.n_frames / self.frame_rate:.2f} s '
+                f'(frame {frame + 1} / {self.n_frames})')
+
+    def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        if event.button() == QtCore.Qt.LeftButton and self.n_frames > 0:
+            self.moved.emit(self.frame_at(event.position().x()))
+
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        if self.n_frames == 0:
+            return
+        frame = self.frame_at(event.position().x())
+        QtWidgets.QToolTip.showText(event.globalPosition().toPoint(), self.describe(frame), self)
+        if event.buttons() & QtCore.Qt.LeftButton and frame != self.frame:
+            self.moved.emit(frame)
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        # Easier to click than what is visible
+        area = QRectF(0, (self.height() - self.HEIGHT) / 2, self.width(), self.HEIGHT)
+        shape = QtGui.QPainterPath()
+        shape.addRoundedRect(area, self.HEIGHT / 2, self.HEIGHT / 2)
+        painter.fillPath(shape, self.BACKGROUND)
+        if self.n_frames > 0:
+            painter.setClipPath(shape)
+            area.setWidth(self.width() * (self.frame + 1) / self.n_frames)
+            painter.fillRect(area, self.COLOR)
+
+
 class Player(QtWidgets.QWidget):
     play = Signal()
     stop = Signal()
@@ -432,6 +489,7 @@ class Player(QtWidgets.QWidget):
                 for key in ('Ctrl+Left', 'Ctrl+Right')]
         self.prev_frame_btn = SymbolButton('<|', 'Previous frame', keys[0])
         self.next_frame_btn = SymbolButton('|>', 'Next frame', keys[1])
+        self.progress = ProgressBar()
         # Otherwise the slider moves instead of changing segment with the arrow keys
         self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
@@ -439,7 +497,9 @@ class Player(QtWidgets.QWidget):
         lyt.addWidget(self.prev_frame_btn)
         lyt.addWidget(self.play_btn)
         lyt.addWidget(self.next_frame_btn)
-        lyt.addStretch()
+        lyt.addSpacing(10)
+        lyt.addWidget(self.progress, 1)
+        lyt.addSpacing(20)
         lyt.addWidget(QtWidgets.QLabel('Playback speed'))
         lyt.addWidget(self.speed_sl)
         lyt.addWidget(self.speed_lbl)
@@ -464,7 +524,7 @@ class Player(QtWidgets.QWidget):
 
     def set_frame_rate(self, frame_rate: Optional[float]):
         "Frame rate at which the videos were recorded. None if it is not known"
-        self._frame_rate = frame_rate or self.DEFAULT_FRAME_RATE
+        self._frame_rate = self.progress.frame_rate = frame_rate or self.DEFAULT_FRAME_RATE
         self.update_speed()
 
     @Slot()

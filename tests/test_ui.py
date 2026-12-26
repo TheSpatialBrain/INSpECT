@@ -4,8 +4,8 @@ from pathlib import Path
 import openpyxl
 import pytest
 from PySide6 import QtWidgets
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QDesktopServices, QImage, QTextCursor, QWheelEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QDesktopServices, QImage, QMouseEvent, QTextCursor, QWheelEvent
 from conftest import N_FRAMES, frame_id, make_video
 from core import about, crud
 from core.crud import LabelFilter
@@ -1062,6 +1062,41 @@ def test_symbols_of_the_player(ui):
     assert images[0] != images[1] != images[2] != images[0]
 
 
+def test_progress_bar(qtbot, ui, segment, write_json):
+    bar, reader = ui.player.progress, ui.video_reader
+    bar.grab()
+    qtbot.mouseClick(bar, Qt.LeftButton, pos=QPoint(5, 5))  # No file
+    assert reader.c_frame == 0 and bar.n_frames == 0
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    n = reader.n_frames
+    ui.player.toggle()
+    assert (bar.frame, bar.n_frames) == (reader.c_frame, n) and not reader.playing
+
+    def middle_of(frame):
+        return QPoint(round((frame + .5) * bar.width() / n), bar.height() // 2)
+    for frame in (n - 1, 0, 2):
+        qtbot.mouseClick(bar, Qt.LeftButton, pos=middle_of(frame))
+        assert reader.c_frame == bar.frame == frame and not reader.playing
+    ui.player.next_frame()
+    assert bar.frame == 3
+    # Drag, even outside of the bar
+    qtbot.mousePress(bar, Qt.LeftButton, pos=middle_of(1))
+    for x, frame in [(middle_of(2).x(), 2), (10000, n - 1), (-50, 0)]:
+        event = QMouseEvent(QEvent.MouseMove, QPointF(x, 5), QPointF(x, 5), Qt.NoButton,
+                            Qt.LeftButton, Qt.NoModifier)
+        QtWidgets.QApplication.sendEvent(bar, event)
+        assert reader.c_frame == frame
+    qtbot.mouseRelease(bar, Qt.LeftButton)
+    # The video goes on if it is playing
+    ui.player.toggle()
+    qtbot.mouseClick(bar, Qt.LeftButton, pos=middle_of(1))
+    assert reader.playing
+    bar.frame_rate = 10
+    assert bar.describe(5).startswith(f'0.50 s / {n / 10:.2f} s (frame 6')
+    ui.close_file()
+    assert bar.n_frames == 0
+
+
 def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     walk = 'move - walk'
     assert not ui.export_action.isEnabled() and not ui.export_counts_action.isEnabled()
@@ -1080,7 +1115,10 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     ui.export_action.trigger()
     rows = list(openpyxl.load_workbook(tmp_path / 'a.xlsx').active.values)
     column = rows[0].index(walk)
-    assert [(row[0], row[column]) for row in rows[1:]] == [('a', 1), ('b', 0)]
+    assert [(row[0], row[column]) for row in rows[1:]] == [
+        ('a', 1), ('b', 0), (None, None),
+        ('Warning: not all snippets have been seen (unseen = 1/2)', None),
+        ('Warning: not all snippets have labels (unlabelled = 1/2)', None)]
     assert 'Exported the annotations of me (1 / 2 snippets seen)' in ui.console.toPlainText()
     assert errors == []
     # A file that was not displayed by the dialog is not replaced

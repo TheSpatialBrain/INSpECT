@@ -20,6 +20,7 @@ class VideoReader(QtCore.QObject):
     frame_ready = QtCore.Signal(int, object)
     read_error = QtCore.Signal(str)
     playing_changed = QtCore.Signal(bool)
+    position_changed = QtCore.Signal(int, int)  # Current frame, number of frames
 
     def __init__(self, interval: int = 30) -> None:
         super().__init__()
@@ -68,6 +69,11 @@ class VideoReader(QtCore.QObject):
         self._videos = []
         self._failed = set()
         self._c_frame = 0
+        self.position_changed.emit(0, 0)
+
+    def go_to(self, frame: int):
+        "Show this frame. The video goes on from there if it is playing"
+        self.c_frame = min(max(frame, 0), self.n_frames - 1)
 
     @property
     def n_frames(self) -> int:
@@ -126,6 +132,7 @@ class VideoReader(QtCore.QObject):
         elif value >= self.n_frames:
             value = 0
         self._c_frame = value
+        self.position_changed.emit(value, self.n_frames)
         self.show_frame()
 
     def show_frame(self):

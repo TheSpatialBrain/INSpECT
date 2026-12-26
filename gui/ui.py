@@ -150,6 +150,8 @@ class UI(QtWidgets.QMainWindow):
         self.player.play.connect(self.video_reader.start)
         self.player.stop.connect(self.video_reader.stop)
         self.video_reader.playing_changed.connect(self.player.play_btn.set_playing)
+        self.video_reader.position_changed.connect(self.player.progress.set_position)
+        self.player.progress.moved.connect(self.video_reader.go_to)
         self.player.prev.connect(self.video_reader.prev_frame)
         self.player.next.connect(self.video_reader.next_frame)
         self.player.speed_adjusted.connect(self.video_reader.change_speed)
