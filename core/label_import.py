@@ -44,6 +44,11 @@ def read_labels(source: Union[Path, str]) -> List[Category]:
     return build_categories(items, source.name)
 
 
+def parse_labels(text: str) -> List[Category]:
+    """Same thing for a text with the structure of the text files. Same errors."""
+    return build_categories(parse_lines(text, 'the text'), 'the text')
+
+
 def build_categories(items: List[Item], name: str) -> List[Category]:
     categories: List[Category] = []
     problems = []
@@ -89,8 +94,12 @@ def decode(content: bytes) -> str:
 
 
 def read_txt(source: Path) -> List[Item]:
+    return parse_lines(decode(source.read_bytes()), source.name)
+
+
+def parse_lines(text: str, name: str) -> List[Item]:
     items = []
-    for n, line in enumerate(decode(source.read_bytes()).splitlines(), start=1):
+    for n, line in enumerate(text.splitlines(), start=1):
         line = clean(line)
         if line == '':
             continue
@@ -99,7 +108,7 @@ def read_txt(source: Path) -> List[Item]:
             items.append(Item(where, 1, line[1:].strip()))
         elif re.match('[*+•·‣▪◦–—]', line):
             # Would otherwise silently become a category
-            raise ValueError(f'The structure of {source.name} is not valid:\n'
+            raise ValueError(f'The structure of {name} is not valid:\n'
                              f'- {where} ("{line}"): labels have to start with a hyphen "-"')
         else:
             items.append(Item(where, 0, line))

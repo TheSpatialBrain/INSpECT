@@ -81,6 +81,7 @@ class UI(QtWidgets.QMainWindow):
         self._signature = None  # Of the file as it was last read or saved
         self._has_version = False  # Previous version saved in the history, for this session
         self._unsaved = False
+        self._labels_only_here = False  # Typed or edited, and not in an annotation file yet
 
         self.setWindowTitle('INSpECT - Multi-view video annotation tool')
         self.setWindowIcon(QtGui.QIcon(str(GUI_DIR / 'icon.svg')))
@@ -138,6 +139,7 @@ class UI(QtWidgets.QMainWindow):
         self.no_labels = ctrl.NoLabels(self)
         self.no_labels.import_clicked.connect(self.import_labels)
         self.no_labels.open_clicked.connect(self.choose_file)
+        self.no_labels.typed.connect(self.use_typed_labels)
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -271,7 +273,9 @@ class UI(QtWidgets.QMainWindow):
         with wait_cursor():
             exists = Path(path).is_file()
         if exists:
-            self.open_file(path)
+            self.stop_editing()
+            if self.confirm_losing_labels():
+                self.open_file(path)
             return
         Box = QtWidgets.QMessageBox
         text = (f'{path}\n\nThis file was not found. It may have been moved or deleted, or its '
@@ -284,7 +288,7 @@ class UI(QtWidgets.QMainWindow):
         has_labels, has_file = len(self.categories) > 0, self._vb is not None
         self.new_action.setEnabled(has_labels)
         self.new_action.setText('&New annotation file...' if has_labels else
-                                '&New annotation file (import labels first)')
+                                '&New annotation file (define the labels first)')
         self.edit_labels_action.setEnabled(has_labels or self.is_editing)
         self.filter_action.setEnabled(has_labels and has_file)
         self.shortcuts_action.setEnabled(has_labels and has_file)
@@ -321,6 +325,9 @@ class UI(QtWidgets.QMainWindow):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.stop_editing()
+        if not self.confirm_losing_labels():
+            event.ignore()
+            return
         if not self.save_annotations() and not self.confirm_close():
             event.ignore()
             return
@@ -437,9 +444,10 @@ class UI(QtWidgets.QMainWindow):
 
     @Slot()
     def choose_file(self):
+        self.stop_editing()
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, 'Choose an annotation file', self._cwd, 'JSON files (*.json)')
-        if path != '':
+        if path != '' and self.confirm_losing_labels():
             self.open_file(path)
 
     @Slot(str)
@@ -467,6 +475,8 @@ class UI(QtWidgets.QMainWindow):
             categories = self.categories
         same_file = self.c_path == Path(new_path)
         self._vb = vb
+        self._labels_only_here = False
+        self.no_labels.text_edit.clear()
         self._order = self._full_order = np.arange(len(vb.segments))  # Until the user is known
         self._filter = None
         self._c_seg_ix = 0
@@ -488,7 +498,8 @@ class UI(QtWidgets.QMainWindow):
         self._order_user = self.user
         self.update_counts()
         if not categories:
-            log.warning('This file has no labels. Import them from a document to annotate it')
+            log.warning('This file has no labels. Type them on the right, or import them from '
+                        'a document, to annotate it')
         self.warn_undefined_labels()
         self.seg_ix = 0
         self.player.set_normal_speed()
@@ -659,8 +670,8 @@ class UI(QtWidgets.QMainWindow):
         "Create an annotation file from a snippets folder and open it"
         self.stop_editing()
         if not self.categories:
-            self.show_error('No labels', 'The labels have to be defined first. Import them from a '
-                                         'text, Word or Writer document.')
+            self.show_error('No labels', 'The labels have to be defined first. Type them on the '
+                                         'right, or import them from a document.')
             return
         if not self.has_user('It is saved with each annotation.'):
             return
@@ -1163,9 +1174,22 @@ class UI(QtWidgets.QMainWindow):
             # The labels of a project are only changed with the label editor
             if not self.confirm_new_project() or not self.close_file():
                 return
-        n_labels = sum(len(cat.labels) for cat in categories)
-        log.info(f'Labels imported from {source}: {n_labels} labels, {len(categories)} categories')
+        elif not self.confirm_losing_labels():
+            return
         self._cwd = Path(source).parent.as_posix()
+        self.use_labels(categories, f'imported from {source}')
+
+    @Slot(list)
+    def use_typed_labels(self, categories: List[Category]):
+        self.use_labels(categories, 'defined')
+        self._labels_only_here = self._vb is None
+
+    def use_labels(self, categories: List[Category], origin: str):
+        "For a new project, or for the current file if it has none"
+        n_labels = sum(len(cat.labels) for cat in categories)
+        log.info(f'Labels {origin}: {n_labels} labels, {len(categories)} categories')
+        self.no_labels.text_edit.clear()
+        self._labels_only_here = False
         if self._vb is None:
             self.set_categories(categories)
             log.info('Next step: "File > New annotation file"')
@@ -1175,6 +1199,16 @@ class UI(QtWidgets.QMainWindow):
         self._unsaved = True
         self.save_annotations()
         self.warn_undefined_labels()
+
+    def confirm_losing_labels(self) -> bool:
+        "Labels that were typed are only saved with an annotation file"
+        if not self._labels_only_here and not self.no_labels.has_text():
+            return True
+        Box = QtWidgets.QMessageBox
+        return Box.question(
+            self, 'Labels not saved', 'The labels that you have typed or edited are not saved: '
+            'this is done when you create an annotation file, with "File > New annotation '
+            'file".\n\nContinue and lose these labels?', Box.Yes | Box.No, Box.No) == Box.Yes
 
     def confirm_new_project(self) -> bool:
         box = QtWidgets.QMessageBox(self)
@@ -1255,6 +1289,7 @@ class UI(QtWidgets.QMainWindow):
                 self.remove_filter()
         self.set_categories(self.categories)
         self.label_editor.show_categories(self.categories, select)
+        self._labels_only_here = self._vb is None and len(self.categories) > 0
         if self._vb is not None:
             self._unsaved = True
             if delete:

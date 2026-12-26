@@ -109,7 +109,7 @@ The first launch takes longer and needs an internet connection: it downloads the
 The repository includes 10 example snippets, in `data/snippets`. To try INSpECT with them, or with your own [snippets](#snippets):
 
 1. Launch INSpECT: `uv run main.py`. Enter your name in `Current user`, at the top of the window. There are no labels yet, on the right
-2. Click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
+2. Type a few labels on the right, then click on `Use these labels`. Or click on `Import labels from a document`, and choose `examples/labels.txt`. The labels are displayed
 3. In the menu, choose `File` > `New annotation file`. It is grayed out as long as there are no labels. Select the folder `data/snippets`, confirm that it contains 10 snippets from 6 cameras, then choose where to save the annotation file. The first snippet is displayed
 4. Click on the labels that describe it: they turn blue. There is nothing to save: this is done at each click
 5. Go to the next snippet with the `Next snippet` button or the right arrow key
@@ -378,10 +378,23 @@ Existing annotations are not modified. Snippets that are not in the folder anymo
 
 Labels are the names on which you can click, on the right. They are organized by categories, and are different for each project. When INSpECT is launched, there are none:
 
-* **For a new project**, write them in a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`), and use `Import labels from a document`. They are saved in the annotation file when you create it, and the document is then unnecessary
+* **For a new project**, [type them](#label_typing) on the right of the window. Or write them in a text file (`.txt`), a Word document (`.docx`), or an OpenOffice / LibreOffice Writer document (`.odt`), and use `Import labels from a document`. They are saved in the annotation file when you create it, and the document is then unnecessary
 * **For an existing project**, open its annotation file: its labels are displayed
 
 If you import labels while an annotation file is open, INSpECT asks if you want to close it and start a new project. The labels of the open file are never replaced: [edit them](#label_edit) instead.
+
+### <a name="label_typing"></a> Typing the labels
+
+When INSpECT is launched, there is a field on the right of the window:
+
+1. Type the name of a category, and press `Enter`. A hyphen appears: the next line is a label of this category
+2. Type a label and press `Enter`, for each label
+3. To start another category, press `Enter` again on an empty label: the hyphen disappears
+4. Click on `Use these labels`
+
+You can also paste a text which has the structure of the text files, below. What INSpECT understands is displayed under the field while you type, e.g. `Categories: 2, labels: 5`, or what has to be corrected. Afterwards, the labels can still be [edited](#label_edit).
+
+The labels are saved when you create an annotation file, with `File` > `New annotation file`. If you close INSpECT or open another file before that, it asks for a confirmation, as they would be lost.
 
 ### Mandatory structure of the documents
 
