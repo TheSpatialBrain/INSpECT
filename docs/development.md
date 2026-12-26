@@ -29,7 +29,7 @@ Comments and descriptions are for someone who reads the code for the first time:
 
 ## Releasing a version
 
-The version is only written in `pyproject.toml`, from which `About INSpECT` reads it. For a release, remove `.dev0` (e.g. `1.0.0`), run `uv lock`, and complete the [changes](../CHANGELOG.md).
+The version is only written in `pyproject.toml`, from which `About INSpECT` reads it. For a release, change it (e.g. `2.1.0`), run `uv lock`, and complete the [changes](../CHANGELOG.md). Between two releases, it can end with `.dev0` (e.g. `2.1.0.dev0`): `About INSpECT` then tells that it is a development version.
 
 To update the dependencies, use `uv lock --upgrade`, run the tests and commit `uv.lock`.
 

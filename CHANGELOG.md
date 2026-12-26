@@ -1,8 +1,8 @@
 # Changes
 
-## 0.1.0 (not released yet)
+## 2.0.0
 
-First version of this repository, compared with the original one, [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/37a4183).
+First version of this repository. The original one is version 1.0.0. The changes are compared with [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/37a4183).
 
 ### If you used the original version
 
