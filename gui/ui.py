@@ -39,6 +39,10 @@ def wait_cursor():
 SHOW_PROGRESS = 'view/progress_bar'  # Name in the preferences
 RECENT_FILES = 'files/recent'
 MAX_RECENT = 10
+HIDDEN_QT_MESSAGES = {
+    # On Linux with Wayland, when going from a menu to another one. The menus work anyway
+    'This plugin supports grabbing the mouse only for popup windows',
+}
 
 
 class UI(QtWidgets.QMainWindow):
@@ -1334,6 +1338,12 @@ def remember_file(path: Path):
     set_recent_files([new] + [other for other in recent_files() if Path(other) != Path(new)])
 
 
+def show_qt_message(message_type: QtCore.QtMsgType, context, message: str):
+    "Messages of Qt are written in the terminal, as usual, except the ones that are useless"
+    if message.strip() not in HIDDEN_QT_MESSAGES and sys.stderr is not None:
+        print(QtCore.qFormatLogMessage(message_type, context, message), file=sys.stderr)
+
+
 def show_exception(exception_type, exception, traceback):
     "Without this, unexpected errors would only be visible in the terminal"
     sys.__excepthook__(exception_type, exception, traceback)
@@ -1346,10 +1356,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         prog='INSpECT',
         description='Interface for Navigating Spates of video Excerpts and Categorizing Them')
     parser.parse_args(argv)
+    QtCore.qInstallMessageHandler(show_qt_message)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     w = UI()  # noqa: F841
     sys.excepthook = show_exception
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        QtCore.qInstallMessageHandler(None)  # Not while Python is closing
 
 
 if __name__ == '__main__':

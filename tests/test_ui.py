@@ -4,7 +4,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 from PySide6 import QtWidgets
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt, QTimer, qWarning
 from PySide6.QtGui import (QDesktopServices, QImage, QKeySequence, QMouseEvent, QShortcut,
                            QTextCursor, QWheelEvent)
 from conftest import N_FRAMES, frame_id, make_video
@@ -18,7 +18,7 @@ from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
                           NamePatternDialog, NameTable, ShortcutDialog, SnippetsDialog,
                           VideoTab, best_grid, simplify_key)
-from gui.ui import UI, show_exception
+from gui.ui import UI, main, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
 
@@ -2267,6 +2267,18 @@ def test_unexpected_errors_are_displayed(ui, capsys):
         show_exception(type(e), e, e.__traceback__)
     assert "Unexpected problem: KeyError: 'oops'" in ui.console.toPlainText()
     assert 'Traceback' in capsys.readouterr().err
+
+
+def test_hidden_qt_message(monkeypatch, capfd, qapp):
+    def fake_exec(*args):
+        qWarning('This plugin supports grabbing the mouse only for popup windows')
+        qWarning('Something else')
+        return 0
+    monkeypatch.setattr(QtWidgets.QApplication, 'exec', fake_exec)
+    monkeypatch.setattr(sys, 'excepthook', sys.excepthook)  # Changed by main
+    assert main([]) == 0
+    written = capfd.readouterr().err
+    assert 'Something else' in written and 'grabbing' not in written
 
 
 def test_the_wheel_does_not_change_the_user(ui, segment, write_json):
