@@ -1,8 +1,8 @@
 import openpyxl
 import pytest
 from core import crud
-from core.export import (NO_LABEL, NOT_SEEN, annotation_table, combination_counts,
-                         export_annotations, export_counts, label_counts)
+from core.export import (NO_LABEL, NOT_SEEN, annotation_table, annotation_warnings,
+                         combination_counts, export_annotations, export_counts, label_counts)
 from core.models import Category
 
 WALK, RUN, GROOM = 'move - walk', 'move - run', 'other - groom'
@@ -64,6 +64,23 @@ def test_labels_of_old_files(make_vb):
     assert titles[-3:] == [WALK, RUN, 'removed'] and row[-3:] == [1, 0, 1]
 
 
+def test_warnings(vb, tmp_path):
+    path = tmp_path / 'a.xlsx'
+
+    def below_table(user):
+        export_annotations(vb, user, path)
+        rows = list(openpyxl.load_workbook(path).active.values)[1 + len(vb.segments):]
+        assert all(value is None for row in rows for value in row[1:])
+        return [row[0] for row in rows]
+    unseen, unlabelled = (f'Warning: not all snippets have {text}/4)' for text in (
+        'been seen (unseen = 1', 'labels (unlabelled = 1'))
+    assert below_table('me') == [None, unseen, unlabelled]
+    crud.mark_seen(vb.segments[2], 'me', 'd')
+    assert below_table('me') == [None, unlabelled]
+    crud.create_annotation(vb.segments[2], 'me', 'd', WALK)
+    assert below_table('me') == []
+
+
 def test_files(vb, tmp_path):
     vb.set_categories([Category(name='=1+1', labels=['é']), *vb.get_categories()])
     crud.create_annotation(vb.segments[2], 'me', 'd', '=1+1 - é')
@@ -74,6 +91,7 @@ def test_files(vb, tmp_path):
     assert book.sheetnames == ['Annotations']
     expected = [[value if value != '' else None for value in row]
                 for row in annotation_table(vb, 'me')]
+    assert annotation_warnings(vb, 'me') == []
     cells = [list(row) for row in book['Annotations'].iter_rows()]
     assert [[cell.value for cell in row] for row in cells] == expected
     # Text, and not a formula or a number

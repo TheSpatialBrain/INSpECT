@@ -120,7 +120,7 @@ To continue later, open the same annotation file with `File` > `Open an annotati
 
 1. Choose the `Current user`, at the top of the window. It is empty when INSpECT is launched, and you can not annotate without it. If there is only one user in the annotation file, this name is chosen when the file is opened. A name chosen in this way is not kept for another project. The list contains the users of the annotation file which is open: choose one, or enter a new name and press `Enter`. Names are not case sensitive: they are always saved in lower case. Only the labels of this user are displayed, edited and counted in `Seen / Total` and `Labeled`, so that several people can annotate the same snippets independently
 2. Open an [annotation file](#annotation_file) with `File` > `Open an annotation file`, or import labels and create one. `Working on`, at the top of the window, displays its location. Snippets are shown in a random order, starting with the ones that the current user has not seen yet
-3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the ◀❚ and ❚▶ buttons on both sides of it, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it
+3. Videos are played automatically, in a loop, at the speed at which they were recorded. Pause and play them with the button below the video (❚❚ or ▶), or with the space bar. Change the playback speed with the slider, from ×0.1 to ×4: it is relative to the speed of the recording, and also displayed in frames per second (fps). It is kept for the next snippets, until you click on `Normal speed`. To view a video frame by frame, use the ◀❚ and ❚▶ buttons on both sides of it, or `Ctrl` + left and right arrow keys (`Cmd` on macOS): this also pauses it. The light blue bar displays the position in the snippet: click on it, or drag the mouse, to go to another moment. The time under the cursor is displayed
 4. Each tab is a camera, named after the end of the video names. The last tab, `All cameras`, displays all of them at once: double-click on one to enlarge it. Change tab by clicking on a tab, with `Ctrl+Tab` and `Ctrl+Shift+Tab`, with `Page Up` and `Page Down`, or with `Alt+1`, `Alt+2`...
 5. Zoom on a part of the video with the mouse wheel, up to ×20: what is under the cursor stays in place. Then drag the image to move it, and double-click to display the whole image again. The zoom is displayed in the corner, and is reset when you change snippet. There is no zoom in `All cameras`: double-click on a camera first
 6. Select or unselect labels to annotate the snippet, with the mouse or with [keyboard shortcuts](#shortcuts). The selected ones are blue
@@ -135,6 +135,7 @@ The limit between the videos and the controls below them can be moved, to change
 |---|---|---|
 | Play or pause | Space bar | ▶ or ❚❚ button |
 | Previous or next frame | `Ctrl` + left or right arrow | ◀❚ or ❚▶ button |
+| Go to a moment of the snippet | | Click or drag on the light blue bar |
 | Previous or next snippet | Left or right arrow | `Previous snippet`, `Next snippet` |
 | Previous or next camera | `Page Up` or `Page Down`, `Ctrl+Shift+Tab` or `Ctrl+Tab` | Click on a tab |
 | A given camera | `Alt+1`, `Alt+2`... | Click on its tab, or double-click on it in `All cameras` |
@@ -189,6 +190,13 @@ The `File` menu exports the annotations of the **current user** to a spreadsheet
 | 20211214_02_RF13-cam_ | RF13 | 02 | 0 | 0 | 0 |
 
 Here, the user has seen the second snippet and did not select any label. The third one was not seen yet.
+
+If the work is not finished, there are warnings below the table, after an empty row:
+
+* `Warning: not all snippets have been seen (unseen = 1/3)`
+* `Warning: not all snippets have labels (unlabelled = 2/3)`, which includes the unseen ones
+
+If you read the file with a program, ignore these rows. For example, with Python: `df = pd.read_excel(path)`, then `df = df[df['seen'].notna()]`.
 
 `Export counts`: two sheets, with numbers of snippets and percentages of the total number of snippets.
 
