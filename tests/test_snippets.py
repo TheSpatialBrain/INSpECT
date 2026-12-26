@@ -178,7 +178,7 @@ def test_different_number_of_frames(folder, caplog):
 
 @pytest.mark.parametrize('n_snippets', [3, 12])
 def test_recommended_names(tmp_path, labels, n_snippets):
-    "Example of the README, in a folder with any name"
+    "Example of the documentation, in a folder with any name"
     folder = tmp_path / 'my videos'
     folder.mkdir()
     for snippet in range(1, n_snippets + 1):

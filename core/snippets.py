@@ -2,7 +2,7 @@
 Create an annotation file from a folder of video snippets, or update it.
 
 The names of the videos can follow any pattern, as long as they are made of the name of the snippet
-followed by something specific to each camera. See the "Snippets" section of the README.
+followed by something specific to each camera. See docs/snippets.md.
 """
 import os
 import re

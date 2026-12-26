@@ -16,8 +16,8 @@ from core.name_pattern import NamePattern
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
-                          LabelText, NamePatternDialog, NameTable, ShortcutDialog, SnippetsDialog,
-                          VideoTab, best_grid, simplify_key)
+                          LabelButton, LabelText, NamePatternDialog, NameTable, ShortcutDialog,
+                          SnippetsDialog, VideoTab, best_grid, simplify_key)
 from gui.ui import UI, main, show_exception
 
 LABELS = {'move': ['walk', 'run'], 'other': ['groom']}
@@ -833,6 +833,14 @@ def test_long_names(ui, qtbot, segment, write_json):
     assert ui.minimumSizeHint().width() < width + 500 and item.toolTip() == label
     item.rename()  # The whole name can be edited
     assert ui.label_editor._field.text() == label
+
+
+def test_names_are_not_shortened_for_nothing(qtbot):
+    for text in ('Walking', 'Sniffing_rearing  [S]', 'R&&D'):
+        button = LabelButton(text)
+        qtbot.addWidget(button)
+        button.resize(button.sizeHint())
+        assert button.shown_text() == text.replace('&&', '&')
 
 
 def test_restoring_does_not_save_meanwhile(ui, segment, write_json, monkeypatch):
