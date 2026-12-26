@@ -1873,6 +1873,29 @@ class ShortcutDialog(QtWidgets.QDialog):
         self.select(self.selected)
 
 
+class ElidedLabel(QtWidgets.QLabel):
+    """Text which is shortened in the middle, instead of making the window wider"""
+    MIN_WIDTH = 100
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self.setToolTip(text)
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        hint = super().sizeHint()
+        return QtCore.QSize(min(hint.width(), self.MIN_WIDTH), hint.height())
+
+    def shown_text(self) -> str:
+        return self.fontMetrics().elidedText(
+            self.text(), QtCore.Qt.ElideMiddle, self.contentsRect().width())
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setPen(self.palette().windowText().color())
+        painter.drawText(self.contentsRect(), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+                         self.shown_text())
+
+
 class Status(QtWidgets.QWidget):
     remove_filter = Signal()
 
@@ -1881,17 +1904,17 @@ class Status(QtWidgets.QWidget):
         h_lyt = QtWidgets.QHBoxLayout(self)
         h_lyt.setContentsMargins(0, 0, 0, 0)
         h_lyt.addWidget(QtWidgets.QLabel('Viewing snippet:'))
-        self.c_viewing_lbl = QtWidgets.QLabel(self)
+        self.c_viewing_lbl = ElidedLabel(self)
         h_lyt.addWidget(self.c_viewing_lbl)
-        h_lyt.addSpacing(50)
+        h_lyt.addSpacing(30)
         h_lyt.addWidget(QtWidgets.QLabel('Seen / Total:'))
         self.c_count_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.c_count_lbl)
-        h_lyt.addSpacing(50)
+        h_lyt.addSpacing(30)
         h_lyt.addWidget(QtWidgets.QLabel('Labeled / Total:'))
         self.labeled_lbl = QtWidgets.QLabel(self)
         h_lyt.addWidget(self.labeled_lbl)
-        h_lyt.addSpacing(50)
+        h_lyt.addSpacing(30)
         self.filter_lbl = QtWidgets.QLabel(self)
         # Does not make the window wider if the text is long
         self.filter_lbl.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
