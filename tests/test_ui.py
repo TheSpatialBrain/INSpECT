@@ -14,7 +14,7 @@ from core.models import Category
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
-                          LabelEditor, NamePatternDialog, ShortcutDialog, SnippetsDialog,
+                          NamePatternDialog, ShortcutDialog, SnippetsDialog,
                           VideoTab, best_grid, simplify_key)
 from gui.ui import UI, show_exception
 
@@ -152,111 +152,234 @@ def test_invalid_label(ui, import_labels, monkeypatch, errors):
     assert list(ui.panel.groups['move'].buttons) == ['walk', 'run']
 
 
-def use_editor(ui, monkeypatch, *select, names=(), confirm=True):
-    "Select a category, or a category and a label, in the label editor"
-    ui.label_editor.show_categories(ui.categories, (*select, '')[:2])
-    names = list(names)
-    monkeypatch.setattr(QtWidgets.QInputDialog, 'getText',
-                        lambda *args: (names.pop(0), True) if names else ('', False))
+def use_editor(ui, monkeypatch, *select, confirm=True):
+    "Item of a category, or of a category and a label, in the label editor"
+    if not ui.is_editing:
+        ui.edit_labels_action.trigger()
     Box = QtWidgets.QMessageBox
     asked = []
     monkeypatch.setattr(Box, 'question', lambda *args: asked.append(args[2]) or (
         Box.Yes if confirm else Box.No))
-    return ui.label_editor, asked
+    return ui.label_editor.item(*select), asked
 
 
-def test_label_editor(ui, segment, write_json, monkeypatch, errors):
-    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', ['move - walk'])])]}))
-    opened = []
-    monkeypatch.setattr(ui.label_editor, 'exec', lambda: opened.append(ui.label_editor.selected()))
-    ui.edit_labels_action.trigger()
-    editor = ui.label_editor
-    assert opened == [('', '')] and not editor.rename_btn.isEnabled()
-    assert not editor.delete_btn.isEnabled() and not editor.add_label_btn.isEnabled()
-
-    use_editor(ui, monkeypatch, names=[' new '])
-    editor.add_category_btn.click()
-    assert file_labels(ui) == {**LABELS, 'new': []} and editor.selected() == ('new', '')
-    use_editor(ui, monkeypatch, 'new', names=['jump'])
-    editor.add_label_btn.click()
-    assert file_labels(ui)['new'] == ['jump'] and editor.selected() == ('new', 'jump')
-    use_editor(ui, monkeypatch, 'move', 'walk', names=['stroll'])
-    editor.rename_btn.click()
-    assert file_labels(ui)['move'] == ['stroll', 'run'] and saved(ui) == [('me', ['move - stroll'])]
-    use_editor(ui, monkeypatch, 'move', names=['Locomotion'])
-    editor.rename_btn.click()
-    assert list(file_labels(ui)) == ['Locomotion', 'other', 'new']
-    assert ticked(ui) == ['Locomotion - stroll'] and errors == []
-    # Cancelled, or impossible
-    before = ui.c_path.read_text()
-    use_editor(ui, monkeypatch, 'other')
-    for btn in [editor.add_category_btn, editor.add_label_btn, editor.rename_btn]:
-        btn.click()
-    use_editor(ui, monkeypatch, 'other', names=['new'])
-    editor.rename_btn.click()
-    assert len(errors) == 1 and ui.c_path.read_text() == before
+def type_name(ui, qtbot, text, key=Qt.Key_Return):
+    field = ui.label_editor._field
+    field.selectAll()
+    qtbot.keyClicks(field, text)
+    qtbot.keyClick(field, key)
 
 
-def test_moving_labels(ui, segment, write_json, monkeypatch, errors):
+def focused(ui):
+    item = ui.focusWidget()
+    return item.category, item.label
+
+
+@pytest.fixture
+def editing(ui, qtbot, segment, write_json):
     walk = 'move - walk'
-    ui.open_file(write_json({'segments': [segment('a', [('me', 'd', [walk])])],
-                             'shortcuts': {'me': {walk: 'W'}}}))
-    editor = ui.label_editor
+    ui.open_file(write_json({
+        'segments': [segment('a', [('me', 'd', [walk])]), segment('b', [('you', 'd', [walk])])],
+        'shortcuts': {'me': {walk: 'W'}}}))
+    ui.activateWindow()
+    qtbot.waitUntil(ui.isActiveWindow)
+    ui.next_seg()  # The first one was seen by the user, and is shown last
+    assert ui.c_seg.uid == 'a'
+    ui.edit_btn.click()
+    return ui.label_editor
+
+
+def test_edit_mode(ui, editing, qtbot):
+    assert editing.isVisible() and not ui._panel_area.isVisible() and not ui.edit_btn.isVisible()
+    assert ui.edit_labels_action.isChecked() and focused(ui) == ('move', '')
+    # The shortcuts of the labels do nothing, but the other ones can be used
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_W)
+    assert ticked(ui) == ['move - walk']
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_Left)
+    assert ui.c_seg.uid == 'b'
+    ui.user_cb.setEditText('you')
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_Escape)
+    assert not editing.isVisible() and ui._panel_area.isVisible() and ui.edit_btn.isVisible()
+    ui.user_cb.setEditText('me')
+    assert ticked(ui) == []
+    qtbot.keyClick(ui.focusWidget(), Qt.Key_W)
+    assert ticked(ui) == ['move - walk']
+    # Closed with the project
+    for leave in (editing.done_btn.click, ui.edit_labels_action.trigger,
+                  lambda: ui.open_file(str(ui.c_path)), ui.close_file):
+        ui.edit_labels_action.trigger()
+        assert editing.isVisible()
+        leave()
+        assert not editing.isVisible()
+    assert ui.no_labels.isVisible() and not ui.edit_labels_action.isEnabled()
+
+
+def test_names_in_the_editor(ui, editing, qtbot, errors):
+    editing.add_btn.click()
+    type_name(ui, qtbot, ' new ')
+    assert file_labels(ui) == {**LABELS, 'new': []} and focused(ui) == ('new', '')
+    editing.box('new').add_btn.click()
+    type_name(ui, qtbot, 'jump')
+    assert file_labels(ui)['new'] == ['jump'] and focused(ui) == ('new', 'jump')
+    qtbot.mouseDClick(editing.item('move', 'walk'), Qt.LeftButton)
+    type_name(ui, qtbot, 'slow walk')
+    assert file_labels(ui)['move'] == ['slow walk', 'run']
+    assert saved(ui) == [('me', ['move - slow walk'])]
+    assert focused(ui) == ('move', 'slow walk')
+    qtbot.keyClick(editing.item('move'), Qt.Key_F2)
+    type_name(ui, qtbot, 'Locomotion')
+    assert list(file_labels(ui)) == ['Locomotion', 'other', 'new']
+    assert ticked(ui) == ['Locomotion - slow walk'] and errors == []
+    # Cancelled, not changed, or impossible
+    before = ui.c_path.read_text()
+    for start in (editing.add_btn.click, editing.box('other').add_btn.click,
+                  editing.item('other').rename):
+        for text, key in (('x', Qt.Key_Escape), (' ', Qt.Key_Return)):
+            start()
+            type_name(ui, qtbot, text, key)
+    editing.item('other').rename()
+    type_name(ui, qtbot, 'other')
+    assert ui.c_path.read_text() == before and errors == [] and ui.is_editing
+    editing.item('other').rename()
+    type_name(ui, qtbot, 'new')
+    assert len(errors) == 1 and ui.c_path.read_text() == before
+    assert editing.item('other').text_lbl.isVisible()
+
+
+def test_name_accepted_by_clicking_elsewhere(ui, editing, qtbot):
+    editing.item('move', 'walk').rename()
+    qtbot.keyClicks(editing._field, 'stroll')
+    qtbot.mouseClick(editing.item('other', 'groom'), Qt.LeftButton)
+    qtbot.waitUntil(lambda: file_labels(ui)['move'] == ['stroll', 'run'])
+    # When starting another change, or leaving
+    editing.item('move', 'run').rename()
+    qtbot.keyClicks(editing._field, 'sprint')
+    editing.add_btn.click()
+    assert file_labels(ui)['move'] == ['stroll', 'sprint']
+    editing.item('other', 'groom').rename()
+    qtbot.keyClicks(editing._field, 'wash')
+    editing.done_btn.click()
+    assert file_labels(ui)['other'] == ['wash'] and not ui.is_editing
+    assert list(ui.panel.groups['other'].buttons) == ['wash']
+    ui.edit_labels_action.trigger()
+    editing.item('other', 'wash').rename()
+    qtbot.keyClicks(editing._field, 'lick')
+    ui.setAttribute(Qt.WA_DeleteOnClose, False)
+    ui.close()
+    assert file_labels(ui)['other'] == ['lick']
+
+
+def test_moving_labels(ui, editing, qtbot, errors):
+    walk = 'move - walk'
 
     def order():
         labels = {name: list(group.buttons) for name, group in ui.panel.groups.items()}
         assert list(labels.items()) == list(file_labels(ui).items())  # Dicts ignore the order
         return labels
-    use_editor(ui, monkeypatch, 'move', 'walk')
-    assert not editor.up_btn.isEnabled() and editor.down_btn.isEnabled()
-    editor.down_btn.click()
+
+    def press(category, label, key, modifier=Qt.NoModifier):
+        qtbot.keyClick(editing.item(category, label), key, modifier)
+    press('move', 'walk', Qt.Key_Down, Qt.AltModifier)
     assert order() == {'move': ['run', 'walk'], 'other': ['groom']}
-    assert editor.selected() == ('move', 'walk')
-    assert editor.up_btn.isEnabled() and not editor.down_btn.isEnabled()
-    use_editor(ui, monkeypatch, 'other')
-    editor.up_btn.click()
-    assert list(order()) == ['other', 'move'] and editor.selected() == ('other', '')
+    assert focused(ui) == ('move', 'walk')
+    press('move', 'walk', Qt.Key_Down, Qt.AltModifier)  # Already the last one
+    assert order()['move'] == ['run', 'walk']
+    press('other', '', Qt.Key_Up, Qt.AltModifier)
+    assert list(order()) == ['other', 'move'] and focused(ui) == ('other', '')
+    press('other', '', Qt.Key_Down)
+    assert focused(ui) == ('other', 'groom')
+    press('other', 'groom', Qt.Key_Up)
+    press('other', '', Qt.Key_Up)
+    assert focused(ui) == ('other', '')
     # Everything else is the same
     assert ticked(ui) == [walk] and saved(ui) == [('me', [walk])]
     assert file_shortcuts(ui) == {walk: 'W'} and errors == []
-    use_editor(ui, monkeypatch)
-    assert not editor.up_btn.isEnabled() and not editor.down_btn.isEnabled()
 
 
-def test_dragging_labels(qtbot):
-    tree = LabelEditor().tree
-    editor = tree.window()
-    qtbot.addWidget(editor)
-    editor.show_categories([Category(name=n, labels=[n + '1', n + '2', n + '3']) for n in 'ab'])
-    editor.show()
-    a, b = tree.topLevelItem(0), tree.topLevelItem(1)
+def test_moving_to_another_category(ui, editing, monkeypatch, errors):
+    item, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
+    before = ui.c_path.read_text()
+    editing.move_to(item, 'other', 0)
+    assert '2 snippets' in asked[0] and '"move - walk" becomes "other - walk"' in asked[0]
+    assert ui.c_path.read_text() == before
+    item, asked = use_editor(ui, monkeypatch, 'move', 'walk')
+    editing.move_to(item, 'other', 0)
+    assert len(asked) == 1 and file_labels(ui) == {'move': ['run'], 'other': ['walk', 'groom']}
+    assert ticked(ui) == ['other - walk'] and focused(ui) == ('other', 'walk')
+    assert [saved(ui, ix) for ix in range(2)] == [
+        [('me', ['other - walk'])], [('you', ['other - walk'])]]
+    assert file_shortcuts(ui) == {'other - walk': 'W'}
+    # With the menu. No question if the label was not used
+    menu = editing.item_menu(editing.item('move', 'run'))
+    submenu = menu.findChild(QtWidgets.QMenu)
+    submenu.actions()[0].trigger()
+    assert file_labels(ui) == {'move': [], 'other': ['walk', 'groom', 'run']} and len(asked) == 1
+    # Already in this category
+    editing.add_label.emit('move', 'walk')
+    editing.move_to(editing.item('other', 'walk'), 'move', 0)
+    assert len(errors) == 1 and 'already exists' in str(errors[0]) and len(asked) == 1
 
-    def target(item, over, below):
-        "Drop on the upper or on the lower half of another item"
-        rect = tree.visualItemRect(over)
-        y = rect.bottom() - 2 if below else rect.top() + 2
-        return tree.drop_target(item, QPoint(rect.center().x(), y))[0]
-    a1, a2, a3 = (a.child(ix) for ix in range(3))
-    assert [target(a1, x, below) for x in (a1, a2, a3) for below in (0, 1)] == [0, 0, 0, 1, 1, 2]
-    assert [target(a3, x, below) for x in (a1, a2, a3) for below in (0, 1)] == [0, 1, 1, 2, 2, 2]
-    assert target(a3, a, True) == 0
-    # Not in another category
-    assert target(a1, b, True) is None and target(a1, b.child(0), True) is None
-    # Under the last item
-    end = QPoint(20, tree.visualItemRect(b.child(2)).bottom() + 30)
-    assert tree.drop_target(a1, end) == (None, None)
-    assert tree.drop_target(b.child(0), end)[0] == 2 and tree.drop_target(a, end)[0] == 1
-    # Categories can be dropped on labels: before or after the whole category
-    assert target(a, a3, True) == 0 and target(a, b, True) == 0
-    assert target(a, b.child(2), True) == 1 and target(b, a, True) == 0
-    b.setExpanded(False)
-    assert target(a, b, True) == 1
-    moves = []
-    tree.moved.connect(lambda *args: moves.append(args))
-    tree.move_to(a1, 0)  # Same place
-    tree.move_to(a1, 2)
-    tree.move_to(b, 0)
-    assert moves == [('a', 'a1', 2), ('b', '', 0)]
+
+def send_drag(item, target, below=False, right=False, release=True):
+    "Drag an item on a part of another widget"
+    x = int(target.width() * (.75 if right else .25))
+    y = target.height() - 2 if below else 2
+    end = QPointF(target.mapToGlobal(QPoint(x, y)))
+    start = QPointF(item.mapToGlobal(QPoint(20, 5)))
+    events = [(QEvent.MouseButtonPress, start, Qt.LeftButton), (QEvent.MouseMove, end, Qt.NoButton)]
+    if release:
+        events.append((QEvent.MouseButtonRelease, end, Qt.LeftButton))
+    for kind, pos, button in events:
+        QtWidgets.QApplication.sendEvent(item, QMouseEvent(
+            kind, QPointF(item.mapFromGlobal(pos.toPoint())), pos, button, Qt.LeftButton,
+            Qt.NoModifier))
+
+
+def test_dragging_labels(ui, editing, qtbot, monkeypatch):
+    for name in ('jump', 'climb'):
+        editing.add_label.emit('move', name)
+    editing.add_category.emit('new')
+    use_editor(ui, monkeypatch, 'new')
+
+    def move(source, target, **kwargs):
+        qtbot.wait(5)  # Until the layout is updated
+        send_drag(editing.item(*source), editing.item(*target), **kwargs)
+        return file_labels(ui)
+    assert move(('move', 'walk'), ('move', 'jump'), below=True)['move'] == [
+        'run', 'jump', 'walk', 'climb']
+    assert move(('move', 'climb'), ('move', 'run'))['move'] == ['climb', 'run', 'jump', 'walk']
+    assert move(('move', 'climb'), ('move', 'climb'), below=True)['move'][0] == 'climb'
+    assert move(('move', 'jump'), ('move', ''))['move'] == ['jump', 'climb', 'run', 'walk']
+    # In another category, which can be empty
+    assert move(('move', 'jump'), ('new', ''))['new'] == ['jump']
+    assert move(('move', 'walk'), ('other', 'groom'), below=True)['other'] == ['groom', 'walk']
+    assert ticked(ui) == ['other - walk']
+    # Categories, before or after the one under the mouse
+    assert list(move(('new', ''), ('move', 'run'))) == ['new', 'move', 'other']
+    assert list(move(('new', ''), ('other', ''), right=True)) == ['move', 'other', 'new']
+    assert list(move(('move', ''), ('other', ''))) == ['move', 'other', 'new']
+    # Outside, or cancelled
+    before = ui.c_path.read_text()
+    qtbot.wait(5)
+    send_drag(editing.item('move', 'run'), ui.nav.next_btn)
+    send_drag(editing.item('move', 'run'), editing.item('new'), release=False)
+    assert editing._line.isVisible() and editing._ghost.isVisible()
+    qtbot.keyClick(editing.item('move', 'run'), Qt.Key_Escape)
+    assert not editing._line.isVisible() and not editing._ghost.isVisible() and ui.is_editing
+    assert ui.c_path.read_text() == before
+
+
+def test_deleting_from_the_editor(ui, editing, qtbot, monkeypatch):
+    item, asked = use_editor(ui, monkeypatch, 'move', 'run')
+    item.delete_btn.click()
+    qtbot.keyClick(editing.item('move'), Qt.Key_Delete)
+    assert len(asked) == 2 and file_labels(ui) == {'other': ['groom']}
+    editing.item('other').delete()
+    # A category can still be added
+    assert ui.categories == [] and editing.add_btn.isVisible() and not ui.no_labels.isVisible()
+    editing.add_btn.click()
+    type_name(ui, qtbot, 'new')
+    assert file_labels(ui) == {'new': []}
 
 
 NAMES_TABLE = 'string\tDDDDDDDD_SS_TT_AAAA\ndate\tDDDDDDDD\nsession\tSS\ntrial\tTT\nsubject\tAAAA'
@@ -418,28 +541,27 @@ def test_deleting_labels(ui, segment, write_json, monkeypatch, errors):
         segment('b', [('you', 'd', ['move - walk'])]),
         segment('c', [('you', 'd', ['other - groom'])])]}))
     ui.seg_ix = 2  # The only one labeled by this user
-    editor, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
-    editor.delete_btn.click()
+    item, asked = use_editor(ui, monkeypatch, 'move', 'walk', confirm=False)
+    item.delete_btn.click()
     assert '"move - walk"' in asked[0] and 'annotations of 2 snippets' in asked[0]
     assert ticked(ui) == ['move - walk', 'move - run'] and crud.list_versions(ui.c_path) == []
-    use_editor(ui, monkeypatch, 'move', 'walk')
-    editor.delete_btn.click()
+    use_editor(ui, monkeypatch, 'move', 'walk')[0].delete_btn.click()
     assert file_labels(ui) == {'move': ['run'], 'other': ['groom']}
     assert [saved(ui, ix) for ix in range(3)] == [
         [('me', ['move - run']), ('you', [])], [('you', [])], [('you', ['other - groom'])]]
     assert ui.stats.c_count_lbl.text() == '1 / 3 (2 more to go)'
-    assert editor.selected() == ('move', '')
+    assert focused(ui) == ('move', '')
     # Including the changes made just before, in the same session
     click(ui, 'groom')
-    editor, asked = use_editor(ui, monkeypatch, 'other')
-    editor.delete_btn.click()
+    item, asked = use_editor(ui, monkeypatch, 'other')
+    item.delete_btn.click()
     assert 'the category "other" and its 1 labels' in asked[0] and '2 snippets' in asked[0]
     assert file_labels(ui) == {'move': ['run']} and list(ui.panel.groups) == ['move']
     version = json.loads(crud.list_versions(ui.c_path)[-1].read_text())
     assert version['segments'][0]['annotations'][-1]['labels'] == ['other - groom']
     # Without any labels left
-    use_editor(ui, monkeypatch, 'move')
-    editor.delete_btn.click()
+    use_editor(ui, monkeypatch, 'move')[0].delete_btn.click()
+    ui.label_editor.done_btn.click()
     assert file_labels(ui) is None and ui.no_labels.isVisible() and errors == []
 
 
@@ -1546,7 +1668,7 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
                  'Open an annotation file...', 'Recent annotation files...',
                  'Export annotations...', 'Export counts...', 'Quit'],
         'Recent annotation files...': [],
-        'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
+        'Edit': ['Edit labels', 'Keyboard shortcuts...'],
         'View': ['Progress bar'],
         'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
                   'Read information from the names...', 'Restore a previous version...'],
@@ -1905,8 +2027,8 @@ def test_shortcuts_follow_the_labels(ui, qtbot, segment, write_json, monkeypatch
     qtbot.waitUntil(ui.isActiveWindow)
     edit(ui, monkeypatch, 'move', 'walk', 'stroll')
     ui.label_editor.rename_category.emit('move', 'Locomotion')
-    use_editor(ui, monkeypatch, 'other', 'groom')
-    ui.label_editor.delete_btn.click()
+    use_editor(ui, monkeypatch, 'other', 'groom')[0].delete()
+    ui.label_editor.done_btn.click()
     assert file_shortcuts(ui) == {'Locomotion - stroll': 'W', 'Locomotion - run': 'R'}
     qtbot.keyClick(ui.video_tabs.tabs.tabBar(), Qt.Key_W)
     assert ticked(ui) == ['Locomotion - stroll']

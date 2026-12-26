@@ -305,6 +305,30 @@ def move_label(categories: List[Category], category: str, label: str,
     return categories
 
 
+def change_category(categories: List[Category], vb: Optional[VideoBase], category: str, label: str,
+                    new_category: str,
+                    position: int) -> Tuple[List[Category], Optional[VideoBase]]:
+    """Move a label to another category, and rename it in the annotations of all the users."""
+    old, new = find_category(categories, category), find_category(categories, new_category)
+    if old is None or new is None or label not in old[1].labels:
+        raise ValueError(f'Can not move "{label}" from "{category}" to "{new_category}"')
+    old_full, new_full = old[1].full_label(label), new[1].full_label(label)
+    check_available(categories, new_full)
+    old[1].labels.remove(label)
+    new[1].labels.insert(position, label)
+    rename_in_annotations(vb, old_full, new_full)
+    return categories, vb
+
+
+def rename_in_annotations(vb: Optional[VideoBase], old_full: str, new_full: str) -> None:
+    """Rename a full label in the annotations and in the shortcuts of all the users."""
+    for seg in (vb.segments if vb is not None else []):
+        for an in seg.annotations:
+            renamed = [new_full if lb == old_full else lb for lb in an.labels]
+            an.labels = list(dict.fromkeys(renamed))
+    change_shortcuts(vb, lambda label: new_full if label == old_full else label)
+
+
 def check_available(categories: List[Category], full_label: str) -> None:
     if any(full_label in cat.full_labels() for cat in categories):
         raise ValueError(f'"{full_label}" already exists')
@@ -399,11 +423,7 @@ def rename_label(categories: List[Category], vb: Optional[VideoBase], category: 
     # Would merge both labels, with no way to tell them apart afterwards
     check_available(categories, new_full)
     cat.labels = [new_label if lb == old_label else lb for lb in cat.labels]
-    for seg in (vb.segments if vb is not None else []):
-        for an in seg.annotations:
-            renamed = [new_full if lb == old_full else lb for lb in an.labels]
-            an.labels = list(dict.fromkeys(renamed))
-    change_shortcuts(vb, lambda label: new_full if label == old_full else label)
+    rename_in_annotations(vb, old_full, new_full)
     return categories, vb
 
 

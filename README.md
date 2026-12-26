@@ -154,7 +154,7 @@ Labels can be selected and unselected with the keyboard. Use `Edit` > `Keyboard 
 
 * Keys can be used alone, or with `Shift`. If a digit or a symbol needs `Shift` on your keyboard, only its name is displayed: `1`, and not `Shift+1`. Keys that are already used by INSpECT, such as the arrows, are refused
 * If the key is already the shortcut of another label, INSpECT asks if you want to replace it
-* Each user has their own shortcuts, saved in the annotation file. They are updated if you rename or delete a label
+* Each user has their own shortcuts, saved in the annotation file. They are updated if you rename, move or delete a label
 * While you type your user name, the keys are written in the field. Press `Enter` to use the shortcuts again
 
 ### <a name="filter"></a> Only displaying some snippets
@@ -407,13 +407,21 @@ If the structure is not valid, nothing is imported and the problems are listed w
 
 ##  <a name="label_edit"></a> Editing labels
 
-Use `Edit` > `Edit labels` to change the labels of the project, before or after creating the annotation file. The window displays the categories and their labels. Select one of them, then use the buttons:
+Click on `Edit labels`, above the labels, or use `Edit` > `Edit labels` (`Ctrl+E`), to change the labels of the project, before or after creating the annotation file. The labels can then be edited in place. They can not be used to annotate during this time, with the mouse nor with their keyboard shortcuts. Click on `Done`, or press `Escape`, to go back to the annotation.
 
-* `Add a category`
-* `Add a label`, to the selected category
-* `Rename` the selected category or label, or double-click on it
-* `Move up` or `Move down` the selected category or label. You can also drag it with the mouse. A label can not be moved to another category, as this would change the annotations
-* `Delete` the selected category or label. If it was used, INSpECT displays the number of snippets and asks for a confirmation, as **the annotations are deleted too**
+| Action | Mouse | Keyboard, on the selected item |
+|---|---|---|
+| Add a label or a category | `+ Add a label`, `+ Add a category` | |
+| Rename | Double-click | `F2` or `Enter` |
+| Move | Drag to the new position. A blue line shows where it will go | `Alt` + up or down arrow |
+| Delete | ✕ | `Delete` |
+| Select another item | Click | Up or down arrow |
+
+These functions are also in a menu, with a right-click. When you type a name, press `Enter` or click elsewhere to accept it, and `Escape` to cancel.
+
+A label can be **moved to another category**, by dragging it or with a right-click. As the category is a part of its name in the annotations, `Rearing - Initiation` then becomes, for example, `Locomotion - Initiation` in the annotations of all the users. If the label was already used, INSpECT displays the number of snippets and asks for a confirmation.
+
+When you **delete** a category or a label that was used, INSpECT also displays the number of snippets and asks for a confirmation, as **the annotations are deleted too**.
 
 Changes are immediately saved in the annotation file, both in its list of labels and in the annotations of all the users. They are not made in the document from which the labels were imported, nor in other annotation files.
 
