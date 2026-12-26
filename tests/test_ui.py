@@ -1211,6 +1211,7 @@ def test_long_snippet_name(qtbot, ui, segment, write_json):
     ui.show()
     name = 'subject_' * 30 + 'end'
     ui.open_file(write_json({'segments': [segment('a')]}))
+    qtbot.wait(10)  # The layout is not updated at once
     width = ui.minimumSizeHint().width()
     label = ui.stats.c_viewing_lbl
     assert label.shown_text() == 'a'
