@@ -35,6 +35,9 @@ def wait_cursor():
         QtWidgets.QApplication.restoreOverrideCursor()
 
 
+SHOW_PROGRESS = 'view/progress_bar'  # Name in the preferences
+
+
 class UI(QtWidgets.QMainWindow):
     """
     Main window.
@@ -143,6 +146,7 @@ class UI(QtWidgets.QMainWindow):
         splitter.setStretchFactor(0, 1)
         self.set_categories([])
         # Videos
+        self.player.progress.setVisible(self.progress_action.isChecked())
         self.video_reader = VideoReader(self.player.interval)
         self.video_reader.frame_ready.connect(self.video_tabs.set_frame)
         self.video_reader.read_error.connect(log.warning)
@@ -204,6 +208,11 @@ class UI(QtWidgets.QMainWindow):
         self.edit_labels_action = add(menu, '&Edit labels...', 'Ctrl+E', self.edit_labels)
         self.shortcuts_action = add(menu, '&Keyboard shortcuts...', 'Ctrl+K',
                                     self.choose_shortcuts)
+        menu = menu_bar.addMenu('&View')
+        self.progress_action = menu.addAction('&Progress bar')
+        self.progress_action.setCheckable(True)
+        self.progress_action.setChecked(settings().value(SHOW_PROGRESS, True, type=bool))
+        self.progress_action.toggled.connect(self.show_progress)
         menu = menu_bar.addMenu('&Tools')
         self.filter_action = add(menu, '&Filter snippets by labels...', 'Ctrl+F',
                                  self.choose_filter)
@@ -217,6 +226,12 @@ class UI(QtWidgets.QMainWindow):
         self.help_action = add(menu, 'INSpECT &help', 'F1', self.open_help)
         self.about_action = add(menu, '&About INSpECT', None, self.show_about)
         return menu_bar
+
+    @Slot(bool)
+    def show_progress(self, visible: bool):
+        "Kept for the next time INSpECT is opened"
+        self.player.progress.setVisible(visible)
+        settings().setValue(SHOW_PROGRESS, visible)
 
     def update_controls(self):
         "Gray out the functions that can not be used yet"
@@ -1144,6 +1159,12 @@ class UI(QtWidgets.QMainWindow):
     def get_labels_ticked(self) -> List[str]:
         """Return the full labels ("category - label") that are currently ticked."""
         return [label for group in self.panel.groups.values() for label in group.checked_labels()]
+
+
+def settings() -> QtCore.QSettings:
+    "Preferences for the display, on this computer and for this account"
+    return QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope,
+                            'TheSpatialBrain', 'INSpECT')
 
 
 def show_exception(exception_type, exception, traceback):

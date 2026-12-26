@@ -490,6 +490,9 @@ class Player(QtWidgets.QWidget):
         self.prev_frame_btn = SymbolButton('<|', 'Previous frame', keys[0])
         self.next_frame_btn = SymbolButton('|>', 'Next frame', keys[1])
         self.progress = ProgressBar()
+        policy = self.progress.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # The other controls do not move
+        self.progress.setSizePolicy(policy)
         # Otherwise the slider moves instead of changing segment with the arrow keys
         self.speed_sl.setFocusPolicy(QtCore.Qt.NoFocus)
         lyt = QtWidgets.QHBoxLayout(self)
