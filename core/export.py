@@ -61,7 +61,7 @@ def annotation_table(vb: VideoBase, user: str) -> Table:
 
 
 def label_counts(vb: VideoBase, user: str) -> Table:
-    "Number of snippets with each label, alone or with other ones"
+    """Number of snippets with each label, alone or with other ones"""
     labels, selected = labels_of_user(vb, user)
     counts = Counter(label for used in selected for label in used)
     return [['label', 'snippets', 'percentage'],
@@ -83,7 +83,7 @@ def combination_counts(vb: VideoBase, user: str) -> Table:
 
 
 def annotation_warnings(vb: VideoBase, user: str) -> List[str]:
-    "Tell if the work of the user does not seem to be finished"
+    """Tell if the work of the user does not seem to be finished"""
     n_total = len(vb.segments)
     n_unseen = n_total - sum(vb.segments_seen_by(user))
     n_unlabelled = n_total - sum(vb.segments_labeled_by(user))
@@ -98,18 +98,20 @@ def annotation_warnings(vb: VideoBase, user: str) -> List[str]:
 
 
 def export_annotations(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
+    """Spreadsheet with one row per snippet. See annotation_table."""
     save_tables([('Annotations', annotation_table(vb, user))], path,
                 annotation_warnings(vb, user))
 
 
 def export_counts(vb: VideoBase, user: str, path: Union[Path, str]) -> None:
+    """Spreadsheet with two sheets. See label_counts and combination_counts."""
     save_tables([('Labels', label_counts(vb, user)),
                  ('Combinations', combination_counts(vb, user))], path)
 
 
 def save_tables(tables: Sequence[Tuple[str, Table]], path: Union[Path, str],
                 warnings: Sequence[str] = ()) -> None:
-    "One sheet per table, whose titles stay visible. Warnings are below the table, after a gap"
+    """One sheet per table, whose titles stay visible. Warnings are below the table, after a gap"""
     book = Workbook(write_only=True)
     for name, (titles, *rows) in tables:
         sheet = book.create_sheet(name)
