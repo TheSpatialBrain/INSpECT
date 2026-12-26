@@ -21,6 +21,7 @@ from core.name_pattern import (CAMERA, NamePattern, apply_pattern, describe_unma
                                read_fields, read_new_segments, segment_cameras, segment_names)
 from core.video_reader import VideoReader
 import gui.controls as ctrl
+from gui.label_editor import LabelEditor
 
 GUI_DIR = Path(__file__).resolve().parent
 HELP_URL = f'{about.REPOSITORY}#gui-use'
@@ -99,7 +100,7 @@ class UI(QtWidgets.QMainWindow):
         # Otherwise, the shortcuts of the labels would be typed in the name
         self.user_cb.lineEdit().returnPressed.connect(self.focus_cameras)
         self.user_cb.activated.connect(self.confirm_user)
-        self.label_editor = ctrl.LabelEditor(self)
+        self.label_editor = LabelEditor(self)
         self.connect_label_editor()
         self.menu_bar = self.create_menu()
         top_bar_lyt.addWidget(self.menu_bar)
@@ -145,7 +146,13 @@ class UI(QtWidgets.QMainWindow):
         self.nav.pressed.connect(self.nav_pressed)
         self.nav.released.connect(self.video_tabs.edge.release)
         right_lyt.addWidget(self.no_labels, 1)
+        self.edit_btn = QtWidgets.QPushButton('Edit labels')
+        self.edit_btn.setToolTip('Add, rename, move or delete labels and categories')
+        self.edit_btn.setFocusPolicy(Qt.NoFocus)  # The keyboard shortcuts can still be used
+        self.edit_btn.clicked.connect(self.edit_labels_action.trigger)
+        right_lyt.addWidget(self.edit_btn, 0, Qt.AlignRight)
         right_lyt.addWidget(self._panel_area, 1)
+        right_lyt.addWidget(self.label_editor, 1)
         right_lyt.addWidget(self.names_panel)
         right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
@@ -197,7 +204,8 @@ class UI(QtWidgets.QMainWindow):
             action = menu.addAction(text)
             if shortcut is not None:
                 action.setShortcut(QtGui.QKeySequence(shortcut))
-            action.triggered.connect(lambda: function())  # Without the "checked" argument
+            if function is not None:
+                action.triggered.connect(lambda: function())  # Without the "checked" argument
             self.addAction(action)  # The shortcut is also available when the menu is closed
             return action
         menu = menu_bar.addMenu('&File')
@@ -213,7 +221,9 @@ class UI(QtWidgets.QMainWindow):
         menu.addSeparator()
         self.quit_action = add(menu, '&Quit', 'Ctrl+Q', self.close)
         menu = menu_bar.addMenu('&Edit')
-        self.edit_labels_action = add(menu, '&Edit labels...', 'Ctrl+E', self.edit_labels)
+        self.edit_labels_action = add(menu, '&Edit labels', 'Ctrl+E', None)
+        self.edit_labels_action.setCheckable(True)
+        self.edit_labels_action.toggled.connect(self.edit_labels)
         self.shortcuts_action = add(menu, '&Keyboard shortcuts...', 'Ctrl+K',
                                     self.choose_shortcuts)
         menu = menu_bar.addMenu('&View')
@@ -280,7 +290,7 @@ class UI(QtWidgets.QMainWindow):
         self.new_action.setEnabled(has_labels)
         self.new_action.setText('&New annotation file...' if has_labels else
                                 '&New annotation file (import labels first)')
-        self.edit_labels_action.setEnabled(has_labels)
+        self.edit_labels_action.setEnabled(has_labels or self.is_editing)
         self.filter_action.setEnabled(has_labels and has_file)
         self.shortcuts_action.setEnabled(has_labels and has_file)
         self.export_action.setEnabled(has_labels and has_file)
@@ -316,6 +326,7 @@ class UI(QtWidgets.QMainWindow):
             f'{platform.system()}</small></p>'))
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self.stop_editing()
         if not self.save_annotations() and not self.confirm_close():
             event.ignore()
             return
@@ -441,6 +452,7 @@ class UI(QtWidgets.QMainWindow):
     @Slot(str)
     def open_file(self, new_path: str):
         # Annotations of the previous file
+        self.stop_editing()
         if not self.save_annotations():
             return
         try:
@@ -517,6 +529,7 @@ class UI(QtWidgets.QMainWindow):
 
     def close_file(self) -> bool:
         "Go back to an empty window. Return False if the annotations could not be saved."
+        self.stop_editing()
         if not self.save_annotations():
             return False
         self._vb = None
@@ -639,6 +652,7 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def new_file(self):
         "Create an annotation file from a snippets folder and open it"
+        self.stop_editing()
         if not self.categories:
             self.show_error('No labels', 'The labels have to be defined first. Import them from a '
                                          'text, Word or Writer document.')
@@ -1059,11 +1073,22 @@ class UI(QtWidgets.QMainWindow):
         self.panel.label_toggled.connect(self.new_annotation)
         self._panel_area.setWidget(self.panel)  # Deletes the previous one
         self._panel_area.setMinimumWidth(self.panel.sizeHint().width() + 20)
-        self._panel_area.setVisible(len(categories) > 0)
-        self.no_labels.setVisible(len(categories) == 0)
+        self.show_label_widgets()
         self.update_controls()
         self.show_annotations()
         self.set_shortcuts()
+
+    @property
+    def is_editing(self) -> bool:
+        "The labels are being edited, instead of being used to annotate"
+        return self.edit_labels_action.isChecked()
+
+    def show_label_widgets(self):
+        has_labels = len(self.categories) > 0
+        for widget in (self._panel_area, self.edit_btn):
+            widget.setVisible(has_labels and not self.is_editing)
+        self.no_labels.setVisible(not has_labels and not self.is_editing)
+        self.label_editor.setVisible(self.is_editing)
 
     # Keyboard shortcuts of the labels
     def set_shortcuts(self):
@@ -1083,6 +1108,7 @@ class UI(QtWidgets.QMainWindow):
                 continue
             shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
             shortcut.setAutoRepeat(False)  # If the key is held down
+            shortcut.setEnabled(not self.is_editing)
             shortcut.activated.connect(button.click)  # Does nothing if it is disabled
             self._label_shortcuts.append(shortcut)
             active[full_label] = key
@@ -1122,6 +1148,7 @@ class UI(QtWidgets.QMainWindow):
     @Slot()
     def import_labels(self):
         "Let the user choose a document, and use its labels"
+        self.stop_editing()
         patterns = ' '.join(f'*{suffix}' for suffix in DOCUMENT_SUFFIXES)
         source, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, 'Choose the document with your labels', self._cwd,
@@ -1163,10 +1190,23 @@ class UI(QtWidgets.QMainWindow):
         box.exec()
         return box.clickedButton() == new
 
-    @Slot()
-    def edit_labels(self):
-        self.label_editor.show_categories(self.categories)
-        self.label_editor.exec()
+    @Slot(bool)
+    def edit_labels(self, start: bool):
+        "Replace the labels by their editor, or go back to the annotation"
+        if start:
+            self.show_label_widgets()
+            first = self.categories[0].name if self.categories else ''
+            self.label_editor.show_categories(self.categories, (first, ''))
+        else:
+            self.label_editor.finish_field()  # Name being typed
+            self.show_label_widgets()
+            self.focus_cameras()
+        self.set_shortcuts()
+        self.update_controls()
+
+    def stop_editing(self):
+        "Before using other labels"
+        self.edit_labels_action.setChecked(False)
 
     def connect_label_editor(self):
         editor = self.label_editor
@@ -1184,6 +1224,8 @@ class UI(QtWidgets.QMainWindow):
         editor.move_label.connect(lambda category, label, position: self.change_labels(
             lambda: crud.move_label(self.categories, category, label, position),
             (category, label)))
+        editor.change_category.connect(self.change_category)
+        editor.done.connect(self.stop_editing)
         editor.delete_category.connect(self.delete_category)
         editor.delete_label.connect(self.delete_label)
 
@@ -1221,6 +1263,29 @@ class UI(QtWidgets.QMainWindow):
             self.save_annotations()
             self.update_counts()
 
+    def change_category(self, category: str, label: str, new_category: str, position: int):
+        full_label, new_full_label = f'{category} - {label}', f'{new_category} - {label}'
+        exists = label in crud.find_category(self.categories, new_category)[1].labels
+        n_snippets = self.count_snippets([full_label])
+        if n_snippets > 0 and not exists:  # Otherwise, only an error is displayed
+            Box = QtWidgets.QMessageBox
+            text = (f'Move "{label}" from "{category}" to "{new_category}"?\n\nThe category is a '
+                    f'part of the name: "{full_label}" becomes "{new_full_label}" in the '
+                    f'annotations of {n_snippets} snippet{"s" * (n_snippets > 1)}, for all the '
+                    'users.')
+            if Box.question(self, 'Move to another category', text, Box.Yes | Box.No,
+                            Box.No) != Box.Yes:
+                return
+        self.change_labels(lambda: crud.change_category(
+            self.categories, self._vb, category, label, new_category, position),
+            (new_category, label))
+
+    def count_snippets(self, full_labels: List[str]) -> int:
+        "Snippets with at least one of these labels, for all the users"
+        if self._vb is not None:
+            crud.add_categories(self._vb, self.categories)
+        return crud.count_snippets(self._vb, full_labels)
+
     def delete_label(self, category: str, label: str):
         full_label = f'{category} - {label}'
         if self.confirm_delete(f'the label "{full_label}"', [full_label]):
@@ -1237,16 +1302,14 @@ class UI(QtWidgets.QMainWindow):
                 delete=True)
 
     def confirm_delete(self, what: str, full_labels: List[str]) -> bool:
-        if self._vb is not None:
-            crud.add_categories(self._vb, self.categories)
-        n_snippets = crud.count_snippets(self._vb, full_labels)
+        n_snippets = self.count_snippets(full_labels)
         text = f'Delete {what}?'
         if n_snippets > 0:
             text += (f'\n\nThis also removes the annotations of {n_snippets} snippet'
                      f'{"s" * (n_snippets > 1)}, for all the users. To cancel afterwards, use '
                      '"Tools > Restore a previous version".')
         Box = QtWidgets.QMessageBox
-        return Box.question(self.label_editor, 'Delete', text, Box.Yes | Box.No,
+        return Box.question(self, 'Delete', text, Box.Yes | Box.No,
                             Box.No) == Box.Yes
 
     def get_labels_ticked(self) -> List[str]:

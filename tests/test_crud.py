@@ -189,6 +189,21 @@ def test_rename_label(categories, make_vb):
     assert categories[0].labels == ['walk', 'run']
 
 
+def test_change_category(categories, make_vb):
+    vb = make_vb([('me', 'd', ['move - walk', 'other - groom'])], [('you', 'd', ['move - run'])])
+    vb.set_user_shortcuts('me', {'move - walk': 'W'})
+    crud.change_category(categories, vb, 'move', 'walk', 'other', 1)
+    assert [c.labels for c in categories] == [['run'], ['groom', 'walk']]
+    assert [content(s)[0][2] for s in vb.segments] == [
+        ['other - walk', 'other - groom'], ['move - run']]
+    assert vb.user_shortcuts('me') == {'other - walk': 'W'}
+    crud.create_label(categories, 'other', 'run')
+    for args in [('move', 'run', 'other', 0), ('move', 'x', 'other', 0), ('move', 'run', 'x', 0)]:
+        with pytest.raises(ValueError):
+            crud.change_category(categories, vb, *args)
+    assert [c.labels for c in categories] == [['run'], ['groom', 'walk', 'run']]
+
+
 @pytest.mark.parametrize('category, old, new', [
     ('move', 'unknown', 'x'), ('unknown', 'walk', 'x'), ('other', 'walk', 'x'),
     ('move', 'walk', ''), ('move', 'walk', 'run')])
