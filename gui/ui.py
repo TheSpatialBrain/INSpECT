@@ -6,6 +6,7 @@ The UI class makes the link between the parts of the program:
 - the widgets, from gui/controls.py and gui/label_editor.py, which emit signals
 - the content of the annotation file, from core/models.py, which is only modified by the functions
   of core/crud.py
+- the order of the snippets, the position and the filter, from core/order.py
 - the videos, from core/video_reader.py
 
 docs/architecture.md describes how these parts work together, e.g. what happens when clicking on a
@@ -19,7 +20,6 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
-import numpy as np
 from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtCore import Slot, Qt
 from core import about, crud
@@ -30,6 +30,7 @@ from core.snippets import (InconsistentNames, Reading, default_annotation_path, 
                            guess_snippets, read_snippets, single_camera, update_from_snippets,
                            write_annotation_file)
 from core.models import Category, Segment, VideoBase, normalize_user
+from core.order import SnippetOrder
 from core.name_pattern import (CAMERA, NamePattern, apply_pattern, describe_unmatched, first_text,
                                read_fields, read_new_segments, segment_cameras, segment_names)
 from core.video_reader import VideoReader
@@ -72,8 +73,8 @@ class UI(QtWidgets.QMainWindow):
     - vb: content of the annotation file (VideoBase). None if no file is open
     - c_...: current. c_path is the annotation file, and c_seg the segment (snippet) on display
     - categories: labels of the project. They are copied to vb when the file is saved
-    - order: indexes of the segments in vb.segments, in the order in which they are displayed.
-      seg_ix is a position in this order, and not an index of vb.segments
+    - order: which snippets are displayed, in which order, and the position of the current one
+      (SnippetOrder). seg_ix is this position, and not an index of vb.segments
     """
 
     SEEN_DELAY = 1000  # ms
@@ -82,11 +83,8 @@ class UI(QtWidgets.QMainWindow):
         super().__init__(parent)
         self.categories: List[Category] = []
         self._label_shortcuts: List[QtGui.QShortcut] = []
-        # Annotation file, and display order of its snippets
         self._vb: Optional[VideoBase] = None
-        self._order: np.ndarray = np.array([], dtype=int)  # Of the segments that can be displayed
-        self._c_seg_ix = 0  # Position in _order
-        self._full_order: np.ndarray = self._order  # Without the filter, to go back to it
+        self.order = SnippetOrder()
         # The current snippet is marked as seen after a delay
         self._seen_timer = QtCore.QTimer(self, singleShot=True, interval=self.SEEN_DELAY)
         self._seen_timer.timeout.connect(self.snippet_seen)
@@ -94,8 +92,6 @@ class UI(QtWidgets.QMainWindow):
         self._is_active = False  # The user has selected a label or changed snippet, in this file
         self._warned_by_press = False  # No more snippets: the click which follows does nothing
         self._held_arrow = 0  # Pressed when there are no more snippets: -1 left, 1 right
-        self._order_user = ''  # User for whom the order was made
-        self._filter: Optional[crud.LabelFilter] = None  # From _full_order to _order
         self._now = ''  # Identifies the annotation session, set when opening a file
         self.c_path: Optional[Path] = None
         self._cwd = Path.home().as_posix()  # Folder in which the dialogs open
@@ -387,21 +383,20 @@ class UI(QtWidgets.QMainWindow):
     @property
     def c_seg(self) -> Optional[Segment]:
         """Segment on display"""
-        if self._vb is None:
-            return None
-        return self._vb.segments[self._order[self._c_seg_ix]]
+        return self.order.current
 
     @property
     def seg_ix(self) -> int:
         """Position of the current segment, in the order in which they are shown"""
-        return self._c_seg_ix
+        return self.order.position
 
     @seg_ix.setter
     def seg_ix(self, value: int):
-        if self._vb is None or not 0 <= value < len(self._order):
+        if self._vb is None or not self.order.has_position(value):
             return
+        self._seen_timer.stop()  # It was for the snippet that was on display until now
         self.save_annotations(in_background=True)  # If a previous attempt failed
-        self._c_seg_ix = value
+        self.order.position = value
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
         self.show_filter()
@@ -424,14 +419,14 @@ class UI(QtWidgets.QMainWindow):
         Is there another snippet in this direction? step: 1 for the next one, -1 for the previous
         one.
         """
-        return 0 <= self.seg_ix + step < len(self._order)
+        return self.order.has_position(self.seg_ix + step)
 
     @Slot(int)
     def nav_pressed(self, step: int):
         """
         Buttons act when they are released, but the warning is displayed as long as they are held
         """
-        self._warned_by_press = (self._vb is not None and self.user == self._order_user
+        self._warned_by_press = (self._vb is not None and self.user == self.order.user
                                  and not self.can_move(step))
         if self._warned_by_press:
             self.move_seg(step)
@@ -486,7 +481,7 @@ class UI(QtWidgets.QMainWindow):
             self.video_tabs.edge.hide()
             return True
         which, other = ('last', 'next') if step > 0 else ('first', 'previous')
-        filtered = ' that matches the filter' if self._filter is not None else ''
+        filtered = ' that matches the filter' if self.order.filter is not None else ''
         log.warning(f'This is the {which} snippet{filtered}: there is no {other} one')
         self.video_tabs.warn_edge(step)
         return False
@@ -531,12 +526,10 @@ class UI(QtWidgets.QMainWindow):
             categories = self.categories
         same_file = self.c_path == Path(new_path)
         self._vb = vb
+        self.order = SnippetOrder(vb)
         self.set_unsaved(False)
         self._labels_only_here = False
         self.no_labels.text_edit.clear()
-        self._order = self._full_order = np.arange(len(vb.segments))  # Until the user is known
-        self._filter = None
-        self._c_seg_ix = 0
         self.c_path = Path(new_path)
         self._cwd = self.c_path.parent.as_posix()
         remember_file(self.c_path)
@@ -551,8 +544,7 @@ class UI(QtWidgets.QMainWindow):
         if not same_file:  # Otherwise, a previous version was restored
             self.forget_automatic_user()
         self.choose_single_user()
-        self._order = self._full_order = crud.create_order(vb, self.user)
-        self._order_user = self.user
+        self.order.start(self.user)
         self.update_counts()
         if not categories:
             log.warning('This file has no labels. Type them on the right, or import them from '
@@ -607,14 +599,12 @@ class UI(QtWidgets.QMainWindow):
         if not self.can_leave_file():
             return False
         self._vb = None
+        self.order = SnippetOrder()
         self.set_unsaved(False)
         self._seen_timer.stop()
         self._was_displayed = False
         self.c_path = None
         self.forget_automatic_user()
-        self._order = self._full_order = np.array([], dtype=int)
-        self._filter = None
-        self._c_seg_ix = 0
         self.video_reader.close()
         self.video_tabs.set_cameras([])
         self.player.set_frame_rate(None)
@@ -663,7 +653,7 @@ class UI(QtWidgets.QMainWindow):
         if self._vb is None or self.video_reader.n_frames == 0:  # No video was found
             return
         self._was_displayed = True
-        if self.user and self.user == self._order_user and self._is_active:
+        if self.user and self.user == self.order.user and self._is_active:
             self.mark_seen()
 
     def mark_seen(self):
@@ -793,8 +783,7 @@ class UI(QtWidgets.QMainWindow):
             return
         # The new snippets are the next ones without annotations. This comes before the functions
         # that can display a window: the order can then change, if a user name was being typed
-        new = np.random.permutation(np.arange(n_before, len(self._vb.segments)))
-        self._order = self._full_order = np.insert(self._order, self._c_seg_ix + 1, new)
+        self.order.add_new_segments()
         new_table = pattern is not None and pattern.table() != self._vb.name_pattern
         if new_table:  # Also for the other snippets
             self.report_names(pattern, apply_pattern(self._vb, pattern))
@@ -952,7 +941,7 @@ class UI(QtWidgets.QMainWindow):
         uid = self.c_seg.uid
         self.open_file(str(self.c_path))
         # Stay on the same snippet
-        shown = [self._vb.segments[ix].uid for ix in self._order]
+        shown = [seg.uid for seg in self.order.segments]
         if uid in shown:
             self.seg_ix = shown.index(uid)
 
@@ -966,7 +955,7 @@ class UI(QtWidgets.QMainWindow):
             return
         self.order_for_user(stay=True)
         dialog = ctrl.FilterDialog(self.categories, lambda f: len(self.matching_segments(f)),
-                                   self._filter, self)
+                                   self.order.filter, self)
         if dialog.exec():
             self.apply_filter(dialog.filter())
         dialog.deleteLater()
@@ -981,36 +970,27 @@ class UI(QtWidgets.QMainWindow):
         if not matching:
             log.warning(f'No snippet matches: {label_filter.describe()}')
             return
-        self._filter = label_filter
         log.info(f'Filter: {len(matching)} snippets match: {label_filter.describe()}')
-        self.change_order(self._full_order[np.isin(self._full_order, matching)])
+        if self.order.set_filter(label_filter, matching):
+            self.seg_ix = 0
+        else:  # Without restarting the videos
+            self.show_filter()
 
     @Slot()
     def remove_filter(self):
         """Show all the snippets again. The one on display stays."""
-        if self._filter is not None:
-            self._filter = None
+        if self.order.filter is not None:
             log.info('Filter removed: all the snippets are shown')
-            self.change_order(self._full_order)
-
-    def change_order(self, order: np.ndarray):
-        """Stay on the same snippet if possible"""
-        current = self._order[self._c_seg_ix]
-        self._order = order
-        position = np.flatnonzero(order == current)
-        if len(position) == 0:
-            self.seg_ix = 0
-        else:  # Without restarting the videos
-            self._c_seg_ix = int(position[0])
+            self.order.remove_filter()
             self.show_filter()
 
     def show_filter(self):
         """Update the text of the filter, which includes the position of the snippet."""
-        if self._filter is None:
+        if self.order.filter is None:
             self.stats.set_filter('')
         else:
-            self.stats.set_filter(f'Filter: {self._c_seg_ix + 1} / {len(self._order)}, '
-                                  f'{self._filter.describe()}')
+            self.stats.set_filter(f'Filter: {self.seg_ix + 1} / {len(self.order)}, '
+                                  f'{self.order.filter.describe()}')
 
     # Users
     @property
@@ -1082,18 +1062,11 @@ class UI(QtWidgets.QMainWindow):
         True if it has changed.
         Not done for each letter of the name, as another snippet could be displayed each time.
         """
-        if self._vb is None or self.user == self._order_user:
+        if self._vb is None or self.user == self.order.user:
             return False
-        self._order_user = self.user
-        current = self._order[self._c_seg_ix]
-        seen = self._vb.segments_seen_by(self.user)
-        self._order = self._full_order = crud.create_order(self._vb, self.user)
-        if seen[current] and not all(seen) and not stay:
+        if self.order.change_user(self.user, stay):
             self.seg_ix = 0
             return True
-        others = self._order[self._order != current]
-        self._order = self._full_order = np.insert(others, 0, current)
-        self._c_seg_ix = 0
         if not self._was_displayed:  # Otherwise, the user has already had time to see it
             self.wait_before_seen()
         return False
@@ -1436,9 +1409,9 @@ class UI(QtWidgets.QMainWindow):
         except ValueError as e:
             self.show_error('Can not make this change', e)
             return
-        if self._filter is not None:
+        if self.order.filter is not None:
             existing = {full for cat in self.categories for full in cat.full_labels()}
-            if not existing.issuperset(self._filter.labels):
+            if not existing.issuperset(self.order.filter.labels):
                 self.remove_filter()
         self.set_categories(self.categories)
         self.label_editor.show_categories(self.categories, select)
