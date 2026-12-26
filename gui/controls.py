@@ -629,6 +629,7 @@ def elide(widget: QtWidgets.QWidget, text: str, width: int) -> str:
 
 class LabelButton(QtWidgets.QPushButton):
     "Name of a label. The background is blue when it is selected"
+    MARGINS = 18  # On both sides: padding and border of the style
     STYLE = '''
         QPushButton { text-align: left; padding: 4px 8px; border: 1px solid transparent;
                       border-radius: 4px; background: transparent; }
@@ -653,7 +654,7 @@ class LabelButton(QtWidgets.QPushButton):
     def shown_text(self) -> str:
         "Shortened in the middle if it is too long: the shortcut, at the end, is still visible"
         text = self.text().replace('&&', '&')
-        return elide(self, text, self.width() - 20)  # Without the margins
+        return elide(self, text, self.width() - self.MARGINS)
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         option = QtWidgets.QStyleOptionButton()
@@ -691,8 +692,8 @@ class LabelGroup(QtWidgets.QWidget):
             key = shortcuts.get(self._full_label(lbl), '')
             text = f'{lbl}  [{key}]' if key else lbl
             btn.setText(text.replace('&', '&&'))  # Otherwise, defines a shortcut
-            btn.setToolTip(text if btn.fontMetrics().horizontalAdvance(text) > MAX_LABEL_WIDTH - 20
-                           else '')
+            is_long = btn.fontMetrics().horizontalAdvance(text) > MAX_LABEL_WIDTH - btn.MARGINS
+            btn.setToolTip(text if is_long else '')
 
     def checked_labels(self) -> List[str]:
         "Full labels that are checked"

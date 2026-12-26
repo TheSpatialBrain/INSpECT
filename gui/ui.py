@@ -24,7 +24,7 @@ import gui.controls as ctrl
 from gui.label_editor import LabelEditor
 
 GUI_DIR = Path(__file__).resolve().parent
-HELP_URL = f'{about.REPOSITORY}#gui-use'
+HELP_URL = f'{about.REPOSITORY}/blob/main/docs/README.md'
 
 
 @contextmanager
