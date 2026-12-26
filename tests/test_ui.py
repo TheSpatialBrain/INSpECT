@@ -1159,12 +1159,14 @@ def test_about(ui, monkeypatch):
     shown = []
     monkeypatch.setattr(QtWidgets.QMessageBox, 'about', lambda *args: shown.append(args[2]))
     ui.about_action.trigger()
-    assert f'{about.get_version()} (development version' in shown[0]
+    assert about.get_version() and f'<b>Version:</b> {about.get_version()}' in shown[0]
     assert 'Romain Fayat, Rémi Proville, Guillaume Dugué' in shown[0]
     assert 'Fayat et al., 2025, DOI: <a href="https://doi.org/10.1371/journal.pbio.' in shown[0]
-    monkeypatch.setattr(about, 'get_version', lambda: '1.0.0')
-    ui.about_action.trigger()
-    assert '1.0.0<br>' in shown[1]
+    for version, text in [('1.0.0', '1.0.0<br>'),
+                          ('1.1.0.dev0', '1.1.0.dev0 (development version, not released yet)<br>')]:
+        monkeypatch.setattr(about, 'get_version', lambda version=version: version)
+        ui.about_action.trigger()
+        assert text in shown[-1]
 
 
 def test_cameras_can_be_changed_after_opening_a_file(ui, qtbot, segment, write_json):
