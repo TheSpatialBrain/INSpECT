@@ -771,23 +771,79 @@ def test_history_can_not_be_modified(ui, segment, write_json, errors):
 
 
 def test_failed_save(ui, segment, write_json, monkeypatch, errors):
-    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    ui.show()
+    source = write_json({'segments': [segment('a'), segment('b')]})
+    ui.open_file(source)
     save = crud.save_json
 
     def fail(*args):
         raise OSError('Disk full')
     monkeypatch.setattr(crud, 'save_json', fail)
     click(ui, 'walk')
-    assert len(errors) == 1
+    assert len(errors) == 1 and 'Disk full' in str(errors[0]) and ui.unsaved_lbl.isVisible()
+    # A single window with the error, as long as the user only annotates
+    click(ui, 'run')
+    ui.next_seg()
+    ui.prev_seg()
+    assert len(errors) == 1 and ticked(ui) == ['move - walk', 'move - run']
+    ui.names_action.trigger()  # This function needs the file to be saved
+    assert len(errors) == 2
     # Can not leave without confirming
-    monkeypatch.setattr(ui, 'confirm_close', lambda: False)
+    Box = QtWidgets.QMessageBox
+    answers = [Box.No, Box.No]
+    monkeypatch.setattr(Box, 'question', lambda *args: answers.pop(0))
     assert not ui.close()
-    ui.open_file(write_json({'segments': [segment('c')]}, 'other.json'))
-    assert ui.c_seg.uid == 'a'
+    other = write_json({'segments': [segment('c')]}, 'other.json')
+    ui.open_file(other)
+    assert ui.c_seg.uid == 'a' and ui._unsaved and answers == []
     # Saved as soon as it is possible again
     monkeypatch.setattr(crud, 'save_json', save)
     ui.next_seg()
-    assert saved(ui) == [('me', ['move - walk'])]
+    assert saved(ui) == [('me', ['move - walk', 'move - run'])]
+    assert not ui.unsaved_lbl.isVisible() and len(errors) == 2
+    # Another file can be opened, even if the first one can not be saved anymore
+    monkeypatch.setattr(crud, 'save_json', fail)
+    click(ui, 'groom')
+    assert len(errors) == 3
+    answers.append(Box.Yes)
+    ui.open_file('missing.json')  # Then nothing is lost yet
+    assert ui._unsaved and len(errors) == 4
+    answers.append(Box.Yes)
+    ui.open_file(other)
+    assert ui.c_seg.uid == 'c' and not ui._unsaved and not ui.unsaved_lbl.isVisible()
+    assert 'groom' not in Path(source).read_text().split('segments')[1]
+
+
+def test_long_names(ui, qtbot, segment, write_json):
+    label, category = 'a long label & ' * 12, 'a long category ' * 12
+    ui.show()
+    ui.open_file(write_json({'segments': [segment('a')], 'labels': {'move': ['walk']}}))
+    qtbot.wait(10)
+    width = ui.minimumSizeHint().width()
+    ui.open_file(write_json({'segments': [segment('a')], 'labels': {category: [label, 'x']},
+                             'shortcuts': {'me': {f'{category} - {label}': 'W'}}}, 'long.json'))
+    qtbot.wait(10)
+    button = ui.panel.button(f'{category} - {label}')
+    assert button.width() <= 400 and button.shown_text().endswith('[W]')
+    assert label in button.toolTip() and ui.panel.button(f'{category} - x').toolTip() == ''
+    assert ui.minimumSizeHint().width() < width + 400
+    ui.edit_labels_action.trigger()
+    qtbot.wait(10)
+    item = ui.label_editor.item(category, label)
+    assert ui.minimumSizeHint().width() < width + 500 and item.toolTip() == label
+    item.rename()  # The whole name can be edited
+    assert ui.label_editor._field.text() == label
+
+
+def test_restoring_does_not_save_meanwhile(ui, segment, write_json, monkeypatch):
+    ui.open_file(write_json({'segments': [segment('a'), segment('b')]}))
+    click(ui, 'walk')
+    ui.next_seg()
+    active = []
+    monkeypatch.setattr(QtWidgets.QInputDialog, 'getItem', lambda *args: (
+        active.append(ui._seen_timer.isActive()), ('', False))[1])
+    ui.restore_file()
+    assert active == [False] and ui._seen_timer.isActive()
 
 
 def test_navigation(ui, qtbot, segment, write_json):
@@ -1908,6 +1964,25 @@ def test_update_from_a_folder(ui, import_labels, tmp_path, monkeypatch, errors):
     assert [(s['uid'], len(s['annotations'])) for s in content] == [
         ('a-cam_', 1), ('b-cam_', 1), ('c-cam_', 0)]
     assert errors == []
+
+
+def test_update_while_the_file_can_not_be_saved(ui, import_labels, tmp_path, monkeypatch):
+    "The window with the error makes the field of the user name lose the focus"
+    import_labels()
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    make_video(folder / 'a.avi', 0)
+    make_video(folder / 'b.avi', 0)
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json', guess=-1)
+    make_video(folder / 'c.avi', 0)
+    ui.user_cb.setEditText('someone else')
+
+    def fail(*args):
+        raise OSError('Disk full')
+    monkeypatch.setattr(crud, 'save_json', fail)
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'critical', lambda *args: ui.user_entered())
+    choose_folder(ui, monkeypatch, folder, None, guess=-1)
+    assert sorted(ui._order) == [0, 1, 2]
 
 
 def test_restore(ui, segment, write_json, monkeypatch, errors):

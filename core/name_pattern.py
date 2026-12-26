@@ -24,6 +24,7 @@ STANDARD_FIELDS = ('subject', 'date', 'session')  # Always in the annotation fil
 RESERVED_FIELDS = set(Segment.model_fields) - set(STANDARD_FIELDS)
 # Letters and digits, but not "_" which is often a separator
 CHARACTER = r'[^\W_]'
+STAR = '\0'  # "*" in a regular expression which is not finished yet
 
 
 class NamePattern:
@@ -60,18 +61,37 @@ class NamePattern:
             if ix % 2 == 1:
                 code = part.removesuffix('+')
                 at_least = ',' if part.endswith('+') else ''
-                regex += f'({CHARACTER}{{{len(code)}{at_least}}})'
+                regex += f'(?P<field{len(self._names)}>{CHARACTER}{{{len(code)}{at_least}}})'
                 self._names.append(names[code])
             else:
                 # Series of a same letter, for which the user has probably forgotten a line
                 self._undefined += [m[0] for m in re.finditer(r'([^\W\d_])\1+', part)]
-                regex += re.escape(part).replace(r'\*', '.*?')
+                regex += re.escape(part).replace(r'\*', STAR)
         # A field at the edges has to be complete: no match rather than a part of it
         if self.string.startswith(tuple(codes)):
             regex = f'(?<!{CHARACTER}){regex}'
         if self.string.removesuffix('+').endswith(tuple(codes)):
             regex = f'{regex}(?!{CHARACTER})'
-        self.regex = re.compile(regex)
+        self.regex = self.compile(regex)
+
+    @staticmethod
+    def compile(regex: str) -> re.Pattern:
+        """
+        Finish a regular expression in which each "*" is still STAR.
+
+        With several "*", an ordinary expression tries all the possible lengths of each of them,
+        which can take minutes for a single name that does not match. Instead, only the first text
+        that is found after each "*" is kept: "(?=(...))" followed by a reference to what it has
+        found is never tried again with something else. The result is the same, except when a field
+        with "+" would have to be shorter for the following text to be found. This is why the
+        ordinary expression is used for the fields with "+", if there are only one or two "*".
+        """
+        start, *parts = regex.split(STAR)
+        parts = [part for part in parts if part]
+        if len(parts) < 2 or (len(parts) == 2 and ',}' in regex):
+            return re.compile('.*?'.join([start, *parts]))
+        return re.compile(start + ''.join(
+            f'(?=(?P<step{ix}>.*?{part}))(?P=step{ix})' for ix, part in enumerate(parts)))
 
     @property
     def fields(self) -> List[str]:
@@ -141,9 +161,8 @@ class NamePattern:
         match = self.regex.search(name)
         if match is None:
             return None
-        values = dict(zip(self._names, match.groups(), strict=True))
+        values = {name: match[f'field{ix}'] for ix, name in enumerate(self._names)}
         return {name: values[name] for name in self.codes}
-
 
     def read_snippet(self, names: 'SnippetNames') -> Optional[Dict[str, str]]:
         return self.read(names.video if CAMERA in self.codes else names.snippet)
@@ -157,7 +176,7 @@ class NamePattern:
             return Reading(single_camera(list(names)))
         snippets: Snippets = {}
         unmatched = []
-        group = 1 + self._names.index(CAMERA)
+        group = f'field{self._names.index(CAMERA)}'
         for name in sorted(names):
             match = self.regex.search(name)
             uid = ''
