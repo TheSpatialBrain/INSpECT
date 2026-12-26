@@ -26,20 +26,24 @@ Ends = Tuple[str, ...]
 
 
 class Reading(NamedTuple):
-    "One way to separate the snippets and the cameras in the names of the videos"
+    """One way to separate the snippets and the cameras in the names of the videos"""
     snippets: Snippets
     unmatched: Sequence[str] = ()  # Names in which they were not found
 
     def cameras(self) -> List[str]:
+        """Names of all the cameras, even if some snippets do not have all of them."""
         return sort_cameras({camera for videos in self.snippets.values() for camera in videos})
 
     def missing(self) -> Dict[str, List[str]]:
-        "Cameras without a video, for the snippets that do not have all of them"
+        """Cameras without a video, for the snippets that do not have all of them"""
         cameras = self.cameras()
         return {uid: [camera for camera in cameras if camera not in videos]
                 for uid, videos in self.snippets.items() if len(videos) < len(cameras)}
 
     def is_valid(self) -> bool:
+        """
+        Can an annotation file be created in this way? All the snippets must have the same cameras.
+        """
         return len(self.snippets) > 0 and not self.unmatched and not self.missing()
 
 
@@ -92,7 +96,7 @@ def generate_annotation_file(folder: Union[Path, str], labels: Union[Path, str],
 
 
 def default_annotation_path(folder: Union[Path, str]) -> Path:
-    "Next to the snippets folder"
+    """Next to the snippets folder"""
     folder = Path(folder).resolve()
     return folder.parent / f'{folder.name}_annotations.json'
 
@@ -100,7 +104,7 @@ def default_annotation_path(folder: Union[Path, str]) -> Path:
 def write_annotation_file(snippets: List[Segment], categories: List[Category],
                           json_path: Union[Path, str], overwrite: bool = False,
                           name_pattern: Optional[Dict[str, str]] = None) -> Path:
-    "Last step of generate_annotation_file, once the labels and the snippets have been read"
+    """Last step of generate_annotation_file, once the labels and the snippets have been read"""
     if not categories:
         raise ValueError('The labels have to be defined first')
     json_path = Path(json_path)
@@ -169,14 +173,14 @@ def read_snippets(folder: Union[Path, str], n_cameras: Optional[int] = None,
 
 
 def with_relative_paths(snippets: List[Segment], json_dir: Union[Path, str]) -> List[Segment]:
-    "The videos are located from the annotation file, so that both can be moved together."
+    """The videos are located from the annotation file, so that both can be moved together."""
     return [snippet.model_copy(update={
         'files': [relative_path(Path(file), json_dir) for file in snippet.files]})
         for snippet in snippets]
 
 
 class Update(NamedTuple):
-    "Result of an update, in number of snippets"
+    """Result of an update, in number of snippets"""
     added: int
     moved: int  # Same snippet, but the location or the list of its videos has changed
     missing: int  # Not in the folder. They are kept, with their annotations
@@ -194,6 +198,7 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment],
     snippets = with_relative_paths(snippets, json_dir)
 
     def video_names(segment: Segment) -> Set[str]:
+        """Names of the videos of a segment, by which it is recognized."""
         return {video_name(file) for file in segment.files}
 
     by_uid = {seg.uid: ix for ix, seg in enumerate(vb.segments)}
@@ -232,7 +237,7 @@ def update_from_snippets(vb: VideoBase, snippets: List[Segment],
 
 
 def video_name(file: str) -> str:
-    "Name of a video without its folder, also for Windows paths, and without its extension"
+    """Name of a video without its folder, also for Windows paths, and without its extension"""
     return re.split(r'[/\\]', file)[-1].rpartition('.')[0]
 
 
@@ -269,7 +274,7 @@ def common_starts(names: Sequence[str]) -> List[str]:
 
 
 def camera_names(files: List[str], uid: str = '') -> List[str]:
-    "Name of the camera of each video of a snippet: what remains after the name of the snippet"
+    """Name of the camera of each video of a snippet: what remains after the name of the snippet"""
     names = [video_name(file) for file in files]
     if not (uid and all(name.startswith(uid) for name in names)
             and is_boundary(names, len(uid), separators_only=False)):
@@ -278,7 +283,7 @@ def camera_names(files: List[str], uid: str = '') -> List[str]:
 
 
 def find_videos(folder: Path) -> Dict[str, Path]:
-    "Videos of a folder and its subfolders, by name. Other files and hidden ones are ignored."
+    """Videos of a folder and its subfolders, by name. Other files and hidden ones are ignored."""
     videos: Dict[str, Path] = {}
     problems = []
     for path in sorted(folder.rglob('*')):
@@ -302,7 +307,7 @@ def find_videos(folder: Path) -> Dict[str, Path]:
 
 
 def is_unicode(name: str) -> bool:
-    "False for some names on Linux, where they can be made of any bytes. They can't be saved"
+    """False for some names on Linux, where they can be made of any bytes. They can't be saved"""
     try:
         name.encode()
     except UnicodeEncodeError:
@@ -356,7 +361,9 @@ def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:
 
 
 def split_in_groups(names: List[str], n_cameras: int) -> Optional[Snippets]:
-    "Snippets if the sorted names are groups of this size, with the same cameras. None otherwise"
+    """
+    Snippets if the sorted names are groups of this size, with the same cameras. None otherwise
+    """
     if len(names) % n_cameras != 0:
         return None
     groups = [names[ix:ix + n_cameras] for ix in range(0, len(names), n_cameras)]
@@ -402,7 +409,7 @@ def closest_reading(names: List[str]) -> Optional[Reading]:
 
 
 def split_with_cameras(names: List[str], cameras: Ends) -> Reading:
-    "Snippets when the cameras are known"
+    """Snippets when the cameras are known"""
     snippets: Snippets = defaultdict(dict)
     unmatched = []
     longest_first = sorted(cameras, key=len, reverse=True)
@@ -416,21 +423,23 @@ def split_with_cameras(names: List[str], cameras: Ends) -> Reading:
 
 
 def single_camera(names: List[str]) -> Snippets:
+    """Each video is a snippet. The camera has no name."""
     return {name: {'': name} for name in sorted(names)}
 
 
 def sort_cameras(cameras: Iterable[str]) -> List[str]:
-    "The plot of the IMU signal goes after the cameras"
+    """The plot of the IMU signal goes after the cameras"""
     return sorted(cameras, key=lambda camera: (camera.lower().endswith('imu'), camera))
 
 
 def make_snippets(starts: List[str], ends: Ends) -> Snippets:
+    """Combine the names of the snippets and the ones of the cameras."""
     order = sort_cameras(ends)
     return {start: {end: start + end for end in order} for start in starts}
 
 
 def naming_problems(folder: Path, videos: Dict[str, Path], reading: Reading) -> List[str]:
-    "Explain which names do not match, when most of them do"
+    """Explain which names do not match, when most of them do"""
     example = min(name for files in reading.snippets.values() for name in files.values())
     return [f'{videos[name].relative_to(folder)}: the name is not like the other ones, e.g. '
             f'{example}' for name in reading.unmatched] + [
@@ -438,11 +447,12 @@ def naming_problems(folder: Path, videos: Dict[str, Path], reading: Reading) -> 
 
 
 def n_cameras_of(snippets: Snippets) -> int:
+    """All the snippets have the same number of cameras: look at the first one."""
     return len(next(iter(snippets.values())))
 
 
 def describe(snippets: Snippets) -> str:
-    "Short description, for the user to confirm the guess"
+    """Short description, for the user to confirm the guess"""
     n_snippets, cameras = len(snippets), list(next(iter(snippets.values())))
     text = f'{n_snippets} snippet{"s" * (n_snippets > 1)}, '
     if len(cameras) == 1:
@@ -452,6 +462,7 @@ def describe(snippets: Snippets) -> str:
 
 
 def choose_snippets(folder: Path, n_cameras: Optional[int]) -> Snippets:
+    """Best guess, or the one with this number of cameras. Raises a ValueError if there is none."""
     if n_cameras == 1:
         return single_camera(list(find_videos(folder)))
     guesses = guess_snippets(folder)
@@ -464,15 +475,18 @@ def choose_snippets(folder: Path, n_cameras: Optional[int]) -> Snippets:
 
 
 def invalid_folder(folder: Path, problems: List[str]) -> str:
+    """Message with the problems of a folder."""
     return f'The content of {folder} is not valid:\n{list_problems(problems)}'
 
 
 def raise_problems(folder: Path, problems: List[str]) -> None:
+    """Raise a ValueError with all the problems, if there are some."""
     if problems:
         raise ValueError(invalid_folder(folder, problems))
 
 
 def list_problems(problems: List[str]) -> str:
+    """One line per problem. Only the first ones are written."""
     shown = [f'- {p}' for p in problems[:MAX_PROBLEMS]]
     if len(problems) > MAX_PROBLEMS:
         shown.append(f'... and {len(problems) - MAX_PROBLEMS} more')
@@ -480,6 +494,7 @@ def list_problems(problems: List[str]) -> str:
 
 
 def count_frames(path: Path) -> int:
+    """Number of frames of a video. Raises an exception if it can not be read."""
     with av.open(str(path)) as container:
         stream = container.streams.video[0]
         # Not all formats store the number of frames
@@ -490,6 +505,7 @@ def count_frames(path: Path) -> int:
 
 
 def relative_path(path: Path, start: Union[Path, str]) -> str:
+    """Location from the folder `start`, with "/" on all the systems."""
     try:
         return Path(os.path.relpath(path, Path(start).resolve())).as_posix()
     except ValueError:  # Another drive, on Windows

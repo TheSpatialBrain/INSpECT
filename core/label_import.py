@@ -17,7 +17,7 @@ MAX_PROBLEMS = 10
 
 
 class Item(NamedTuple):
-    "Non-empty line of a text file, or paragraph of a document"
+    """Non-empty line of a text file, or paragraph of a document"""
     where: str
     level: Optional[int]  # 0: category, 1: label, more: too deep, None: not in a list
     text: str
@@ -46,11 +46,21 @@ def read_labels(source: Union[Path, str]) -> List[Category]:
 
 
 def parse_labels(text: str) -> List[Category]:
-    """Same thing for a text with the structure of the text files. Same errors."""
+    """
+    Read the categories and labels of a text typed in the interface, with the structure of the text
+    files.
+
+    Raises a ValueError that lists the problems, as read_labels.
+    """
     return build_categories(parse_lines(text, 'the text'), 'the text')
 
 
 def build_categories(items: List[Item], name: str) -> List[Category]:
+    """
+    Last step for all the formats: put the labels in their category, and check the structure.
+
+    name is the one of the document, for the message of the ValueError which lists the problems.
+    """
     categories: List[Category] = []
     problems = []
     for where, level, text in items:
@@ -81,11 +91,13 @@ def build_categories(items: List[Item], name: str) -> List[Category]:
 
 
 def clean(text: str) -> str:
+    """Without the spaces around the text, and with a single one between the words."""
     return ' '.join(text.split())
 
 
 # Text files
 def decode(content: bytes) -> str:
+    """Text files have no information about their encoding: try the usual ones."""
     if content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return content.decode('utf-16')
     try:
@@ -95,10 +107,15 @@ def decode(content: bytes) -> str:
 
 
 def read_txt(source: Path) -> List[Item]:
+    """Items of a text file."""
     return parse_lines(decode(source.read_bytes()), source.name)
 
 
 def parse_lines(text: str, name: str) -> List[Item]:
+    """
+    One item per line that is not empty. Labels start with a hyphen, and the other lines are
+    categories.
+    """
     items = []
     for n, line in enumerate(text.splitlines(), start=1):
         line = clean(line)
@@ -119,21 +136,30 @@ def parse_lines(text: str, name: str) -> List[Item]:
 # Documents: zip files containing xml. Tags are compared without their namespace, as it depends
 # on the version of the format
 def read_xml(source: Path, member: str) -> ElementTree.Element:
+    """Parse one of the files of a Word or Writer document, which is a zip archive."""
     with zipfile.ZipFile(source) as archive:
         return ElementTree.fromstring(archive.read(member))
 
 
 def tag(element: ElementTree.Element) -> str:
+    """Name of an element, without its namespace."""
     return element.tag.rpartition('}')[2]
 
 
 def attribute(element: Optional[ElementTree.Element], name: str) -> Optional[str]:
+    """Value of an attribute, from its name without namespace. None if it is not there."""
     if element is None:
         return None
     return next((v for k, v in element.attrib.items() if k.rpartition('}')[2] == name), None)
 
 
 def read_docx(source: Path) -> Iterator[Item]:
+    """
+    Items of a Word document, one per paragraph.
+
+    In this format, a list is not an element that contains its items: each paragraph has a list
+    number and a level, that can be written in the paragraph itself or in its style.
+    """
     try:
         styles = {attribute(s, 'styleId'): s
                   for s in read_xml(source, 'word/styles.xml').iterfind('{*}style')}
@@ -141,7 +167,7 @@ def read_docx(source: Path) -> Iterator[Item]:
         styles = {}
 
     def list_level(paragraph: ElementTree.Element) -> Optional[int]:
-        "The list can be set by the paragraph itself, by its style or by a parent of its style"
+        """The list can be set by the paragraph itself, by its style or by a parent of its style"""
         level = num_id = style_level = None
         element, seen = paragraph, set()
         while element is not None:
@@ -182,9 +208,13 @@ def read_docx(source: Path) -> Iterator[Item]:
 
 
 def read_odt(source: Path) -> Iterator[Item]:
+    """Items of a Writer document, one per paragraph. The level is the number of lists around it."""
     ignored = ('tracked-changes', 'annotation', 'note', 'sequence-decls')
 
     def content(element: ElementTree.Element) -> str:
+        """
+        Text of a paragraph, including its formatted parts, but not the notes and the comments.
+        """
         text = element.text or ''
         for child in element:
             if tag(child) in ('s', 'tab', 'line-break'):
@@ -195,6 +225,7 @@ def read_odt(source: Path) -> Iterator[Item]:
         return text
 
     def paragraphs(element: ElementTree.Element, depth: int):
+        """Depth and text of all the paragraphs. depth is the number of lists around the element."""
         for child in element:
             if tag(child) in ('p', 'h'):
                 yield depth, clean(content(child))

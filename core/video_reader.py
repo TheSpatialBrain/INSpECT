@@ -1,3 +1,10 @@
+"""
+Play the videos of a snippet: which frame is displayed, and when to go to the next one.
+
+The images are read by core/video_file.py, and displayed by the MultiVid widget of gui/controls.py,
+which receives them with a signal. This is the only file of `core` that needs Qt, for its timer and
+its signals.
+"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional, Sequence, Set, Tuple, Union
@@ -62,6 +69,7 @@ class VideoReader(QtCore.QObject):
         return errors
 
     def close(self):
+        """Close the videos of the snippet. Nothing is displayed until the next call to `open`."""
         self.stop()
         for video in self._videos:
             if video is not None:
@@ -72,17 +80,17 @@ class VideoReader(QtCore.QObject):
         self.position_changed.emit(0, 0)
 
     def go_to(self, frame: int):
-        "Show this frame. The video goes on from there if it is playing"
+        """Show this frame. The video goes on from there if it is playing"""
         self.c_frame = min(max(frame, 0), self.n_frames - 1)
 
     @property
     def n_frames(self) -> int:
-        "Number of frames of the longest video"
+        """Number of frames of the longest video"""
         return max((len(v) for v in self._videos if v is not None), default=0)
 
     @property
     def frame_rate(self) -> Optional[float]:
-        "Frames per second, from the metadata of the first available video. None if not known"
+        """Frames per second, from the metadata of the first available video. None if not known"""
         for video in self._videos:
             if video is not None and video.frame_rate:
                 return video.frame_rate
@@ -90,30 +98,36 @@ class VideoReader(QtCore.QObject):
 
     @property
     def playing(self) -> bool:
+        """False if the video is paused."""
         return self._timer.isActive()
 
     def start(self):
+        """Play from the current frame. Nothing happens if there are no videos."""
         if self.n_frames > 0:
             self._timer.start()
             self.playing_changed.emit(True)
 
     def stop(self):
+        """Pause on the current frame."""
         if self.playing:
             self._timer.stop()
             self.playing_changed.emit(False)
 
     def change_speed(self, interval: int):
-        "Set the time between two frames, in ms. Does not start the video if it is stopped."
+        """Set the time between two frames, in ms. Does not start the video if it is stopped."""
         self._timer.setInterval(interval)
 
     def prev_frame(self):
+        """After the first frame, go to the last one."""
         self.c_frame -= 1
 
     def next_frame(self):
+        """Called by the timer while playing. After the last frame, go to the first one."""
         self.c_frame += 1
 
     @property
     def camera(self) -> int:
+        """Index of the camera on display, or ALL_CAMERAS. Its image is sent when it changes."""
         return self._camera
 
     @camera.setter
@@ -123,6 +137,7 @@ class VideoReader(QtCore.QObject):
 
     @property
     def c_frame(self) -> int:
+        """Current frame, the same for all the cameras. Its image is sent when it changes."""
         return self._c_frame
 
     @c_frame.setter
@@ -136,7 +151,7 @@ class VideoReader(QtCore.QObject):
         self.show_frame()
 
     def show_frame(self):
-        "Send the current frame of the active camera, or of all of them"
+        """Send the current frame of the active camera, or of all of them"""
         cameras = range(len(self._videos)) if self._camera == ALL_CAMERAS else [self._camera]
         cameras = [c for c in cameras
                    if 0 <= c < len(self._videos) and self._videos[c] is not None]
@@ -155,7 +170,7 @@ class VideoReader(QtCore.QObject):
             self.stop()
 
     def _read_frame(self, camera: int) -> Tuple[Optional[np.ndarray], str]:
-        "Current frame of a camera, or None and an error message"
+        """Current frame of a camera, or None and an error message"""
         video = self._videos[camera]
         # A camera can be a few frames shorter than the other ones: stay on its last frame
         ix = min(self._c_frame, len(video) - 1)

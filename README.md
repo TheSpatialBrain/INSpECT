@@ -113,7 +113,7 @@ To continue later, use `File` > `Recent annotation files`. You do not need to im
 | Go back to a previous version, share the annotations, read the file with a program | [The annotation file](docs/annotation_file.md) |
 | Find a function or a keyboard shortcut | [Menu and keyboard shortcuts](docs/shortcuts.md) |
 | Solve a problem | [Troubleshooting](docs/troubleshooting.md) |
-| Modify INSpECT | [Development](docs/development.md) |
+| Modify INSpECT | [Development](docs/development.md), [Understanding the code](docs/architecture.md) |
 
 In INSpECT, press `F1` to open this guide.
 

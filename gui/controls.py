@@ -1,3 +1,20 @@
+"""
+Widgets and dialogs of the interface, assembled in the main window by gui/ui.py.
+
+They only display what they are given, and emit signals when the user does something: they do not
+know the annotation file, and never modify it. In this order:
+
+- videos: Display (one camera), Mosaic (all of them), MultiVid (the tabs), EdgeWarning
+- player: PlayButton, ProgressBar, Player (all the controls below the videos)
+- labels: LabelButton, LabelGroup (a category), LabelPanel (all of them), NoLabels
+- other parts of the window: UserBox, Console, Navigator, Status
+- dialogs: NamePatternDialog, SnippetsDialog, FilterDialog, ShortcutDialog
+
+The functions whose names are written like this: `paintEvent`, `mousePressEvent`, `sizeHint`...
+replace the ones of Qt, which calls them when needed. They are described in its documentation.
+
+The edition of the labels is in gui/label_editor.py.
+"""
 import html
 import logging
 import math
@@ -17,6 +34,7 @@ from core.video_reader import ALL_CAMERAS
 
 class VideoTab(QtWidgets.QWidget):
 
+    """Tab of one camera."""
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         main_lyt = QtWidgets.QVBoxLayout(self)
@@ -26,6 +44,7 @@ class VideoTab(QtWidgets.QWidget):
         self.setMinimumWidth(480)
 
     def on_new_image(self, image: QImage):
+        """Display an image. An empty one removes the previous image and its zoom."""
         self.display.on_image_received(image)
 
 
@@ -46,18 +65,20 @@ class Display(QtWidgets.QFrame):
         self._drag_from: Optional[QtCore.QPointF] = None
 
     def on_image_received(self, image: QImage):
+        """Replace the image, with the same zoom unless the snippet has changed."""
         self._image = image
         if image.isNull():  # Another snippet
             self.reset_zoom()
         self.update()
 
     def image_rect(self) -> QRectF:
-        "Where the whole image is. It is larger than the widget if it is zoomed"
+        """Where the whole image is. It is larger than the widget if it is zoomed"""
         area = QRectF(self.contentsRect())
         size = QtCore.QSizeF(self._image.size()).scaled(area.size(), QtCore.Qt.KeepAspectRatio)
         size *= self.zoom
 
         def start(length: float, available: float, center: float) -> float:
+            """Where the image starts, horizontally or vertically."""
             if length <= available:
                 return (available - length) / 2
             # No empty space on the sides
@@ -67,7 +88,7 @@ class Display(QtWidgets.QFrame):
                       size.width(), size.height())
 
     def move_image(self, part: QtCore.QPointF, position: QtCore.QPointF):
-        "Move this part of the image (from 0 to 1) to a position of the widget, if possible"
+        """Move this part of the image (from 0 to 1) to a position of the widget, if possible"""
         rect, area = self.image_rect(), QRectF(self.contentsRect())
         for _ in range(2):  # The second time with the position that was really possible
             self._center = QtCore.QPointF(
@@ -79,13 +100,13 @@ class Display(QtWidgets.QFrame):
         self.update()
 
     def part_at(self, position: QtCore.QPointF) -> QtCore.QPointF:
-        "Part of the image (from 0 to 1) at a position of the widget"
+        """Part of the image (from 0 to 1) at a position of the widget"""
         rect = self.image_rect()
         return QtCore.QPointF(min(max((position.x() - rect.left()) / rect.width(), 0), 1),
                               min(max((position.y() - rect.top()) / rect.height(), 0), 1))
 
     def zoom_at(self, position: QtCore.QPointF, factor: float):
-        "What is at this position does not move"
+        """What is at this position does not move"""
         part = self.part_at(position)
         self.zoom = min(max(self.zoom * factor, 1), self.MAX_ZOOM)
         if self.zoom < 1.01:  # Rounding
@@ -95,6 +116,7 @@ class Display(QtWidgets.QFrame):
         self.setCursor(QtCore.Qt.OpenHandCursor)
 
     def reset_zoom(self):
+        """Display the whole image again."""
         self.zoom = 1.
         self._center = QtCore.QPointF(.5, .5)
         self._drag_from = None
@@ -139,7 +161,7 @@ class Display(QtWidgets.QFrame):
 
 
 def draw_text(painter: QPainter, rect: QRectF, text: str):
-    "On a dark background, to be visible on any image"
+    """On a dark background, to be visible on any image"""
     area = painter.boundingRect(rect.adjusted(6, 4, 0, 0), 0, text)
     painter.fillRect(area.adjusted(-6, -3, 6, 3), QtGui.QColor(0, 0, 0, 160))
     painter.setPen(QtCore.Qt.white)
@@ -147,7 +169,7 @@ def draw_text(painter: QPainter, rect: QRectF, text: str):
 
 
 def np_to_qimage(frame: np.ndarray) -> QImage:
-    "The image uses the data of the array, which has to be kept as long as the image"
+    """The image uses the data of the array, which has to be kept as long as the image"""
     height, width, channels = frame.shape
     return QImage(frame.data, width, height, channels * width, QImage.Format_RGB888)
 
@@ -166,6 +188,7 @@ def best_grid(n: int, ratio: float, width: float, height: float) -> Tuple[int, i
         Space available
     """
     def image_width(columns: int) -> float:
+        """Width of the images with this number of columns."""
         rows = math.ceil(n / columns)
         return min(width / columns, height / rows * ratio)
     columns = max(range(1, n + 1), key=image_width)
@@ -186,23 +209,26 @@ class Mosaic(QtWidgets.QWidget):
         self.setToolTip('Double-click on a camera to enlarge it')
 
     def set_cameras(self, names: List[str]):
+        """Number and names of the cameras of a snippet, before receiving their images."""
         self._names = names
         self._images = [QImage() for _ in names]
         self._frames = [None] * len(names)
         self.update()
 
     def rename_cameras(self, names: List[str]):
+        """Same cameras, with other names. The images are kept."""
         self._names = names
         self.update()
 
     def set_frame(self, camera: int, frame: np.ndarray):
+        """Replace the image of a camera."""
         # Not copied, which would be the slowest step with several cameras
         self._images[camera] = np_to_qimage(frame)
         self._frames[camera] = frame
         self.update()  # Only painted once, after all the cameras
 
     def cells(self) -> List[QRectF]:
-        "Space for each camera. They are next to each other, in the middle of the widget"
+        """Space for each camera. They are next to each other, in the middle of the widget"""
         ratio = next((im.width() / im.height() for im in self._images if not im.isNull()), 4 / 3)
         columns, rows = best_grid(len(self._images), ratio, self.width(), self.height())
         width = min(self.width() / columns, self.height() / rows * ratio)
@@ -213,7 +239,7 @@ class Mosaic(QtWidgets.QWidget):
                 .adjusted(margin, margin, -margin, -margin) for ix in range(len(self._images))]
 
     def image_rects(self) -> List[QRectF]:
-        "Where the images are painted, with their proportions"
+        """Where the images are painted, with their proportions"""
         rects = []
         for cell, image in zip(self.cells(), self._images, strict=True):
             size = cell.size()
@@ -249,8 +275,8 @@ class EdgeWarning(QtWidgets.QWidget):
     """
     Orange strip on one side of the videos: there is no other snippet in this direction.
 
-    It is opaque and next to the edge, so that the colors of the image are not modified, and that
-    the image is not drawn again when it appears.
+    It is opaque and on the edge, so that the colors of the image are not modified. Showing it costs
+    almost nothing, even while the videos are playing.
     """
     WIDTH = 24
     MIN_DURATION = 400  # ms. Otherwise, hardly visible when a key is pressed briefly
@@ -269,7 +295,7 @@ class EdgeWarning(QtWidgets.QWidget):
         self.hide()
 
     def warn(self, step: int, area: QtCore.QRect):
-        "Stays until it is released"
+        """Stays until it is released"""
         self.step = step
         self._is_held = True
         self.place(area)
@@ -278,15 +304,20 @@ class EdgeWarning(QtWidgets.QWidget):
         self._timer.start()
 
     def place(self, area: QtCore.QRect):
+        """Put it on the left or on the right side of the videos."""
         x = area.right() + 1 - self.WIDTH if self.step > 0 else area.left()
         self.setGeometry(x, area.top(), self.WIDTH, area.height())
 
     def release(self):
+        """
+        The button or the key is not pressed anymore. It stays visible until its minimum duration.
+        """
         self._is_held = False
         if not self._timer.isActive():
             self.hide()
 
     def _hide_if_released(self):
+        """The minimum duration has passed."""
         if not self._is_held:
             self.hide()
 
@@ -309,13 +340,16 @@ class MultiVid(QtWidgets.QWidget):
         self.edge = EdgeWarning(self)
 
     def video_area(self) -> QtCore.QRect:
-        "Without the tab bar"
+        """Without the tab bar"""
         page = self.tabs.currentWidget()
         if page is None:
             return self.rect()
         return QtCore.QRect(page.mapTo(self, QtCore.QPoint(0, 0)), page.size())
 
     def warn_edge(self, step: int):
+        """
+        There is no other snippet in this direction: 1 for the next ones, -1 for the previous ones.
+        """
         self.edge.warn(step, self.video_area())
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
@@ -324,14 +358,16 @@ class MultiVid(QtWidgets.QWidget):
             self.edge.place(self.video_area())
 
     def shows_all(self) -> bool:
+        """Is the tab of all the cameras displayed?"""
         return self.tabs.count() > 0 and self.tabs.currentWidget() is self.mosaic
 
     @Slot(int)
     def tab_changed(self, ix: int):
+        """Tell which camera has to be read."""
         self.camera_changed.emit(ALL_CAMERAS if self.shows_all() else ix)
 
     def set_cameras(self, names: List[str]):
-        "Create the tabs, and remove the images of the previous snippet"
+        """Create the tabs, and remove the images of the previous snippet"""
         current = self.tabs.currentIndex()
         has_mosaic = self.tabs.indexOf(self.mosaic) >= 0
         showed_all = self.shows_all()
@@ -355,12 +391,13 @@ class MultiVid(QtWidgets.QWidget):
             self.tabs.setCurrentIndex(min(current, len(names) - 1))
 
     def rename_cameras(self, names: List[str]):
-        "Same cameras, with other names. The images are kept"
+        """Same cameras, with other names. The images are kept"""
         for ix, name in enumerate(names):
             self.tabs.setTabText(ix, name.replace('&', '&&'))  # Otherwise, defines a shortcut
         self.mosaic.rename_cameras(names)
 
     def move_tab(self, step: int):
+        """After the last tab, go to the first one."""
         if self.tabs.count() > 0:
             self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % self.tabs.count())
 
@@ -372,6 +409,7 @@ class MultiVid(QtWidgets.QWidget):
 
     @Slot(int, object)
     def set_frame(self, camera: int, frame: np.ndarray):
+        """Display the image of a camera, sent by the VideoReader."""
         if self.shows_all():
             self.mosaic.set_frame(camera, frame)
         else:
@@ -392,6 +430,7 @@ class GripSplitter(QtWidgets.QSplitter):
 
 
 class Grip(QtWidgets.QSplitterHandle):
+    """Small bar in the middle of the limit between two parts of the window."""
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         length, thickness = 80, 4
         if self.orientation() == QtCore.Qt.Vertical:
@@ -422,7 +461,7 @@ class SymbolButton(QtWidgets.QPushButton):
         self.set_symbol(symbol, name, key)
 
     def set_symbol(self, symbol: str, name: str, key: str):
-        "The name and the key are displayed when the mouse is over the button"
+        """The name and the key are displayed when the mouse is over the button"""
         self.symbol = symbol
         self.setToolTip(f'{name} ({key})')
         self.setAccessibleName(name)
@@ -452,7 +491,7 @@ class SymbolButton(QtWidgets.QPushButton):
 
 
 class PlayButton(SymbolButton):
-    "Triangle to play the video, or two bars to pause it while it is playing"
+    """Triangle to play the video, or two bars to pause it while it is playing"""
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__('>', 'Play', 'space bar', parent)
@@ -460,12 +499,13 @@ class PlayButton(SymbolButton):
 
     @Slot(bool)
     def set_playing(self, playing: bool):
+        """Change the symbol when the video starts or stops, whatever the reason."""
         self.playing = playing
         self.set_symbol(*(('||', 'Pause') if playing else ('>', 'Play')), 'space bar')
 
 
 class ProgressBar(QtWidgets.QWidget):
-    "Position in the snippet. Click on it, or drag the mouse, to go to another one"
+    """Position in the snippet. Click on it, or drag the mouse, to go to another one"""
     moved = Signal(int)  # Frame
 
     COLOR = QtGui.QColor('#a9cdf0')  # Discreet, to not distract from the video
@@ -483,15 +523,17 @@ class ProgressBar(QtWidgets.QWidget):
 
     @Slot(int, int)
     def set_position(self, frame: int, n_frames: int):
+        """Called for each frame. n_frames is 0 if there is no video."""
         self.frame, self.n_frames = frame, n_frames
         self.setCursor(QtCore.Qt.PointingHandCursor if n_frames else QtCore.Qt.ArrowCursor)
         self.update()
 
     def frame_at(self, x: float) -> int:
+        """Frame at a horizontal position of the widget."""
         return min(max(int(x / self.width() * self.n_frames), 0), self.n_frames - 1)
 
     def describe(self, frame: int) -> str:
-        "Times are the ones of the recording, and do not depend on the playback speed"
+        """Times are the ones of the recording, and do not depend on the playback speed"""
         return (f'{frame / self.frame_rate:.2f} s / {self.n_frames / self.frame_rate:.2f} s '
                 f'(frame {frame + 1} / {self.n_frames})')
 
@@ -522,6 +564,12 @@ class ProgressBar(QtWidgets.QWidget):
 
 
 class Player(QtWidgets.QWidget):
+    """
+    Controls below the videos. It does not play them: its signals are connected to the VideoReader.
+
+    The time between two frames, sent by speed_adjusted, depends on the frame rate of the recording
+    and on the position of the slider.
+    """
     play = Signal()
     stop = Signal()
     prev = Signal()
@@ -580,41 +628,45 @@ class Player(QtWidgets.QWidget):
 
     @property
     def speed(self) -> float:
-        "Relative to the speed of the recording"
+        """Relative to the speed of the recording"""
         return self.SPEEDS[self.speed_sl.value()]
 
     @property
     def interval(self) -> int:
-        "Time between two frames, in ms"
+        """Time between two frames, in ms"""
         return max(1, round(1000 / (self._frame_rate * self.speed)))
 
     def set_frame_rate(self, frame_rate: Optional[float]):
-        "Frame rate at which the videos were recorded. None if it is not known"
+        """Frame rate at which the videos were recorded. None if it is not known"""
         self._frame_rate = self.progress.frame_rate = frame_rate or self.DEFAULT_FRAME_RATE
         self.update_speed()
 
     @Slot()
     def set_normal_speed(self):
+        """Speed of the recording."""
         self.speed_sl.setValue(self.SPEEDS.index(1))
 
     @Slot()
     def update_speed(self):
+        """Display the speed, and send the time between two frames."""
         self.speed_lbl.setText(f'×{self.speed:g} ({self._frame_rate * self.speed:.3g} fps)')
         self.normal_speed_btn.setEnabled(self.speed != 1)
         self.speed_adjusted.emit(self.interval)
 
     @Slot()
     def toggle(self):
-        "Play, or pause if it is playing"
+        """Play, or pause if it is playing"""
         (self.stop if self.play_btn.playing else self.play).emit()
 
     @Slot()
     def prev_frame(self):
+        """Pause, then go one frame back."""
         self.stop.emit()
         self.prev.emit()
 
     @Slot()
     def next_frame(self):
+        """Pause, then go one frame forward."""
         self.stop.emit()
         self.next.emit()
 
@@ -624,11 +676,12 @@ MAX_LABEL_WIDTH = 200
 
 
 def elide(widget: QtWidgets.QWidget, text: str, width: int) -> str:
+    """Replace the middle of a text by "..." if it is larger than a width, in pixels."""
     return widget.fontMetrics().elidedText(text, QtCore.Qt.ElideMiddle, width)
 
 
 class LabelButton(QtWidgets.QPushButton):
-    "Name of a label. The background is blue when it is selected"
+    """Name of a label. The background is blue when it is selected"""
     MARGINS = 18  # On both sides: padding and border of the style
     STYLE = '''
         QPushButton { text-align: left; padding: 4px 8px; border: 1px solid transparent;
@@ -652,7 +705,7 @@ class LabelButton(QtWidgets.QPushButton):
         return self.sizeHint()
 
     def shown_text(self) -> str:
-        "Shortened in the middle if it is too long: the shortcut, at the end, is still visible"
+        """Shortened in the middle if it is too long: the shortcut, at the end, is still visible"""
         text = self.text().replace('&&', '&')
         return elide(self, text, self.width() - self.MARGINS)
 
@@ -664,6 +717,7 @@ class LabelButton(QtWidgets.QPushButton):
 
 
 class LabelGroup(QtWidgets.QWidget):
+    """A category, with one button per label."""
     # Full label ("category - label"), and whether it is now checked
     label_toggled = Signal(str, bool)
 
@@ -687,7 +741,7 @@ class LabelGroup(QtWidgets.QWidget):
         lyt.addWidget(group_box)
 
     def show_shortcuts(self, shortcuts: Dict[str, str]):
-        "Display the key of each full label"
+        """Display the key of each full label"""
         for lbl, btn in self.buttons.items():
             key = shortcuts.get(self._full_label(lbl), '')
             text = f'{lbl}  [{key}]' if key else lbl
@@ -696,11 +750,11 @@ class LabelGroup(QtWidgets.QWidget):
             btn.setToolTip(text if is_long else '')
 
     def checked_labels(self) -> List[str]:
-        "Full labels that are checked"
+        """Full labels that are checked"""
         return [self._full_label(lbl) for lbl, btn in self.buttons.items() if btn.isChecked()]
 
     def set_checked(self, labels: Iterable[str]):
-        "Check these full labels and uncheck the other ones, without emitting any signal"
+        """Check these full labels and uncheck the other ones, without emitting any signal"""
         for lbl, btn in self.buttons.items():
             btn.blockSignals(True)
             btn.setChecked(self._full_label(lbl) in labels)
@@ -708,6 +762,9 @@ class LabelGroup(QtWidgets.QWidget):
 
 
 class LabelPanel(QtWidgets.QWidget):
+    """
+    All the categories, with which the user annotates. It is created again when the labels change.
+    """
     label_toggled = Signal(str, bool)
 
     def __init__(self, categories: List[Category],
@@ -720,14 +777,17 @@ class LabelPanel(QtWidgets.QWidget):
             gp.label_toggled.connect(self.label_toggled)
 
     def set_checked(self, labels: Iterable[str]):
+        """Check these full labels and uncheck the other ones, without emitting any signal."""
         for gp in self.groups.values():
             gp.set_checked(labels)
 
     def show_shortcuts(self, shortcuts: Dict[str, str]):
+        """Display the key of each full label."""
         for gp in self.groups.values():
             gp.show_shortcuts(shortcuts)
 
     def button(self, full_label: str) -> Optional[LabelButton]:
+        """Button of a full label. None if it is not a label of the project."""
         for gp in self.groups.values():
             for lbl, btn in gp.buttons.items():
                 if gp.category.full_label(lbl) == full_label:
@@ -749,12 +809,12 @@ class UserBox(QtWidgets.QComboBox):
 
     @Slot()
     def show_if_empty(self):
-        "Highlight the field until there is a name"
+        """Highlight the field until there is a name"""
         empty = self.currentText().strip() == ''
         self.lineEdit().setStyleSheet('background-color: #ffe082; color: black;' if empty else '')
 
     def set_users(self, users: List[str]):
-        "Change the list, but not the current name"
+        """Change the list, but not the current name"""
         if users == [self.itemText(ix) for ix in range(self.count())]:
             return
         name = self.currentText()
@@ -798,6 +858,7 @@ class Console(QtWidgets.QPlainTextEdit):
         logger.addHandler(self._handler)
 
     def write(self, record: logging.LogRecord):
+        """Display a message. Called by the logger."""
         level = '' if record.levelno < logging.WARNING else f'{record.levelname}: '
         time = QtCore.QTime.currentTime().toString('HH:mm:ss')
         lines = f'{level}{record.getMessage()}'.splitlines()
@@ -809,7 +870,7 @@ class Console(QtWidgets.QPlainTextEdit):
         self.viewport().repaint()  # Also displayed during a long function
 
     def level_color(self, level: int) -> QtGui.QColor:
-        "Orange for warnings and red for errors, readable with light and dark themes"
+        """Orange for warnings and red for errors, readable with light and dark themes"""
         is_dark = self.palette().base().color().lightness() < 128
         if level >= logging.ERROR:
             return QtGui.QColor('#ff6b6b' if is_dark else '#c62828')
@@ -818,7 +879,7 @@ class Console(QtWidgets.QPlainTextEdit):
         return self.palette().text().color()
 
     def copy_function(self, event: QtGui.QKeyEvent) -> Optional[Callable[[], None]]:
-        "Function of the usual keys to copy a message, which are also shortcuts of the menu"
+        """Function of the usual keys to copy a message, which are also shortcuts of the menu"""
         if event.matches(QtGui.QKeySequence.SelectAll):
             return self.selectAll
         if event.matches(QtGui.QKeySequence.Copy) and self.textCursor().hasSelection():
@@ -840,10 +901,15 @@ class Console(QtWidgets.QPlainTextEdit):
             super().keyPressEvent(event)
 
     def disconnect_logger(self):
+        """Before closing the window: messages can still be written afterwards."""
         self._logger.removeHandler(self._handler)
 
 
 class Navigator(QtWidgets.QWidget):
+    """
+    Buttons to change snippet. Four signals, as a warning is displayed as long as they are held
+    down.
+    """
     previous = QtCore.Signal()
     next = QtCore.Signal()
     pressed = QtCore.Signal(int)  # Before the click. -1 for the previous snippet, 1 for the next
@@ -929,6 +995,7 @@ class NoLabels(QtWidgets.QWidget):
         self.open_btn.clicked.connect(self.open_clicked)
 
         def paragraph(text: str) -> QtWidgets.QLabel:
+            """Text on several lines."""
             label = QtWidgets.QLabel(text)
             label.setWordWrap(True)
             return label
@@ -951,16 +1018,17 @@ class NoLabels(QtWidgets.QWidget):
         self.read_text()
 
     def text(self) -> str:
-        "Without the hyphen of the next label, if it is not typed yet"
+        """Without the hyphen of the next label, if it is not typed yet"""
         text = self.text_edit.toPlainText().rstrip()
         return text[:-1] if text.splitlines()[-1:] == ['-'] else text
 
     def has_text(self) -> bool:
+        """Has the user started to type?"""
         return self.text().strip() != ''
 
     @Slot()
     def read_text(self):
-        "Display what is understood while typing"
+        """Display what is understood while typing"""
         self.categories, message = [], ''
         if self.has_text():
             try:
@@ -1038,7 +1106,7 @@ class NamePatternDialog(QtWidgets.QDialog):
 
     @Slot()
     def update_preview(self):
-        "Read the names with the current text. The ones that do not match come first"
+        """Read the names with the current text. The ones that do not match come first"""
         fields: List[str] = []
         try:
             self.pattern = NamePattern.from_text(self.text_edit.toPlainText())
@@ -1074,8 +1142,8 @@ class NamePatternDialog(QtWidgets.QDialog):
 
 class NameTable(QtWidgets.QTableWidget):
     """
-    Small table with the fields, their letters, and their value in the current snippet. There is
-    always an empty line at the end, to add a field.
+    Small table with the fields, their letters, and their value in one of the names. There is always
+    an empty line at the end, to add a field.
     """
     edited = Signal()
 
@@ -1093,12 +1161,13 @@ class NameTable(QtWidgets.QTableWidget):
         self.cellChanged.connect(self.cell_edited)
 
     def text(self) -> str:
-        "One line per row, with a tab between the field and its letters"
+        """One line per row, with a tab between the field and its letters"""
         rows = [[self.item(row, column).text().strip() for column in range(2)]
                 for row in range(self.rowCount())]
         return '\n'.join('\t'.join(row) for row in rows if any(row))
 
     def set_text(self, text: str):
+        """Replace the whole table. See `text` for the format."""
         self.blockSignals(True)
         self.setRowCount(0)
         for line in text.splitlines():
@@ -1110,6 +1179,7 @@ class NameTable(QtWidgets.QTableWidget):
         self.edited.emit()
 
     def add_row(self, name: str = '', letters: str = ''):
+        """Add a line at the end, empty by default."""
         row = self.rowCount()
         self.insertRow(row)
         for column, text in enumerate((name, letters, '')):
@@ -1118,7 +1188,7 @@ class NameTable(QtWidgets.QTableWidget):
         value.setFlags(value.flags() & ~QtCore.Qt.ItemIsEditable)
 
     def show_values(self, values: Dict[str, str]):
-        "Display the value of each field for the current snippet"
+        """Display the value of each field for the current snippet"""
         self.blockSignals(True)
         for row in range(self.rowCount()):
             name = self.item(row, 0).text().strip()
@@ -1131,6 +1201,7 @@ class NameTable(QtWidgets.QTableWidget):
 
     @Slot(int, int)
     def cell_edited(self, row: int, column: int):
+        """Something was typed: add another empty line if it was in the last one."""
         if row == self.rowCount() - 1 and self.item(row, column).text().strip():
             self.blockSignals(True)
             self.add_row()
@@ -1159,7 +1230,7 @@ class NameTable(QtWidgets.QTableWidget):
             super().keyPressEvent(event)
 
     def paste(self, text: str):
-        "A whole table replaces this one. Otherwise, only the current cell changes"
+        """A whole table replaces this one. Otherwise, only the current cell changes"""
         if len(text.split('\n')) > 1 and STRING in text.lower():
             self.set_text(text)
         elif self.currentItem() is not None and self.currentColumn() < 2 and text.strip():
@@ -1181,7 +1252,7 @@ class SnippetsDialog(QtWidgets.QDialog):
 
     def __init__(self, names: List[str], readings: List[Reading], text: str = '',
                  parent: Optional[QtWidgets.QWidget] = None) -> None:
-        "text: table to use first, instead of the first reading"
+        """text: table to use first, instead of the first reading"""
         super().__init__(parent)
         self.setWindowTitle('Content of the folder')
         self.names = sorted(names)
@@ -1227,11 +1298,12 @@ class SnippetsDialog(QtWidgets.QDialog):
         self.update_preview()
 
     def uses_table(self) -> bool:
+        """Has the user chosen to describe the names, instead of one of the guesses?"""
         return self.choice_cb.currentIndex() == len(self.readings)
 
     @Slot()
     def update_preview(self):
-        "Read the names in the way that was chosen. Problems come first"
+        """Read the names in the way that was chosen. Problems come first"""
         self.reading = self.pattern = None
         self.help_lbl.setVisible(self.uses_table())
         self.name_table.setVisible(self.uses_table())
@@ -1252,10 +1324,11 @@ class SnippetsDialog(QtWidgets.QDialog):
         self.show_reading()
 
     def is_useful(self) -> bool:
-        "Without a camera, the names do not have to match, but some of them should"
+        """Without a camera, the names do not have to match, but some of them should"""
         return self.pattern is None or any(self.pattern.read(name) for name in self.names)
 
     def describe_reading(self) -> str:
+        """Text below the choice: what is found, or why the folder can not be used in this way."""
         n_missing = sum(len(cameras) for cameras in self.reading.missing().values())
         problems = []
         if self.reading.unmatched:
@@ -1278,7 +1351,7 @@ class SnippetsDialog(QtWidgets.QDialog):
         return text
 
     def show_reading(self):
-        "One row per snippet, with its cameras and its fields"
+        """One row per snippet, with its cameras and its fields"""
         self.preview.clear()
         self.preview.setRowCount(0)
         self.preview.setColumnCount(0)
@@ -1320,6 +1393,7 @@ class Condition(NamedTuple):
     border: str
 
     def style(self) -> str:
+        """Colors of a label that has this condition."""
         return (f'background-color: {self.background}; border: 1px solid {self.border}; '
                 'color: black;')
 
@@ -1342,12 +1416,14 @@ class DialogLabel(QtWidgets.QPushButton):
         self.show_state()
 
     def show_state(self, prefix: str = '', style: str = 'border: 1px solid transparent;'):
+        """Change the text before the name, and the colors."""
         text = f'{prefix}  {self.label}' if prefix else self.label
         self.setText(text.replace('&', '&&'))
         self.setStyleSheet('QPushButton { text-align: left; padding: 3px 6px; border-radius: 3px; '
                            f'{style} }} QPushButton:hover {{ border: 1px solid gray; }}')
 
     def set_condition(self, condition: Optional[Condition]):
+        """Condition of the label in a filter. None if it is not used."""
         self.condition = condition
         if condition is None:
             self.show_state()
@@ -1458,6 +1534,7 @@ class FilterDialog(QtWidgets.QDialog):
         self.show_filter(current or LabelFilter())
 
     def show_filter(self, label_filter: LabelFilter, *_):
+        """Replace what is selected by this filter."""
         for full_label, btn in self.labels.items():
             btn.set_condition(MUST_HAVE if full_label in label_filter.all_of else
                               AT_LEAST_ONE if full_label in label_filter.any_of else
@@ -1467,6 +1544,7 @@ class FilterDialog(QtWidgets.QDialog):
         self.update_result()
 
     def filter(self) -> LabelFilter:
+        """Filter that is selected in the dialog."""
         if self.not_seen_cb.isChecked():
             return LabelFilter(not_seen=True)
         if self.no_label_cb.isChecked():
@@ -1476,6 +1554,7 @@ class FilterDialog(QtWidgets.QDialog):
 
     @Slot(str)
     def label_clicked(self, full_label: str):
+        """Give the current condition to a label, or remove it if it already has this one."""
         btn = self.labels[full_label]
         condition = next(c for c, b in self.condition_btns.items() if b.isChecked())
         btn.set_condition(None if btn.condition == condition else condition)
@@ -1483,7 +1562,7 @@ class FilterDialog(QtWidgets.QDialog):
 
     @Slot()
     def update_result(self):
-        "Display the number of matching snippets. There must be some to apply the filter"
+        """Display the number of matching snippets. There must be some to apply the filter"""
         self.area.setEnabled(not self.not_seen_cb.isChecked()
                              and not self.no_label_cb.isChecked())
         chosen = self.filter()
@@ -1572,6 +1651,7 @@ class ShortcutDialog(QtWidgets.QDialog):
 
     @Slot(str)
     def select(self, full_label: str):
+        """Choose the label to which the next key will be given. Empty for none."""
         self.selected = full_label
         if not full_label:
             text = 'No label is selected'
@@ -1583,6 +1663,7 @@ class ShortcutDialog(QtWidgets.QDialog):
         self.setFocus()
 
     def show_shortcuts(self, message: str):
+        """Update the names of the labels and the buttons, and display a message."""
         for full_label, btn in self.labels.items():
             key = self.shortcuts.get(full_label, '')
             style = {'style': AT_LEAST_ONE.style()} if full_label == self.selected else {}
@@ -1606,7 +1687,7 @@ class ShortcutDialog(QtWidgets.QDialog):
             self.set_key(event)
 
     def set_key(self, event: QtGui.QKeyEvent):
-        "Use a key for the selected label, if it is possible"
+        """Use a key for the selected label, if it is possible"""
         shift = event.modifiers() & QtCore.Qt.ShiftModifier
         others = event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
                                       | QtCore.Qt.MetaModifier)
@@ -1631,6 +1712,7 @@ class ShortcutDialog(QtWidgets.QDialog):
         self.show_shortcuts(f'<b>{html.escape(self.selected)}</b>: {html.escape(key)}')
 
     def confirm_overwrite(self, key: str, owner: str) -> bool:
+        """Ask before taking the key of another label."""
         Box = QtWidgets.QMessageBox
         return Box.warning(self, 'Shortcut already used',
                            f'"{key}" is already the shortcut of "{owner}".\n\n'
@@ -1639,11 +1721,13 @@ class ShortcutDialog(QtWidgets.QDialog):
 
     @Slot()
     def remove(self):
+        """Remove the key of the selected label."""
         if self.shortcuts.pop(self.selected, None) is not None:
             self.select(self.selected)
 
     @Slot()
     def remove_all(self):
+        """Remove all the keys. As for the other changes, nothing is saved if the user cancels."""
         self.shortcuts.clear()
         self.select(self.selected)
 
@@ -1661,6 +1745,7 @@ class ElidedLabel(QtWidgets.QLabel):
         return QtCore.QSize(min(hint.width(), self.MIN_WIDTH), hint.height())
 
     def shown_text(self) -> str:
+        """Text that fits in the current width."""
         return self.fontMetrics().elidedText(
             self.text(), QtCore.Qt.ElideMiddle, self.contentsRect().width())
 
@@ -1672,6 +1757,7 @@ class ElidedLabel(QtWidgets.QLabel):
 
 
 class Status(QtWidgets.QWidget):
+    """Line below the player: name of the snippet, progress of the user, and filter."""
     remove_filter = Signal()
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
@@ -1701,14 +1787,14 @@ class Status(QtWidgets.QWidget):
         h_lyt.addWidget(self.filter_btn)
 
     def set_filter(self, text: str):
-        "Describe the current filter. Empty if there is none"
+        """Describe the current filter. Empty if there is none"""
         self.filter_lbl.setText(text)
         self.filter_lbl.setToolTip(text)
         self.filter_btn.setVisible(text != '')
 
     def set_counts(self, n_total: int, n_seen: Optional[int] = None,
                    n_labeled: Optional[int] = None):
-        "Snippets that were seen and labeled by the user. None if there is no user"
+        """Snippets that were seen and labeled by the user. None if there is no user"""
         if n_seen is None:
             self.c_count_lbl.setText(f'- / {n_total}')
             self.labeled_lbl.setText(f'- / {n_total}')
@@ -1717,6 +1803,7 @@ class Status(QtWidgets.QWidget):
         self.labeled_lbl.setText(f'{n_labeled} / {n_total}')
 
     def clear(self):
+        """When there is no annotation file."""
         self.c_viewing_lbl.clear()
         self.c_count_lbl.clear()
         self.labeled_lbl.clear()

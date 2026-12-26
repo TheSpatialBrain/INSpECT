@@ -1,3 +1,25 @@
+"""
+Create, read, update and delete (CRUD): everything that can be done with an annotation file.
+
+The content of the file is a VideoBase, called `vb` in the code, see core/models.py. The functions
+do not depend on the interface, and are in this order:
+
+- order of the snippets, reading and saving the file
+- history: previous versions of the file, in a hidden folder
+- location of the videos
+- changes of the labels, of the categories and of the annotations
+- filter
+
+Labels are identified by their full name, "category - label", in the annotations and in the
+shortcuts. Renaming or moving a label is then changing this text everywhere in the file.
+
+Most functions that change the labels have these two arguments, and modify them in place:
+
+- categories: list of the categories of the project, with their labels
+- vb: content of the annotation file, or None if the labels are changed before creating the file
+
+They raise a ValueError if the change is not possible, with a message for the user.
+"""
 import json
 import os
 import re
@@ -28,6 +50,7 @@ def create_order(vb: VideoBase, user: str) -> np.ndarray:
 
 
 def load_videobase(json_path: Union[Path, str]) -> VideoBase:
+    """Read an annotation file. Raises a ValueError if its content is not valid (pydantic too)."""
     vb = VideoBase.model_validate_json(Path(json_path).read_text(encoding='utf-8-sig'))
     problems = category_problems(vb.get_categories())
     if problems:
@@ -149,6 +172,7 @@ def history_folder(json_path: Union[Path, str]) -> Path:
 
 
 def create_history_folder(json_path: Union[Path, str]) -> Path:
+    """Hidden folder of the previous versions, which is created if needed."""
     folder = history_folder(json_path)
     if not folder.is_dir():
         folder.mkdir(exist_ok=True)
@@ -306,7 +330,6 @@ def create_label(categories: List[Category], category: str, label: str) -> List[
     Returns
     -------
     cat: List[Category]
-
     """
     if label.strip() == '' or category.strip() == '':
         raise ValueError('The label and its category can not be empty')
@@ -376,6 +399,7 @@ def rename_in_annotations(vb: Optional[VideoBase], old_full: str, new_full: str)
 
 
 def check_available(categories: List[Category], full_label: str) -> None:
+    """Raise a ValueError if a label with this full name already exists."""
     if any(full_label in cat.full_labels() for cat in categories):
         raise ValueError(f'"{full_label}" already exists')
 
@@ -497,6 +521,7 @@ def rename_category(categories: List[Category], vb: Optional[VideoBase], old_nam
                    if c.name.startswith(cat.full_label('')))
 
     def new_label(label: str) -> str:
+        """New full label, or the same one if it does not belong to the renamed category."""
         if label in own or (label.startswith(cat.full_label('')) and not label.startswith(longer)
                             and label not in others):
             return renamed.full_label(label[len(cat.full_label('')):])
@@ -572,12 +597,15 @@ class LabelFilter(NamedTuple):
 
     @property
     def labels(self) -> Tuple[str, ...]:
+        """All the labels that are used by the filter."""
         return self.all_of + self.any_of + self.none_of
 
     def is_empty(self) -> bool:
+        """Without any condition: all the snippets match."""
         return not (self.not_seen or self.no_label or self.labels)
 
     def describe(self) -> str:
+        """Text for the user, e.g. "must have a; must not have b"."""
         if self.not_seen:
             return 'not seen yet'
         if self.no_label:
@@ -587,6 +615,9 @@ class LabelFilter(NamedTuple):
         return '; '.join(f'{text} {", ".join(labels)}' for text, labels in parts.items() if labels)
 
     def matches(self, labels: Set[str], seen: bool = True) -> bool:
+        """
+        Test one snippet, from the full labels given by a user and whether this user has seen it.
+        """
         if self.not_seen:
             return not seen
         if self.no_label:

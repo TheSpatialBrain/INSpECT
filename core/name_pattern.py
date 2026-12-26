@@ -95,15 +95,16 @@ class NamePattern:
 
     @property
     def fields(self) -> List[str]:
-        "Fields to save for each snippet"
+        """Fields to save for each snippet"""
         return [name for name in self.codes if name != CAMERA]
 
     @staticmethod
     def code_regex(code: str) -> str:
-        "Not as a part of a longer series of the same letters"
+        """Not as a part of a longer series of the same letters"""
         return f'(?<!{code[0]}){code}(?!{code[-1]})'
 
     def check(self) -> None:
+        """Raise a ValueError, with an explanation for the user, if the table is not valid."""
         if not self.string:
             raise ValueError(f'The table has no "{STRING}" line, with the text to look for')
         if not self.codes:
@@ -125,7 +126,7 @@ class NamePattern:
 
     @classmethod
     def from_text(cls, text: str) -> 'NamePattern':
-        "One line per row, with a tab or spaces between the two columns"
+        """One line per row, with a tab or spaces between the two columns"""
         table: Dict[str, str] = {}
         for line in text.splitlines():
             if line.startswith('\t') and line.strip():
@@ -142,12 +143,15 @@ class NamePattern:
         return cls(table)
 
     def table(self) -> Dict[str, str]:
+        """Table as it is saved in the annotation file. The parameter of the constructor."""
         return {STRING: self.string, **self.codes}
 
     def to_text(self) -> str:
+        """Table as it is typed by the user. The opposite of from_text."""
         return '\n'.join(f'{name}\t{code}' for name, code in self.table().items())
 
     def describe_matches(self, n_found: int, n_total: int) -> str:
+        """Text displayed below the table, with some help if not all the names match."""
         text = f'Found in {n_found} of the {n_total} names'
         if n_found == 0 and self._undefined:
             text += f'. No field has these letters: {", ".join(self._undefined)}'
@@ -157,7 +161,7 @@ class NamePattern:
         return text
 
     def read(self, name: str) -> Optional[Dict[str, str]]:
-        "Value of each field, in the order of the table. None if the name does not match"
+        """Value of each field, in the order of the table. None if the name does not match"""
         match = self.regex.search(name)
         if match is None:
             return None
@@ -165,6 +169,7 @@ class NamePattern:
         return {name: values[name] for name in self.codes}
 
     def read_snippet(self, names: 'SnippetNames') -> Optional[Dict[str, str]]:
+        """Values found in the names of a snippet. The camera is only in the names of the videos."""
         return self.read(names.video if CAMERA in self.codes else names.snippet)
 
     def group(self, names: Sequence[str]) -> Reading:
@@ -198,13 +203,13 @@ class NamePattern:
 
 
 def first_text(name: str, with_camera: bool = False) -> str:
-    "Table to fill, with a real name in which the information can be replaced"
+    """Table to fill, with a real name in which the information can be replaced"""
     fields = [CAMERA] * with_camera + ['date', 'session', 'subject']
     return '\n'.join([f'{STRING}\t{name}', *(f'{field}\t' for field in fields)])
 
 
 class SnippetNames(NamedTuple):
-    "Names in which the information is read"
+    """Names in which the information is read"""
     snippet: str  # Without the camera
     video: str  # Of the first camera
 
@@ -221,7 +226,7 @@ def segment_names(segment: Segment) -> SnippetNames:
 
 
 def segment_cameras(segment: Segment, table: Optional[Dict[str, str]]) -> List[str]:
-    "Name of the camera of each video, with the table of the annotation file if it has a camera"
+    """Name of the camera of each video, with the table of the annotation file if it has a camera"""
     if table and table.get(CAMERA):
         try:
             values = [NamePattern(table).read(video_name(file)) for file in segment.files]
@@ -254,6 +259,9 @@ def read_fields(segments: List[Segment], pattern: NamePattern) -> List[str]:
 
 
 def set_field(segment: Segment, name: str, value: str) -> None:
+    """
+    Standard fields are attributes of the segment, and pydantic keeps the other ones separately.
+    """
     if name in STANDARD_FIELDS:
         setattr(segment, name, value)
     else:
@@ -283,10 +291,15 @@ def apply_pattern(vb: VideoBase, pattern: NamePattern) -> List[str]:
 
 
 def read_new_segments(vb: VideoBase, segments: List[Segment]) -> List[str]:
-    "Use the pattern of the file, if there is one, for segments that were just added"
+    """
+    Read the names of segments that were just added, with the pattern of the file if there is one.
+
+    Return the names that do not match.
+    """
     return read_fields(segments, NamePattern(vb.name_pattern)) if vb.name_pattern else []
 
 
 def describe_unmatched(pattern: NamePattern, unmatched: List[str], n_total: int) -> str:
+    """Warning for the user, with the first names that do not match."""
     return (f'"{pattern.string}" was not found in {len(unmatched)} of the {n_total} names. Their '
             f'fields are empty ({", ".join(pattern.fields)}):\n{list_problems(unmatched)}')

@@ -1,3 +1,4 @@
+"""Launch INSpECT: `uv run main.py`. The program itself is in gui/ui.py."""
 import sys
 from gui.ui import main
 

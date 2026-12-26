@@ -17,6 +17,7 @@ class NameField(QtWidgets.QLineEdit):
         self.selectAll()
 
     def finish(self, accept: bool = True):
+        """Emit the name, only the first time. An empty one means that it is cancelled."""
         if not self._is_finished:
             self._is_finished = True
             self.finished.emit(self.text().strip() if accept else '')
@@ -101,9 +102,11 @@ class Item(QtWidgets.QFrame):
     # Actions
     @Slot()
     def rename(self):
+        """Replace the name by a field. See `renamed` for what happens afterwards."""
         self.editor.open_field(self.lyt, self.text_lbl, self.label or self.category, self.renamed)
 
     def renamed(self, name: str):
+        """The user has accepted a name."""
         if name == (self.label or self.category):
             return
         if self.label:
@@ -113,6 +116,7 @@ class Item(QtWidgets.QFrame):
 
     @Slot()
     def delete(self):
+        """Ask to delete it. The main window displays a confirmation."""
         if self.label:
             self.editor.delete_label.emit(self.category, self.label)
         else:
@@ -248,7 +252,7 @@ class LabelEditor(QtWidgets.QWidget):
         self.show_categories([])
 
     def show_categories(self, categories: List[Category], select: Tuple[str, str] = ('', '')):
-        "Display them, and give the focus to a (category, label), or a (category, empty label)"
+        """Display them, and give the focus to a (category, label), or a (category, empty label)"""
         self.cancel_drag()
         if self._field is not None:
             self._field.finish(accept=False)
@@ -290,19 +294,23 @@ class LabelEditor(QtWidgets.QWidget):
             self.area.ensureWidgetVisible(item, 0, 10)
 
     def items(self) -> List[Item]:
+        """All the categories and labels, in the order in which they are displayed."""
         return [item for box in self.boxes for item in (box.title, *box.items)]
 
     def item(self, category: str, label: str = '') -> Optional[Item]:
+        """Find a (category, label), or a (category, empty label). None if it does not exist."""
         return {(item.category, item.label): item for item in self.items()}.get((category, label))
 
     def box(self, category: str) -> CategoryBox:
+        """Find the box of a category, from its name."""
         return next(box for box in self.boxes if box.name == category)
 
     def shows(self, widget: QtWidgets.QWidget) -> bool:
-        "False if it belongs to a content that was replaced"
+        """False if it belongs to a content that was replaced"""
         return self.area.widget().isAncestorOf(widget)
 
     def focus_next(self, item: Item, step: int):
+        """Give the focus to the next item, or to the previous one with a step of -1."""
         items = self.items()
         ix = items.index(item) + step
         if 0 <= ix < len(items):
@@ -311,6 +319,7 @@ class LabelEditor(QtWidgets.QWidget):
 
     @Slot()
     def escape(self):
+        """The Escape key cancels a drag, and leaves the edition otherwise."""
         if self.dragged is not None:
             self.cancel_drag()
         else:
@@ -319,7 +328,7 @@ class LabelEditor(QtWidgets.QWidget):
     # Names
     def open_field(self, layout: QtWidgets.QBoxLayout, replaced: QtWidgets.QWidget, text: str,
                    accept: Callable[[str], None]):
-        "Type a name instead of this widget"
+        """Type a name instead of this widget"""
         self.finish_field()
         if not self.shows(replaced):  # The labels were displayed again
             return
@@ -327,6 +336,7 @@ class LabelEditor(QtWidgets.QWidget):
         parent = replaced.parentWidget()
 
         def finished(name: str):
+            """Put the widget back, then use the name, unless it was cancelled."""
             self._field = None
             field.hide()
             field.deleteLater()
@@ -344,18 +354,19 @@ class LabelEditor(QtWidgets.QWidget):
         field.setFocus()
 
     def finish_field(self):
-        "Accept the name which is being typed, if any"
+        """Accept the name which is being typed, if any"""
         if self._field is not None:
             self._field.finish()
 
     # Positions
     def siblings(self, item: Item) -> List[Item]:
-        "Items of the same kind, including this one"
+        """Items of the same kind, including this one"""
         if item.label:
             return self.box(item.category).items
         return [box.title for box in self.boxes]
 
     def move_to(self, item: Item, category: str, position: int):
+        """Ask to move an item. category: the one in which a label goes, not used for a category."""
         siblings = self.siblings(item)
         if item.label and category != item.category:
             self.change_category.emit(item.category, item.label, category, position)
@@ -367,10 +378,11 @@ class LabelEditor(QtWidgets.QWidget):
             self.move_category.emit(item.category, position)
 
     def move_by(self, item: Item, step: int):
+        """Move an item among the ones of the same kind."""
         self.move_to(item, item.category, self.siblings(item).index(item) + step)
 
     def item_menu(self, item: Item) -> QtWidgets.QMenu:
-        "Same functions as with the mouse, and as with the keyboard"
+        """Same functions as with the mouse, and as with the keyboard"""
         menu = QtWidgets.QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         menu.addAction('&Rename').triggered.connect(item.rename)
@@ -393,6 +405,7 @@ class LabelEditor(QtWidgets.QWidget):
 
     # Drag and drop
     def start_drag(self, item: Item):
+        """The mouse has moved far enough with the button pressed: this is not a click."""
         self.finish_field()
         if not self.shows(item):
             return
@@ -409,6 +422,7 @@ class LabelEditor(QtWidgets.QWidget):
         self._scroll_timer.start()
 
     def drag_to(self, global_pos: QtCore.QPoint):
+        """Display where the item would go, and its image under the mouse."""
         if self.dragged is None:
             return
         pos = self.area.widget().mapFromGlobal(global_pos)
@@ -422,12 +436,14 @@ class LabelEditor(QtWidgets.QWidget):
         self._ghost.raise_()
 
     def end_drag(self):
+        """The button is released: move the item, if it has somewhere to go."""
         item, target = self.dragged, self.target
         self.cancel_drag()
         if item is not None and target is not None:
             self.move_to(item, target.category, target.position)
 
     def cancel_drag(self):
+        """Hide what is displayed during a drag. Nothing is moved."""
         if self.dragged is not None:
             self.dragged.setCursor(Qt.OpenHandCursor)
             self._line.hide()
@@ -437,6 +453,7 @@ class LabelEditor(QtWidgets.QWidget):
 
     @Slot()
     def scroll_while_dragging(self):
+        """Called regularly during a drag, to reach the labels that are not visible."""
         viewport = self.area.viewport()
         mouse = QtGui.QCursor.pos()
         y = viewport.mapFromGlobal(mouse).y()
@@ -449,11 +466,11 @@ class LabelEditor(QtWidgets.QWidget):
             self.drag_to(mouse)
 
     def rect_of(self, widget: QtWidgets.QWidget) -> QtCore.QRect:
-        "In the content of the scroll area"
+        """In the content of the scroll area"""
         return QtCore.QRect(widget.mapTo(self.area.widget(), QtCore.QPoint(0, 0)), widget.size())
 
     def find_target(self, item: Item, pos: QtCore.QPoint) -> Optional[Target]:
-        "Where the item goes if it is dropped here, or None if it stays in its place"
+        """Where the item goes if it is dropped here, or None if it stays in its place"""
         if not item.label:
             return self.find_category_target(item, pos)
         for box in self.boxes:
@@ -469,11 +486,12 @@ class LabelEditor(QtWidgets.QWidget):
         return None
 
     def find_category_target(self, item: Item, pos: QtCore.QPoint) -> Optional[Target]:
-        "The category takes the place of the one under the mouse, or of the nearest one"
+        """The category takes the place of the one under the mouse, or of the nearest one"""
         if not self.area.widget().rect().contains(pos):
             return None
 
         def distance(rect: QtCore.QRect) -> int:
+            """From the mouse to a box, 0 if it is inside."""
             nearest = QtCore.QPoint(min(max(pos.x(), rect.left()), rect.right()),
                                     min(max(pos.y(), rect.top()), rect.bottom()))
             return (pos - nearest).manhattanLength()
@@ -487,6 +505,7 @@ class LabelEditor(QtWidgets.QWidget):
 
 
 def add_button(text: str) -> QtWidgets.QPushButton:
+    """Button that looks like a link, to add a label or a category."""
     button = QtWidgets.QPushButton(text)
     button.setStyleSheet('QPushButton { text-align: left; padding: 4px 8px; color: #1a73e8; '
                          'border: 1px solid transparent; border-radius: 4px; } '
