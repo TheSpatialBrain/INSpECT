@@ -137,23 +137,14 @@ class UI(QtWidgets.QMainWindow):
         self._panel_area = QtWidgets.QScrollArea()
         self._panel_area.setWidgetResizable(True)
         self._panel_area.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.names_panel = ctrl.NamePanel(self)
-        self.names_panel.applied.connect(self.apply_names)
-        self.names_panel.show_all.connect(self.read_names)
         self.nav = ctrl.Navigator(self)
         self.nav.previous.connect(partial(self.nav_clicked, -1))
         self.nav.next.connect(partial(self.nav_clicked, 1))
         self.nav.pressed.connect(self.nav_pressed)
         self.nav.released.connect(self.video_tabs.edge.release)
         right_lyt.addWidget(self.no_labels, 1)
-        self.edit_btn = QtWidgets.QPushButton('Edit labels')
-        self.edit_btn.setToolTip('Add, rename, move or delete labels and categories')
-        self.edit_btn.setFocusPolicy(Qt.NoFocus)  # The keyboard shortcuts can still be used
-        self.edit_btn.clicked.connect(self.edit_labels_action.trigger)
-        right_lyt.addWidget(self.edit_btn, 0, Qt.AlignRight)
         right_lyt.addWidget(self._panel_area, 1)
         right_lyt.addWidget(self.label_editor, 1)
-        right_lyt.addWidget(self.names_panel)
         right_lyt.addWidget(self.nav)
         splitter.addWidget(right_wdg)
         splitter.setStretchFactor(0, 1)
@@ -216,18 +207,18 @@ class UI(QtWidgets.QMainWindow):
         self.recent_menu = menu.addMenu('&Recent annotation files...')
         menu.aboutToShow.connect(self.fill_recent_menu)  # Also changed by other windows
         menu.addSeparator()
-        self.export_action = add(menu, 'Export &annotations...', None, self.export_annotations)
-        self.export_counts_action = add(menu, 'Export &counts...', None, self.export_counts)
+        self.export_action = add(menu, 'Export &annotations...', 'Ctrl+A', self.export_annotations)
+        self.export_counts_action = add(menu, 'Export &counts...', 'Ctrl+C', self.export_counts)
         menu.addSeparator()
         self.quit_action = add(menu, '&Quit', 'Ctrl+Q', self.close)
         menu = menu_bar.addMenu('&Edit')
         self.edit_labels_action = add(menu, '&Edit labels', 'Ctrl+E', None)
         self.edit_labels_action.setCheckable(True)
         self.edit_labels_action.toggled.connect(self.edit_labels)
-        self.shortcuts_action = add(menu, '&Keyboard shortcuts...', 'Ctrl+K',
+        self.shortcuts_action = add(menu, '&Keyboard shortcuts...', 'Ctrl+Shift+K',
                                     self.choose_shortcuts)
         menu = menu_bar.addMenu('&View')
-        self.progress_action = menu.addAction('&Progress bar')
+        self.progress_action = add(menu, '&Progress bar', 'Ctrl+K', None)
         self.progress_action.setCheckable(True)
         self.progress_action.setChecked(settings().value(SHOW_PROGRESS, True, type=bool))
         self.progress_action.toggled.connect(self.show_progress)
@@ -297,7 +288,6 @@ class UI(QtWidgets.QMainWindow):
         self.export_counts_action.setEnabled(has_labels and has_file)
         self.update_action.setEnabled(has_file)
         self.names_action.setEnabled(has_file)
-        self.names_panel.setVisible(has_file)
         self.restore_action.setEnabled(has_file)
         self.player.setEnabled(has_file)
         self.nav.setEnabled(has_file)
@@ -367,7 +357,6 @@ class UI(QtWidgets.QMainWindow):
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
         self.show_filter()
-        self.names_panel.show_name(segment_names(self.c_seg))
         self.display_segment()
 
     @Slot()
@@ -495,7 +484,6 @@ class UI(QtWidgets.QMainWindow):
         if not categories:
             log.warning('This file has no labels. Import them from a document to annotate it')
         self.warn_undefined_labels()
-        self.update_names_panel()
         self.seg_ix = 0
         self.player.set_normal_speed()
         # Start with the first camera, ready to be changed with the keyboard
@@ -688,9 +676,8 @@ class UI(QtWidgets.QMainWindow):
         if unmatched:
             log.warning(describe_unmatched(pattern, unmatched, len(snippets)))
         if self.c_path == Path(path) and (pattern is None or not pattern.fields):
-            log.info('Optional: to save the date, the subject... of each snippet, describe the '
-                     'names of your videos in the table below the labels')
-            self.names_panel.unfold(True)
+            log.info('Optional: to save the date, the subject... of each snippet, use "Tools > '
+                     'Read information from the names"')
 
     @Slot()
     def update_file(self):
@@ -716,8 +703,6 @@ class UI(QtWidgets.QMainWindow):
             self.report_names(pattern, apply_pattern(self._vb, pattern))
         elif update.added:
             self.read_new_names(self._vb.segments[n_before:])
-        if new_table or update.added:
-            self.update_names_panel()
         if new_table or update.added or update.moved:
             self._unsaved = True
             self._has_version = False  # To be able to go back to just before the update
@@ -771,7 +756,7 @@ class UI(QtWidgets.QMainWindow):
         if self._vb is None or not self.save_annotations():
             return
         names = [segment_names(seg) for seg in self._vb.segments]
-        dialog = ctrl.NamePatternDialog(names, self.names_panel.text(), self)
+        dialog = ctrl.NamePatternDialog(names, self.names_text(), self)
         if dialog.exec():
             self.apply_names(dialog.pattern)
         dialog.deleteLater()
@@ -787,7 +772,6 @@ class UI(QtWidgets.QMainWindow):
         self.save_annotations()
         self.report_names(pattern, unmatched)
         self.video_tabs.rename_cameras(self.cameras())
-        self.update_names_panel()
         self.focus_cameras()  # The shortcuts of the labels can be used again
 
     def report_names(self, pattern: NamePattern, unmatched: List[str]):
@@ -802,16 +786,14 @@ class UI(QtWidgets.QMainWindow):
         "Names of the tabs"
         return segment_cameras(self.c_seg, self._vb.name_pattern)
 
-    def update_names_panel(self):
-        "Display the table of the annotation file, or one to fill"
-        names = [segment_names(seg) for seg in self._vb.segments]
-        text, saved = first_text(names[0].snippet), False
+    def names_text(self) -> str:
+        "Table of the annotation file, or one to fill with the name of the current snippet"
         if self._vb.name_pattern:
             try:
-                text, saved = NamePattern(self._vb.name_pattern).to_text(), True
+                return NamePattern(self._vb.name_pattern).to_text()
             except ValueError as e:  # The file was edited by hand
                 log.warning(f'The description of the names in this file is not valid. {e}')
-        self.names_panel.set_names(names, text, saved)
+        return first_text(segment_names(self.c_seg).snippet)
 
     def read_new_names(self, segments: List[Segment]):
         "Same thing for new snippets, if the names were already described"
@@ -1085,8 +1067,7 @@ class UI(QtWidgets.QMainWindow):
 
     def show_label_widgets(self):
         has_labels = len(self.categories) > 0
-        for widget in (self._panel_area, self.edit_btn):
-            widget.setVisible(has_labels and not self.is_editing)
+        self._panel_area.setVisible(has_labels and not self.is_editing)
         self.no_labels.setVisible(not has_labels and not self.is_editing)
         self.label_editor.setVisible(self.is_editing)
 
