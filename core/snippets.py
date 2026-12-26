@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 import av
-from core.crud import save_json, save_version
+from core.crud import HISTORY_FOLDER, is_version, save_json, save_version
 from core.label_import import read_labels
 from core.log import log
 from core.models import Category, Frames, Segment, VideoBase
@@ -104,6 +104,9 @@ def write_annotation_file(snippets: List[Segment], categories: List[Category],
     if not categories:
         raise ValueError('The labels have to be defined first')
     json_path = Path(json_path)
+    if is_version(json_path):
+        raise ValueError(f'The folder {HISTORY_FOLDER}, and the names of its files, are only for '
+                         'the previous versions of the annotation files. Choose another one')
     if json_path.exists():
         if not overwrite:
             raise FileExistsError(f'{json_path} already exists')
@@ -283,6 +286,11 @@ def find_videos(folder: Path) -> Dict[str, Path]:
         if (path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file()
                 or any(part.startswith('.') for part in name.parts)):
             continue
+        if not is_unicode(str(name)):
+            readable = os.fsencode(name).decode('utf-8', 'replace')
+            problems.append(f'{readable}: rename this file, some characters of its name can not be '
+                            'read')
+            continue
         if path.stem in videos:
             other = videos[path.stem].relative_to(folder)
             problems.append(f'{name}: same name as {other}')
@@ -291,6 +299,15 @@ def find_videos(folder: Path) -> Dict[str, Path]:
         problems.append('there are no videos')
     raise_problems(folder, problems)
     return videos
+
+
+def is_unicode(name: str) -> bool:
+    "False for some names on Linux, where they can be made of any bytes. They can't be saved"
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def guess_snippets(folder: Union[Path, str]) -> List[Snippets]:

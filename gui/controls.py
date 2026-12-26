@@ -619,6 +619,14 @@ class Player(QtWidgets.QWidget):
         self.next.emit()
 
 
+# A longer name would make the window wider than some screens. It is displayed in the tooltip
+MAX_LABEL_WIDTH = 200
+
+
+def elide(widget: QtWidgets.QWidget, text: str, width: int) -> str:
+    return widget.fontMetrics().elidedText(text, QtCore.Qt.ElideMiddle, width)
+
+
 class LabelButton(QtWidgets.QPushButton):
     "Name of a label. The background is blue when it is selected"
     STYLE = '''
@@ -636,6 +644,23 @@ class LabelButton(QtWidgets.QPushButton):
         self.setCheckable(True)
         self.setStyleSheet(self.STYLE)
 
+    def sizeHint(self) -> QtCore.QSize:
+        return super().sizeHint().boundedTo(QtCore.QSize(MAX_LABEL_WIDTH, 1000))
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return self.sizeHint()
+
+    def shown_text(self) -> str:
+        "Shortened in the middle if it is too long: the shortcut, at the end, is still visible"
+        text = self.text().replace('&&', '&')
+        return elide(self, text, self.width() - 20)  # Without the margins
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        option = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = self.shown_text().replace('&', '&&')
+        QtWidgets.QStylePainter(self).drawControl(QtWidgets.QStyle.CE_PushButton, option)
+
 
 class LabelGroup(QtWidgets.QWidget):
     # Full label ("category - label"), and whether it is now checked
@@ -644,7 +669,10 @@ class LabelGroup(QtWidgets.QWidget):
     def __init__(self, category: Category, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         lyt = QtWidgets.QHBoxLayout(self)
-        group_box = QtWidgets.QGroupBox(category.name, self)
+        title = elide(self, category.name, MAX_LABEL_WIDTH)
+        group_box = QtWidgets.QGroupBox(title.replace('&', '&&'), self)
+        if title != category.name:
+            group_box.setToolTip(category.name)
         grp_lyt = QtWidgets.QVBoxLayout(group_box)
         grp_lyt.setSpacing(2)
         self.buttons = {lbl: LabelButton(lbl, self) for lbl in category.labels}
@@ -663,6 +691,8 @@ class LabelGroup(QtWidgets.QWidget):
             key = shortcuts.get(self._full_label(lbl), '')
             text = f'{lbl}  [{key}]' if key else lbl
             btn.setText(text.replace('&', '&&'))  # Otherwise, defines a shortcut
+            btn.setToolTip(text if btn.fontMetrics().horizontalAdvance(text) > MAX_LABEL_WIDTH - 20
+                           else '')
 
     def checked_labels(self) -> List[str]:
         "Full labels that are checked"

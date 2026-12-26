@@ -81,6 +81,7 @@ class UI(QtWidgets.QMainWindow):
         self._signature = None  # Of the file as it was last read or saved
         self._has_version = False  # Previous version saved in the history, for this session
         self._unsaved = False
+        self._save_failed = False  # The last time, and the user knows it
         self._labels_only_here = False  # Typed or edited, and not in an annotation file yet
 
         self.setWindowTitle('INSpECT - Multi-view video annotation tool')
@@ -154,6 +155,10 @@ class UI(QtWidgets.QMainWindow):
         splitter.addWidget(right_wdg)
         splitter.setStretchFactor(0, 1)
         self.set_categories([])
+        self.unsaved_lbl = QtWidgets.QLabel('The last annotations are not saved')
+        self.unsaved_lbl.setStyleSheet('background: #c62828; color: white; padding: 2px 8px;')
+        self.unsaved_lbl.hide()
+        self.statusBar().addPermanentWidget(self.unsaved_lbl)
         # Videos
         self.player.progress.setVisible(self.progress_action.isChecked())
         self.video_reader = VideoReader(self.player.interval)
@@ -327,7 +332,7 @@ class UI(QtWidgets.QMainWindow):
         if not self.confirm_losing_labels():
             event.ignore()
             return
-        if not self.save_annotations() and not self.confirm_close():
+        if not self.can_leave_file():
             event.ignore()
             return
         self.release_arrow()
@@ -335,11 +340,15 @@ class UI(QtWidgets.QMainWindow):
         self.console.disconnect_logger()
         super().closeEvent(event)
 
-    def confirm_close(self) -> bool:
-        answer = QtWidgets.QMessageBox.question(
-            self, 'Annotations not saved',
-            'The last annotations could not be saved. Close anyway and lose them?')
-        return answer == QtWidgets.QMessageBox.Yes
+    def can_leave_file(self) -> bool:
+        "Save the annotations. If this is not possible, ask whether to continue without them"
+        return self.save_annotations(in_background=True) or self.confirm_losing_annotations()
+
+    def confirm_losing_annotations(self) -> bool:
+        Box = QtWidgets.QMessageBox
+        return Box.question(
+            self, 'Annotations not saved', f'The last annotations could not be saved in '
+            f'{self.c_path}.\n\nContinue and lose them?', Box.Yes | Box.No, Box.No) == Box.Yes
 
     def show_error(self, title: str, error) -> None:
         log.error(f'{title}\n{error}')
@@ -362,7 +371,7 @@ class UI(QtWidgets.QMainWindow):
     def seg_ix(self, value: int):
         if self._vb is None or not 0 <= value < len(self._order):
             return
-        self.save_annotations()  # Only does something if a previous attempt failed
+        self.save_annotations(in_background=True)  # If a previous attempt failed
         self._c_seg_ix = value
         self.stats.c_viewing_lbl.setText(self.c_seg.uid)
         self.show_annotations()
@@ -453,7 +462,7 @@ class UI(QtWidgets.QMainWindow):
     def open_file(self, new_path: str):
         # Annotations of the previous file
         self.stop_editing()
-        if not self.save_annotations():
+        if not self.can_leave_file():
             return
         try:
             if crud.is_version(new_path):
@@ -474,6 +483,7 @@ class UI(QtWidgets.QMainWindow):
             categories = self.categories
         same_file = self.c_path == Path(new_path)
         self._vb = vb
+        self.set_unsaved(False)
         self._labels_only_here = False
         self.no_labels.text_edit.clear()
         self._order = self._full_order = np.arange(len(vb.segments))  # Until the user is known
@@ -545,9 +555,10 @@ class UI(QtWidgets.QMainWindow):
     def close_file(self) -> bool:
         "Go back to an empty window. Return False if the annotations could not be saved."
         self.stop_editing()
-        if not self.save_annotations():
+        if not self.can_leave_file():
             return False
         self._vb = None
+        self.set_unsaved(False)
         self._seen_timer.stop()
         self._was_displayed = False
         self.c_path = None
@@ -675,8 +686,6 @@ class UI(QtWidgets.QMainWindow):
         if not self.has_user('It is saved with each annotation.'):
             return
         self._automatic_user = False
-        if not self.save_annotations():
-            return
         chosen = self.choose_snippets()
         if chosen is None:
             return
@@ -725,6 +734,10 @@ class UI(QtWidgets.QMainWindow):
         except ValueError as e:
             self.show_error('Can not use this folder', e)
             return
+        # The new snippets are the next ones without annotations. This comes before the functions
+        # that can display a window: the order can then change, if a user name was being typed
+        new = np.random.permutation(np.arange(n_before, len(self._vb.segments)))
+        self._order = self._full_order = np.insert(self._order, self._c_seg_ix + 1, new)
         new_table = pattern is not None and pattern.table() != self._vb.name_pattern
         if new_table:  # Also for the other snippets
             self.report_names(pattern, apply_pattern(self._vb, pattern))
@@ -734,9 +747,6 @@ class UI(QtWidgets.QMainWindow):
             self._unsaved = True
             self._has_version = False  # To be able to go back to just before the update
             self.save_annotations()
-        # The new snippets are the next ones without annotations
-        new = np.random.permutation(np.arange(n_before, len(self._vb.segments)))
-        self._order = self._full_order = np.insert(self._order, self._c_seg_ix + 1, new)
         self.update_counts()
         if update.moved:
             self.display_segment()
@@ -852,11 +862,16 @@ class UI(QtWidgets.QMainWindow):
         if not choices:
             log.info(f'{self.c_path.name} has no previous version')
             return
+        # Saving something else now could delete the oldest versions of the list
+        waits = self._seen_timer.isActive()
+        self._seen_timer.stop()
         choice, accepted = QtWidgets.QInputDialog.getItem(
             self, 'Restore a previous version',
             f'Version of {self.c_path.name} to restore, from the newest to the oldest.\n'
             'The current version is added to this list, so that you can go back to it.',
             list(choices), 0, False)
+        if waits:
+            self._seen_timer.start()
         if not accepted:
             return
         try:
@@ -1048,7 +1063,7 @@ class UI(QtWidgets.QMainWindow):
 
     def annotations_changed(self):
         self._unsaved = True
-        self.save_annotations()
+        self.save_annotations(in_background=True)
         self.update_counts()
 
     def update_counts(self):
@@ -1061,8 +1076,14 @@ class UI(QtWidgets.QMainWindow):
             self.stats.set_counts(n_total)
         self.user_cb.set_users(self._vb.get_users())
 
-    def save_annotations(self) -> bool:
-        "Save the annotations if needed. Return False if it was not possible."
+    def save_annotations(self, in_background: bool = False) -> bool:
+        """
+        Save the annotations if needed. Return False if it was not possible.
+
+        in_background: the user did not ask for something that needs the file to be saved. If it
+        fails several times in a row, there is only one window with the error. There will be other
+        attempts, and a message stays at the bottom of the window until one of them works.
+        """
         if not self._unsaved:
             return True
         self._vb.set_categories(self.categories)
@@ -1090,10 +1111,23 @@ class UI(QtWidgets.QMainWindow):
                 crud.save_json(self._vb, self.c_path)
             self._signature = crud.file_signature(self.c_path)
         except OSError as e:
-            self.show_error('Annotations not saved', e)
+            if not in_background or not self._save_failed:
+                self.show_error('Annotations not saved', (
+                    f'{e}\n\nCheck that the folder still exists, that you can write in it and that '
+                    'the disk is not full. You can continue: INSpECT tries again at each change.'))
+            self._save_failed = True
+            self.unsaved_lbl.show()
             return False
-        self._unsaved = False
+        if self._save_failed:
+            log.info('The annotations are saved again')
+        self.set_unsaved(False)
         return True
+
+    def set_unsaved(self, unsaved: bool):
+        self._unsaved = unsaved
+        if not unsaved:
+            self._save_failed = False
+            self.unsaved_lbl.hide()
 
     # Labels
     def set_categories(self, categories: List[Category]):

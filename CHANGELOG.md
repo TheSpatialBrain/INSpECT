@@ -13,7 +13,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Annotations made since the last change of snippet were lost when opening another file.
 - After changing the username, ticking a label also attributed the labels of the previous user to the new one.
 - Ticking a label duplicated the ones of previous sessions in the new session, and unticking a label only removed it from the first session.
-- Annotations are saved at each click, instead of when changing snippet. A failed save is reported and does not damage the existing file.
+- Annotations are saved at each click, instead of when changing snippet. A failed save is reported and does not damage the existing file. A message stays at the bottom of the window until the annotations can be saved again.
 - Unknown fields of the JSON file are kept when saving.
 
 ## Videos
@@ -59,7 +59,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" (now "Seen / Total" and "Labeled / Total") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
-- The window fits in smaller screens.
+- The window fits in smaller screens. Long labels are shortened, with the full name when the cursor is on them.
 - Annotation files are opened from the menu. The location of the current one is displayed.
 - User names are not case sensitive, and are saved in lower case.
 - The first camera is selected when a file is opened, and `Ctrl+Tab` always changes camera.

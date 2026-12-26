@@ -104,3 +104,19 @@ def test_files(vb, tmp_path):
     assert book['Labels']['C2'].number_format == '0.0%'
     percentages = [row[3] for row in book['Combinations'].values][1:]
     assert sum(percentages) == pytest.approx(1)
+
+
+def test_fields_named_as_other_columns(vb):
+    for segment in vb.segments:
+        segment.__pydantic_extra__.update({'seen': 'x', 'snippet': 'y', 'mouse': 'z'})
+    titles, row, *_ = annotation_table(vb, 'me')
+    n = titles.index('seen')
+    assert titles[n - 3:n] == ['seen (from the name)', 'snippet (from the name)', 'mouse']
+    assert row[n - 3:n + 1] == ['x', 'y', 'z', 1] and len(set(titles)) == len(titles)
+
+
+def test_invisible_characters(vb, tmp_path):
+    vb.set_categories([Category(name='move', labels=['wa\x07lk'])])
+    export_annotations(vb, 'me', tmp_path / 'a.xlsx')
+    titles = next(openpyxl.load_workbook(tmp_path / 'a.xlsx').active.values)
+    assert 'move - walk' in titles

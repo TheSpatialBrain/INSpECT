@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, List, Sequence, Tuple, Union
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from core.crud import missing_categories
@@ -53,7 +54,10 @@ def annotation_table(vb: VideoBase, user: str) -> Table:
     rows = [[segment.uid, *(content.get(field, '') for field in fields),
              int(segment.is_seen_by(user)), *(int(label in used) for label in labels)]
             for segment, content, used in zip(vb.segments, contents, selected, strict=True)]
-    return [['snippet', *fields, 'seen', *labels], *rows]
+    # Two columns can not have the same title
+    others = {'snippet', 'seen', *labels}
+    titles = [f'{field} (from the name)' if field in others else field for field in fields]
+    return [['snippet', *titles, 'seen', *labels], *rows]
 
 
 def label_counts(vb: VideoBase, user: str) -> Table:
@@ -118,6 +122,8 @@ def save_tables(tables: Sequence[Tuple[str, Table]], path: Union[Path, str],
         for row in [titles, *rows]:
             cells = []
             for title, value in zip(titles, row, strict=True):
+                if isinstance(value, str):  # Some invisible characters are refused by Excel
+                    value = ILLEGAL_CHARACTERS_RE.sub('', value)
                 cell = WriteOnlyCell(sheet, value=value)
                 if isinstance(value, str):
                     cell.data_type = 's'  # Not a formula, even if it starts with "="
