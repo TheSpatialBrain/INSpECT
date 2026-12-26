@@ -53,7 +53,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - Snippets are marked as seen by the current user when they are displayed for one second. The ones without any label are then distinguished from the ones that remain to be annotated, in the counts, the filter and the exports.
 - A single button plays and pauses the video, also with the space bar.
 - The buttons for the previous and the next frame have symbols, around the play button.
-- A bar displays the position in the snippet. Click on it to go to another moment.
+- A bar displays the position in the snippet. Click on it to go to another moment. It can be hidden with `View` > `Progress bar`.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" (now "Seen / Total" and "Labeled") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.

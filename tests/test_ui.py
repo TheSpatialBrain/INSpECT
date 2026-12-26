@@ -4,7 +4,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 from PySide6 import QtWidgets
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QImage, QMouseEvent, QTextCursor, QWheelEvent
 from conftest import N_FRAMES, frame_id, make_video
 from core import about, crud
@@ -45,6 +45,12 @@ def warnings(monkeypatch):
     shown = []
     monkeypatch.setattr(QtWidgets.QMessageBox, 'warning', lambda *args: shown.append(args[1:]))
     return shown
+
+
+@pytest.fixture(autouse=True)
+def preferences(tmp_path):
+    "Do not use, or change, the ones of the user who runs the tests"
+    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / 'preferences'))
 
 
 @pytest.fixture
@@ -1097,6 +1103,28 @@ def test_progress_bar(qtbot, ui, segment, write_json):
     assert bar.n_frames == 0
 
 
+def test_hidden_progress_bar(qtbot, ui, segment, write_json):
+    bar, action = ui.player.progress, ui.progress_action
+    assert action.isChecked() and not bar.isHidden()
+    ui.show()
+    position = ui.player.speed_sl.x()
+    action.trigger()
+    assert bar.isHidden() and not action.isChecked()
+    qtbot.wait(10)
+    assert ui.player.speed_sl.x() == position
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    assert bar.isHidden()
+    # Also the next time
+    other = UI()
+    qtbot.addWidget(other)
+    assert other.player.progress.isHidden() and not other.progress_action.isChecked()
+    other.progress_action.trigger()
+    assert not other.player.progress.isHidden()
+    another = UI()
+    qtbot.addWidget(another)
+    assert another.progress_action.isChecked() and not another.player.progress.isHidden()
+
+
 def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     walk = 'move - walk'
     assert not ui.export_action.isEnabled() and not ui.export_counts_action.isEnabled()
@@ -1416,12 +1444,13 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
                  'Open an annotation file...', 'Export annotations...', 'Export counts...',
                  'Quit'],
         'Edit': ['Edit labels...', 'Keyboard shortcuts...'],
+        'View': ['Progress bar'],
         'Tools': ['Filter snippets by labels...', 'Update from a snippets folder...',
                   'Read information from the names...', 'Restore a previous version...'],
         'Help': ['INSpECT help', 'About INSpECT']}
     actions = [a for menu in all_menus for a in menu.actions() if not a.isSeparator()]
     shortcuts = [a.shortcut().toString() for a in actions if not a.shortcut().isEmpty()]
-    assert len(actions) == 14 and len(set(shortcuts)) == len(shortcuts) == 11
+    assert len(actions) == 15 and len(set(shortcuts)) == len(shortcuts) == 11
     source = write_json({'segments': [segment('a')]})
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
     ui.activateWindow()
