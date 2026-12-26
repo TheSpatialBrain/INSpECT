@@ -16,7 +16,7 @@ from core.name_pattern import NamePattern
 from core.snippets import read_snippets, write_annotation_file
 from core.video_reader import ALL_CAMERAS
 from gui.controls import (AT_LEAST_ONE, MUST_HAVE, MUST_NOT_HAVE, Display, FilterDialog,
-                          NamePatternDialog, NameTable, ShortcutDialog, SnippetsDialog,
+                          LabelText, NamePatternDialog, NameTable, ShortcutDialog, SnippetsDialog,
                           VideoTab, best_grid, simplify_key)
 from gui.ui import UI, main, show_exception
 
@@ -1573,6 +1573,74 @@ def test_starting_a_project(ui, import_labels, tmp_path, monkeypatch, errors):
     assert saved(ui) == [('me', ['other - sniff'])] and len(errors) == 1
 
 
+def type_labels(ui, qtbot, *lines):
+    "One key at a time. An empty line is pressing Enter again"
+    for line in lines:
+        qtbot.keyClicks(ui.no_labels.text_edit, line)
+        qtbot.keyClick(ui.no_labels.text_edit, Qt.Key_Return)
+
+
+def test_typing_the_labels(ui, qtbot, tmp_path, monkeypatch, errors):
+    panel = ui.no_labels
+    assert not panel.use_btn.isEnabled() and panel.message_lbl.text() == ''
+    type_labels(ui, qtbot, 'move')
+    assert 'category "move" has no label' in panel.message_lbl.text()
+    assert not panel.use_btn.isEnabled()
+    type_labels(ui, qtbot, 'walk', 'run', '', 'other', 'groom')
+    assert panel.text_edit.toPlainText() == 'move\n- walk\n- run\nother\n- groom\n- '
+    assert panel.message_lbl.text() == 'Categories: 2, labels: 3'
+    panel.use_btn.click()
+    assert {c.name: c.labels for c in ui.categories} == LABELS and not panel.isVisible()
+    assert ui.new_action.isEnabled() and 'Labels defined: 3 labels' in ui.console.toPlainText()
+    folder = tmp_path / 'snippets'
+    folder.mkdir()
+    make_video(folder / 'a_1.avi', 0)
+    choose_folder(ui, monkeypatch, folder, tmp_path / 'new.json')
+    assert file_labels(ui) == LABELS and not ui._labels_only_here and errors == []
+
+
+def test_editing_the_typed_text(qtbot):
+    edit = LabelText()
+    qtbot.addWidget(edit)
+
+    def press(text, position):
+        edit.setPlainText(text)
+        cursor = edit.textCursor()
+        cursor.setPosition(position)
+        edit.setTextCursor(cursor)
+        qtbot.keyClick(edit, Qt.Key_Return)
+        return edit.toPlainText()
+    assert press('ab', 2) == 'ab\n- '
+    assert press('ab', 0) == '\nab'  # Before a category
+    assert press('ab\n- c\n- d', 6) == 'ab\n- c\n- \n- d'  # Between two labels
+    assert press('ab\n- ', 5) == 'ab\n'
+    assert press('', 0) == '\n'
+
+
+def test_typed_labels_are_not_lost(ui, qtbot, segment, write_json, monkeypatch):
+    source = write_json({'segments': [segment('a')]})
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *args: (source, ''))
+    Box = QtWidgets.QMessageBox
+    answers, asked = [], []
+    monkeypatch.setattr(Box, 'question', lambda *args: asked.append(args[2]) or answers.pop(0))
+    ui.setAttribute(Qt.WA_DeleteOnClose, False)
+    type_labels(ui, qtbot, 'new', 'x', '')
+    for leave in (ui.open_action.trigger, ui.close, lambda: ui.open_recent(source)):
+        answers.append(Box.No)
+        leave()
+        assert ui.isVisible() and ui.c_path is None and ui.no_labels.use_btn.isEnabled()
+    ui.no_labels.use_btn.click()
+    answers.append(Box.No)
+    ui.close()
+    assert ui.isVisible() and ui.categories[0].name == 'new' and len(asked) == 4
+    answers.append(Box.Yes)
+    ui.open_action.trigger()
+    assert ui.c_path == Path(source) and list(ui.panel.groups) == ['move', 'other']
+    # Saved with the file
+    ui.close()
+    assert not ui.isVisible() and len(asked) == 5 and answers == []
+
+
 def test_labels_come_from_the_file(ui, import_labels, segment, write_json):
     import_labels({'imported': ['x']})
     ui.open_file(write_json({'segments': [segment()], 'labels': {'a': ['b']}}))
@@ -1697,8 +1765,9 @@ def test_menu(ui, qtbot, segment, write_json, monkeypatch):
     menus = {menu.title().replace('&', ''): [a.text().replace('&', '') for a in menu.actions()
                                              if not a.isSeparator()] for menu in all_menus}
     assert menus == {
-        'File': ['Import labels from a document...', 'New annotation file (import labels first)',
-                 'Open an annotation file...', 'Recent annotation files...',
+        'File': ['Import labels from a document...',
+                 'New annotation file (define the labels first)', 'Open an annotation file...',
+                 'Recent annotation files...',
                  'Export annotations...', 'Export counts...', 'Quit'],
         'Recent annotation files...': [],
         'Edit': ['Edit labels', 'Keyboard shortcuts...'],

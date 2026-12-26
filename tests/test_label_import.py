@@ -1,7 +1,8 @@
+import re
 import zipfile
 from pathlib import Path
 import pytest
-from core.label_import import read_labels
+from core.label_import import parse_labels, read_labels
 
 ROOT = Path(__file__).parents[1]
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -135,3 +136,13 @@ def test_unreadable_document(tmp_path, name):
     (tmp_path / name).write_text('something else')
     with pytest.raises(ValueError, match=name):
         read_labels(tmp_path / name)
+
+
+def test_typed_labels():
+    categories = parse_labels('Rearing\n- Initiation\n-Rearing  up\n\nLocomotion\n- Walking\n')
+    assert [(c.name, c.labels) for c in categories] == [
+        ('Rearing', ['Initiation', 'Rearing up']), ('Locomotion', ['Walking'])]
+    for text, message in [('- x', 'line 1 ("x"): label without'), ('a', '"a" has no label'),
+                          ('a\n* x', 'hyphen'), ('a\n- x\n- x', 'twice')]:
+        with pytest.raises(ValueError, match=re.escape(message)):
+            parse_labels(text)

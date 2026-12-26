@@ -8,6 +8,7 @@ from PySide6 import QtWidgets, QtCore, QtGui
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import QRectF, Slot, Signal
 from core.crud import LabelFilter
+from core.label_import import parse_labels
 from core.models import Category
 from core.name_pattern import CAMERA, STRING, NamePattern, SnippetNames, first_text
 from core.snippets import Reading, describe
@@ -840,33 +841,107 @@ class Navigator(QtWidgets.QWidget):
         self.next.emit()
 
 
-class NoLabels(QtWidgets.QWidget):
-    """Displayed instead of the labels until they are defined"""
-    import_clicked = Signal()
-    open_clicked = Signal()
+class LabelText(QtWidgets.QPlainTextEdit):
+    """
+    Text with one category or label per line. The hyphens of the labels are added when pressing
+    Enter. Pressing it again, on an empty label, starts another category.
+    """
+    EXAMPLE = 'Rearing\n- Initiation\n- Rearing up\nLocomotion\n- Walking\n- Trotting'
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
-        lyt = QtWidgets.QVBoxLayout(self)
+        self.setPlaceholderText(self.EXAMPLE)
+        self.setTabChangesFocus(True)
+        self.setMinimumHeight(9 * self.fontMetrics().lineSpacing())
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        cursor = self.textCursor()
+        line = cursor.block().text()
+        if (event.key() not in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
+                or cursor.hasSelection() or line.strip() == ''
+                or line[:cursor.positionInBlock()].strip() == ''):  # Before the line
+            super().keyPressEvent(event)
+            return
+        if line.strip() == '-':
+            cursor.select(QtGui.QTextCursor.LineUnderCursor)
+            cursor.removeSelectedText()
+        else:
+            cursor.insertText('\n- ')
+        self.setTextCursor(cursor)
+        self.ensureCursorVisible()
+
+
+class NoLabels(QtWidgets.QWidget):
+    """Displayed instead of the labels until they are defined. They can be typed here"""
+    import_clicked = Signal()
+    open_clicked = Signal()
+    typed = Signal(list)  # Categories
+    MAX_PROBLEMS = 2
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.categories: List[Category] = []
+        self.text_edit = LabelText()
+        self.text_edit.textChanged.connect(self.read_text)
+        self.message_lbl = QtWidgets.QLabel()
+        self.message_lbl.setTextFormat(QtCore.Qt.PlainText)
+        self.message_lbl.setWordWrap(True)
+        # The other widgets do not move while typing
+        self.message_lbl.setMinimumHeight(
+            self.MAX_PROBLEMS * self.message_lbl.fontMetrics().lineSpacing())
+        self.message_lbl.setAlignment(QtCore.Qt.AlignTop)
+        self.use_btn = QtWidgets.QPushButton('Use these labels')
+        self.use_btn.clicked.connect(lambda: self.typed.emit(self.categories))
         self.import_btn = QtWidgets.QPushButton('Import labels from a document...')
         self.import_btn.clicked.connect(self.import_clicked)
         self.open_btn = QtWidgets.QPushButton('Open an annotation file...')
         self.open_btn.clicked.connect(self.open_clicked)
-        lyt.addStretch()
-        lyt.addWidget(QtWidgets.QLabel('<h3>No labels yet</h3>'))
-        for text, btn in [
-                ('<b>To start a project</b>, import your labels from a text, Word or Writer '
-                 'document. You can then create an annotation file from your snippets folder: '
-                 '<i>File &gt; New annotation file</i>.', self.import_btn),
-                ('<b>To continue a project</b>, open its annotation file. It contains the labels.',
-                 self.open_btn)]:
+
+        def paragraph(text: str) -> QtWidgets.QLabel:
             label = QtWidgets.QLabel(text)
             label.setWordWrap(True)
-            lyt.addWidget(label)
-            lyt.addWidget(btn)
-            lyt.addSpacing(25)
-        lyt.addStretch()
+            return label
+        lyt = QtWidgets.QVBoxLayout(self)
+        lyt.addWidget(QtWidgets.QLabel('<h3>No labels yet</h3>'))
+        lyt.addWidget(paragraph(
+            '<b>To continue a project</b>, open its annotation file. It contains the labels.'))
+        lyt.addWidget(self.open_btn)
+        lyt.addSpacing(20)
+        lyt.addWidget(paragraph(
+            '<b>To start a project</b>, type your labels below: a category, then its labels, one '
+            'per line. Press Enter twice to start another category.'))
+        lyt.addWidget(self.text_edit, 1)
+        lyt.addWidget(self.message_lbl)
+        lyt.addWidget(self.use_btn)
+        lyt.addSpacing(10)
+        lyt.addWidget(paragraph('Or import them from a text, Word or Writer document:'))
+        lyt.addWidget(self.import_btn)
         self.setMinimumWidth(350)
+        self.read_text()
+
+    def text(self) -> str:
+        "Without the hyphen of the next label, if it is not typed yet"
+        text = self.text_edit.toPlainText().rstrip()
+        return text[:-1] if text.splitlines()[-1:] == ['-'] else text
+
+    def has_text(self) -> bool:
+        return self.text().strip() != ''
+
+    @Slot()
+    def read_text(self):
+        "Display what is understood while typing"
+        self.categories, message = [], ''
+        if self.has_text():
+            try:
+                self.categories = parse_labels(self.text())
+            except ValueError as e:
+                problems = [line[2:] for line in str(e).splitlines()[1:]]
+                message = '\n'.join(problems[:self.MAX_PROBLEMS])
+            else:
+                n_labels = sum(len(category.labels) for category in self.categories)
+                message = f'Categories: {len(self.categories)}, labels: {n_labels}'
+        self.message_lbl.setText(message)
+        self.use_btn.setEnabled(len(self.categories) > 0)
 
 
 class NamePatternDialog(QtWidgets.QDialog):
