@@ -1916,7 +1916,8 @@ class Status(QtWidgets.QWidget):
             self.labeled_lbl.setText(f'- / {n_total}')
             return
         self.c_count_lbl.setText(f'{n_seen} / {n_total} ({n_total - n_seen} more to go)')
-        self.labeled_lbl.setText(f'{n_labeled} / {n_total}')
+        self.labeled_lbl.setText(
+            f'{n_labeled} / {n_total} ({n_total - n_labeled} more to go)')
 
     def clear(self):
         self.c_viewing_lbl.clear()
