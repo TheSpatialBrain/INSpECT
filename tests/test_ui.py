@@ -1207,6 +1207,20 @@ def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     assert len(errors) == 3 and 'user name' in str(errors[2])
 
 
+def test_long_snippet_name(qtbot, ui, segment, write_json):
+    ui.show()
+    name = 'subject_' * 30 + 'end'
+    ui.open_file(write_json({'segments': [segment('a')]}))
+    width = ui.minimumSizeHint().width()
+    label = ui.stats.c_viewing_lbl
+    assert label.shown_text() == 'a'
+    label.setText(name)
+    qtbot.wait(10)
+    assert ui.minimumSizeHint().width() < width + 100
+    assert label.shown_text().endswith('end') and len(label.shown_text()) < len(name)
+    assert label.toolTip() == name
+
+
 def test_seen(ui, segment, write_json):
     count, labeled = ui.stats.c_count_lbl, ui.stats.labeled_lbl
     ui.open_file(write_json({'segments': [segment('a'), segment('b'), segment('c')]}))
