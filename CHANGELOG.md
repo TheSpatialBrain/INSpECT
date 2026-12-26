@@ -55,6 +55,7 @@ Starting from [rfayat/INSpECT@37a4183](https://github.com/rfayat/INSpECT/commit/
 - A bar displays the position in the snippet. Click on it to go to another moment. It can be hidden with `View` > `Progress bar`.
 - The last annotation files can be opened again from `File` > `Recent annotation files`.
 - Long snippet names are shortened below the video, instead of making the window wider. The full name is displayed when the cursor is on it.
+- The labels of a new project can be typed in INSpECT, instead of being imported from a document.
 - Snippets can be filtered by labels, at any time. Previously, the ones with some given labels could be shown first, when opening a file.
 - Empty labels are refused. Invalid files are reported.
 - "Labeled / Total" (now "Seen / Total" and "Labeled / Total") is updated while annotating, and always counts all labeled snippets. A snippet with no label left counts as unlabeled.
