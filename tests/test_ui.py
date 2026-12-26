@@ -1052,6 +1052,16 @@ def test_play_and_pause(qtbot, ui, segment, write_json):
     assert not button.playing
 
 
+def test_symbols_of_the_player(ui):
+    "They are different, and have a name"
+    player = ui.player
+    buttons = [player.prev_frame_btn, player.play_btn, player.next_frame_btn]
+    assert [btn.accessibleName() for btn in buttons] == ['Previous frame', 'Play', 'Next frame']
+    assert all(btn.accessibleName() in btn.toolTip() for btn in buttons)
+    images = [btn.grab().toImage() for btn in buttons]
+    assert images[0] != images[1] != images[2] != images[0]
+
+
 def test_export(ui, segment, write_json, tmp_path, monkeypatch, errors):
     walk = 'move - walk'
     assert not ui.export_action.isEnabled() and not ui.export_counts_action.isEnabled()
