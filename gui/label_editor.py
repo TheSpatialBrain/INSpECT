@@ -117,12 +117,12 @@ class Item(QtWidgets.QFrame):
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         self.setFocus()
         if event.button() == Qt.LeftButton:
-            self._press = event.position().toPoint()
+            self._press = event.globalPosition().toPoint()
 
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         if self._press is None:
             return
-        distance = (event.position().toPoint() - self._press).manhattanLength()
+        distance = (event.globalPosition().toPoint() - self._press).manhattanLength()
         if self.editor.dragged is None and distance >= QtWidgets.QApplication.startDragDistance():
             self.editor.start_drag(self)
         self.editor.drag_to(event.globalPosition().toPoint())
@@ -153,7 +153,7 @@ class Item(QtWidgets.QFrame):
 
 
 class CategoryBox(QtWidgets.QFrame):
-    """A category and its labels"""
+    """A category and its labels. It can be dragged from anywhere, as its title"""
 
     def __init__(self, editor: 'LabelEditor', category: Category) -> None:
         super().__init__()
@@ -172,13 +172,26 @@ class CategoryBox(QtWidgets.QFrame):
             self.lyt, self.add_btn, '', partial(editor.add_label.emit, self.name)))
         self.lyt.addWidget(self.add_btn)
         self.lyt.addStretch()
+        self.setCursor(Qt.OpenHandCursor)
+
+    def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        self.title.mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        self.title.mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        self.title.mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
+        self.title.contextMenuEvent(event)
 
 
 class Target(NamedTuple):
     """Where the dragged item would go"""
     category: str  # Category of the label. For a category, its own name
     position: int  # Once the item has left its place
-    line: QtCore.QRect
+    rect: QtCore.QRect  # Line between two labels, or box of a category
 
 
 class LabelEditor(QtWidgets.QWidget):
@@ -207,8 +220,9 @@ class LabelEditor(QtWidgets.QWidget):
         self.target: Optional[Target] = None
         self._field: Optional[NameField] = None
         info = QtWidgets.QLabel(
-            '<b>Editing labels.</b> Drag to move, double-click to rename. Changes are saved '
-            'immediately, for all the users and in the existing annotations.')
+            '<b>Editing labels.</b> Drag labels and categories to move them, double-click to '
+            'rename. Changes are saved immediately, for all the users and in the existing '
+            'annotations.')
         info.setWordWrap(True)
         self.done_btn = QtWidgets.QPushButton('Done')
         self.done_btn.setToolTip('Go back to the annotation (Escape)')
@@ -254,7 +268,8 @@ class LabelEditor(QtWidgets.QWidget):
         lyt.addLayout(add_lyt, lyt.rowCount(), 0, 1, self.N_COLUMNS)
         lyt.setRowStretch(lyt.rowCount(), 1)
         self._line = QtWidgets.QFrame(content)
-        self._line.setStyleSheet('background: #1a73e8;')
+        self._line.setObjectName('line')
+        self._line.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._line.hide()
         self._ghost = QtWidgets.QLabel(content)  # Image of the item under the mouse
         self._ghost.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -380,7 +395,10 @@ class LabelEditor(QtWidgets.QWidget):
         effect = QtWidgets.QGraphicsOpacityEffect(self._ghost)
         effect.setOpacity(.7)
         self._ghost.setGraphicsEffect(effect)
-        self._ghost.setPixmap(item.grab())
+        self._ghost.setPixmap((item if item.label else self.box(item.category)).grab())
+        self._line.setStyleSheet('#line { background: #1a73e8; }' if item.label else
+                                 '#line { background: rgba(26, 115, 232, 40); '
+                                 'border: 3px solid #1a73e8; border-radius: 4px; }')
         self._ghost.adjustSize()
         item.setCursor(Qt.ClosedHandCursor)
         self._scroll_timer.start()
@@ -392,7 +410,7 @@ class LabelEditor(QtWidgets.QWidget):
         self.target = self.find_target(self.dragged, pos)
         self._line.setVisible(self.target is not None)
         if self.target is not None:
-            self._line.setGeometry(self.target.line)
+            self._line.setGeometry(self.target.rect)
             self._line.raise_()
         self._ghost.move(pos + QtCore.QPoint(12, 8))
         self._ghost.show()
@@ -430,17 +448,12 @@ class LabelEditor(QtWidgets.QWidget):
         return QtCore.QRect(widget.mapTo(self.area.widget(), QtCore.QPoint(0, 0)), widget.size())
 
     def find_target(self, item: Item, pos: QtCore.QPoint) -> Optional[Target]:
-        "Where the item goes if it is dropped here, or None if this is not possible"
-        for ix, box in enumerate(self.boxes):
-            rect = self.rect_of(box)
-            if not rect.contains(pos):
+        "Where the item goes if it is dropped here, or None if it stays in its place"
+        if not item.label:
+            return self.find_category_target(item, pos)
+        for box in self.boxes:
+            if not self.rect_of(box).contains(pos):
                 continue
-            if not item.label:
-                is_after = pos.x() > rect.center().x()
-                x = rect.right() + 2 if is_after else rect.left() - 4
-                position = ix + is_after - (ix + is_after > self.siblings(item).index(item))
-                return Target(item.category, position,
-                              QtCore.QRect(x, rect.top(), 3, rect.height()))
             rects = [self.rect_of(other) for other in box.items]
             n_before = sum(other.center().y() < pos.y() for other in rects)
             above = rects[n_before - 1] if n_before > 0 else self.rect_of(box.title)
@@ -449,6 +462,23 @@ class LabelEditor(QtWidgets.QWidget):
                 n_before -= n_before > box.items.index(item)  # The item leaves its place
             return Target(box.name, n_before, line)
         return None
+
+    def find_category_target(self, item: Item, pos: QtCore.QPoint) -> Optional[Target]:
+        "The category takes the place of the one under the mouse, or of the nearest one"
+        if not self.area.widget().rect().contains(pos):
+            return None
+
+        def distance(rect: QtCore.QRect) -> int:
+            nearest = QtCore.QPoint(min(max(pos.x(), rect.left()), rect.right()),
+                                    min(max(pos.y(), rect.top()), rect.bottom()))
+            return (pos - nearest).manhattanLength()
+        rects = [self.rect_of(box) for box in self.boxes]
+        position = min(range(len(rects)), key=lambda ix: distance(rects[ix]))
+        if pos.y() >= rects[-1].top() and not rects[position].contains(pos):
+            position = len(rects) - 1  # Empty place after the last one
+        if self.boxes[position].name == item.category:
+            return None
+        return Target(item.category, position, rects[position])
 
 
 def add_button(text: str) -> QtWidgets.QPushButton:

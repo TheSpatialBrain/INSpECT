@@ -121,6 +121,29 @@ def test_annotations_are_saved_when_clicking(ui, segment, write_json):
     versions = crud.list_versions(source)
     assert [v.read_text() for v in versions] == [before]
     assert crud.is_version(versions[0])
+    assert versions[0].parent == Path(source).parent / '.annotation_history'
+
+
+def test_old_versions_are_moved(ui, segment, write_json, errors, monkeypatch):
+    content = {'segments': [segment()]}
+    source = Path(write_json(content))
+    old = source.parent / '.base_2026_01_01-10_00_00.json'
+    old.write_text(source.read_text())
+    ui.open_file(str(source))
+    version = source.parent / '.annotation_history' / 'base_2026_01_01-10_00_00.json'
+    assert not old.exists() and crud.list_versions(source) == [version]
+    assert '1 previous version moved' in ui.console.toPlainText()
+    ui.open_file(str(version))
+    assert len(errors) == 1 and 'history' in str(errors[0]) and ui.c_path == source
+    # The file can be opened even if this is not possible
+    old.write_text(source.read_text())
+
+    def rename(*args):
+        raise PermissionError('read only')
+    monkeypatch.setattr(Path, 'rename', rename)
+    ui.open_file(str(source))
+    assert 'could not be moved' in ui.console.toPlainText() and len(errors) == 1
+    assert len(crud.list_versions(source)) == 2
 
 
 def test_previous_sessions_are_preserved(ui, segment, write_json):
@@ -356,10 +379,20 @@ def test_dragging_labels(ui, editing, qtbot, monkeypatch):
     assert move(('move', 'jump'), ('new', ''))['new'] == ['jump']
     assert move(('move', 'walk'), ('other', 'groom'), below=True)['other'] == ['groom', 'walk']
     assert ticked(ui) == ['other - walk']
-    # Categories, before or after the one under the mouse
+    # A category takes the place of the one under the mouse
     assert list(move(('new', ''), ('move', 'run'))) == ['new', 'move', 'other']
-    assert list(move(('new', ''), ('other', ''), right=True)) == ['move', 'other', 'new']
-    assert list(move(('move', ''), ('other', ''))) == ['move', 'other', 'new']
+    assert list(move(('new', ''), ('move', ''))) == ['move', 'new', 'other']
+    assert list(move(('move', ''), ('other', 'groom'))) == ['new', 'other', 'move']
+    assert list(move(('move', ''), ('move', ''), below=True)) == ['new', 'other', 'move']
+    # Or of the nearest one, and it can be dragged from anywhere in the box
+    qtbot.wait(5)
+    send_drag(editing.box('new'), editing.add_btn)
+    assert list(file_labels(ui)) == ['other', 'move', 'new']
+    # In the empty place after the last one
+    qtbot.wait(5)
+    last = editing.rect_of(editing.box('new'))
+    target = editing.find_target(editing.item('other'), last.center() + QPoint(last.width(), 0))
+    assert target.position == 2 and target.rect == last
     # Outside, or cancelled
     before = ui.c_path.read_text()
     qtbot.wait(5)

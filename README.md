@@ -414,7 +414,7 @@ Use `Edit` > `Edit labels` (`Ctrl+E`) to change the labels of the project, befor
 |---|---|---|
 | Add a label or a category | `+ Add a label`, `+ Add a category` | |
 | Rename | Double-click | `F2` or `Enter` |
-| Move | Drag to the new position. A blue line shows where it will go | `Alt` + up or down arrow |
+| Move | Drag to the new position. A label goes where the blue line is. A category, which can be dragged from anywhere in its box, takes the place of the one in the blue frame | `Alt` + up or down arrow |
 | Delete | ✕ | `Delete` |
 | Select another item | Click | Up or down arrow |
 
@@ -436,19 +436,22 @@ The annotation file contains the labels of the project, the list of the snippets
 
 ### <a name="history"></a> History
 
-The first time that you change something after opening an annotation file, INSpECT makes a copy of the file as it was before. These previous versions are in the same folder. Their name starts with a dot, and ends with the date and time of the change:
+The first time that you change something after opening an annotation file, INSpECT makes a copy of the file as it was before. These previous versions are in a folder called `.annotation_history`, next to the annotation file. Their name ends with the date and time of the change:
 
 ```
-rearing_annotations.json                          Current annotations
-.rearing_annotations_2026_12_24-11_06_00.json     Before the changes made from 11:06 on December 24
-.rearing_annotations_2026_12_23-17_30_12.json     Before the changes made from 17:30 on December 23
+rearing_annotations.json                              Current annotations
+.annotation_history
+    rearing_annotations_2026_12_24-11_06_00.json      Before the changes made from 11:06 on December 24
+    rearing_annotations_2026_12_23-17_30_12.json      Before the changes made from 17:30 on December 23
 ```
+
+Previously, these files were directly next to the annotation file, with a dot at the beginning of their name. They are moved to `.annotation_history` when an annotation file of the same folder is opened.
 
 A copy is also made before an update from a folder, before deleting a label or a category, and before restoring a previous version. INSpECT keeps **the very first version, and the last 20 ones**. Older ones are deleted.
 
 To go back to a previous version, use `Tools` > `Restore a previous version`. The list displays the date of each version, and its number of snippets seen by at least one user. The current version is saved in the history first, so that you can cancel by restoring it.
 
-Files starting with a dot are hidden. You do not need to see them, but if you want to:
+This folder is hidden, as its name starts with a dot. You do not need to see it, but if you want to:
 * Windows: in the File Explorer, `View` > `Show` > `Hidden items`
 * macOS: in the Finder, press `Cmd+Shift+.`
 * Linux: in most file managers, press `Ctrl+H`

@@ -447,7 +447,8 @@ class UI(QtWidgets.QMainWindow):
         try:
             if crud.is_version(new_path):
                 raise ValueError('This file belongs to the history of an annotation file. To use '
-                                 'it, make a copy with a name that does not start with a dot')
+                                 'it, copy it to the folder of the annotation file, with another '
+                                 'name')
             signature = crud.file_signature(new_path)
             vb = crud.load_videobase(new_path)
             if len(vb.segments) == 0:
@@ -474,6 +475,7 @@ class UI(QtWidgets.QMainWindow):
         self._has_version = False
         self._is_active = False
         log.info(f'Annotation file opened: {self.c_path} ({len(vb.segments)} snippets)')
+        self.move_old_versions()
         self.set_categories(categories)
         if not same_file:  # Otherwise, a previous version was restored
             self.forget_automatic_user()
@@ -493,6 +495,17 @@ class UI(QtWidgets.QMainWindow):
         if not self.user:
             log.warning('Choose or enter your user name, at the top of the window, to annotate')
         self.warn_missing_videos()
+
+    def move_old_versions(self):
+        "Files of the history that were saved next to the annotation file by a previous version"
+        try:
+            n_moved = crud.move_old_versions(self.c_path)
+        except OSError as e:  # The file can still be used
+            log.warning(f'The history could not be moved to {crud.HISTORY_FOLDER}: {e}')
+            return
+        if n_moved > 0:
+            log.info(f'{n_moved} previous version{"s" * (n_moved > 1)} moved to the folder '
+                     f'{crud.HISTORY_FOLDER}')
 
     @Slot()
     def focus_cameras(self):
@@ -1037,7 +1050,8 @@ class UI(QtWidgets.QMainWindow):
             else:
                 if not self._has_version and signature is not None:
                     version = crud.save_version(self.c_path)
-                    log.info(f'Previous version saved in the history: {version.name}')
+                    log.info('Previous version saved in the history: '
+                             f'{crud.HISTORY_FOLDER}/{version.name}')
                     self._has_version = True
                 crud.save_json(self._vb, self.c_path)
             self._signature = crud.file_signature(self.c_path)

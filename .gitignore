@@ -1,4 +1,5 @@
-# History of the annotation files (.name_YYYY_MM_DD-HH_MM_SS.json)
+# History of the annotation files. In the previous versions, .name_YYYY_MM_DD-HH_MM_SS.json
+.annotation_history/
 .*_[0-9][0-9][0-9][0-9]_[0-9][0-9]_[0-9][0-9]-[0-9][0-9]_[0-9][0-9]_[0-9][0-9].json
 
 INSpECT_examples*

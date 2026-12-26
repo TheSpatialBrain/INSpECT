@@ -83,22 +83,48 @@ def test_dated_path_never_exists(tmp_path):
 
 def test_versions(tmp_path):
     path = tmp_path / 'my [base].json'
+    history = tmp_path / '.annotation_history'
+    assert crud.list_versions(path) == [] and not history.exists()
     # Not versions of this file
-    others = ['.my [base]_2026.json', '.my [base]_x_2026_01_01-00_00_00.json',
-              'my [base]_2026_01_01-00_00_00.json']
-    for name in others:
-        (tmp_path / name).touch()
+    history.mkdir()
+    others = [history / 'my [base]_2026.json', history / 'my [base]_x_2026_01_01-00_00_00.json',
+              tmp_path / 'my [base]_2026_01_01-00_00_00.json']
+    for other in others:
+        other.touch()
     assert crud.list_versions(path) == []
     dates = [f'2026_01_{day:02}-10_00_00' for day in (1, 2, 3, 4, 5, 5)]
     for n, date in enumerate(dates):
         path.write_text(str(n))
         version = crud.save_version(path, date, max_versions=3)
         assert crud.is_version(version) and version.read_text() == str(n)
+        assert version.parent == history
     # The first one, and the last three
     assert [v.read_text() for v in crud.list_versions(path)] == ['0', '3', '4', '5']
-    assert crud.list_versions(path)[-1].name == '.my [base]_2026_01_05-10_00_00_2.json'
-    assert all((tmp_path / name).exists() for name in others)
-    assert not crud.is_version(path) and not crud.is_version(tmp_path / others[-1])
+    assert crud.list_versions(path)[-1].name == 'my [base]_2026_01_05-10_00_00_2.json'
+    assert all(other.exists() for other in others)
+    assert not crud.is_version(path) and not crud.is_version(others[-1])
+
+
+def test_moving_old_versions(tmp_path):
+    "They were next to the annotation file"
+    path = tmp_path / 'base.json'
+    path.write_text('current')
+    old = {'.base_2026_01_01-10_00_00.json': '1', '.base_2026_01_01-10_00_00_2.json': '2',
+           '.base_2026_01_03-10_00_00.json': '4', '.other_2026_01_01-10_00_00.json': 'other'}
+    kept = ['base_2026_01_01-10_00_00.json', '.base_2026.json', '.hidden.json']
+    for name, text in [*old.items(), *((name, 'kept') for name in kept)]:
+        (tmp_path / name).write_text(text)
+    # They are listed even if they are not moved
+    crud.save_version(path, '2026_01_02-10_00_00')
+    assert [v.read_text() for v in crud.list_versions(path)] == ['1', '2', 'current', '4']
+    assert crud.is_version(tmp_path / '.base_2026_01_03-10_00_00.json')
+    # A file of the history is never replaced
+    (tmp_path / '.annotation_history' / 'base_2026_01_03-10_00_00.json').write_text('3')
+    assert crud.move_old_versions(path) == 4 and crud.move_old_versions(path) == 0
+    assert [v.read_text() for v in crud.list_versions(path)] == ['1', '2', 'current', '3', '4']
+    assert crud.list_versions(tmp_path / 'other.json')[0].read_text() == 'other'
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        [*kept, 'base.json', '.annotation_history'])
 
 
 @pytest.mark.parametrize('location, folder', [
