@@ -105,14 +105,14 @@ Open the annotation file and choose `Tools` > `Read information from the names`:
 
 ![The window in which the names of the videos are described](images/names.png)
 
-On the left, write one line per piece of information. Here, `20211213_AM-RF012-00-0275967...` is described by `DDDDDDDD_*-AAAAA-SS`: the date is represented by eight `D`, the subject by five `A` and the session by two `S`. The table below displays what is found in each name while you type. When it is correct, click on `Apply`.
+On the left, write one line per piece of information. Here, `20260112_AM_toy1_trial01` is described by `DDDDDDDD_*_AAAA_trialTT`: the date is represented by eight `D`, the subject by four `A` and the trial by two `T`. The table below displays what is found in each name while you type. When it is correct, click on `Apply`.
 
 ### Rules
 
 * **`string`** is the text to look for in the names, without the part that is specific to each camera. In this text, letters represent the information. You do not need to describe the whole name, only the useful part
 * **The other lines** are the pieces of information, with any name that you like, and the letters that represent them. Separate them with a tab or spaces
 * **Each letter stands for one letter or digit**: `AAAA` finds `RF12`, but not `RF012`. If the length can change, add `+`: `A+` finds both
-* **`*` stands for anything**. Use it for the parts that change from one snippet to another and that you do not need, such as the numbers of the frames
+* **`*` stands for anything**. Use it for the parts that change from one snippet to another and that you do not need, such as `AM` and `PM` here
 * **Everything else has to be the same in all the names**, including the separators such as `_` and `-`. Letters never stand for a separator. If a value contains one, split it into several fields:
 
   | In the names | `string` | Fields |

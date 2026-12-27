@@ -44,19 +44,19 @@ For most analyses, it is easier to use the [exports](export.md). You only need t
     "Sniffing": ["Sniffing_floor", "Sniffing_rearing"]
   },
   "shortcuts": {"marie": {"Rearing - Rearing_up": "R"}},
-  "name_pattern": {"string": "DDDDDDDD_*-AAAAA-SS", "date": "DDDDDDDD", "subject": "AAAAA", "session": "SS"},
+  "name_pattern": {"string": "DDDDDDDD_*_AAAA_trialTT", "date": "DDDDDDDD", "subject": "AAAA", "trial": "TT"},
   "segments": [
     {
-      "subject": "RF012",
-      "date": "20211213",
-      "session": "00",
-      "uid": "20211213_AM-RF012-00-0275967-0276543-cam_",
+      "subject": "toy1",
+      "date": "20260112",
+      "trial": "01",
+      "uid": "20260112_AM_toy1_trial01_",
       "folder": ".",
       "files": [
-        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_02020172.avi",
-        "snippets/20211213_AM-RF012-00-0275967-0276543-cam_imu.avi"
+        "snippets/20260112_AM_toy1_trial01_front.mp4",
+        "snippets/20260112_AM_toy1_trial01_imu.mp4"
       ],
-      "frames": {"begin": 0, "end": 62},
+      "frames": {"begin": 0, "end": 78},
       "annotations": [
         {
           "user": "marie",

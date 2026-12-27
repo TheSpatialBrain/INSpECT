@@ -60,11 +60,11 @@ jobs:
           uv run --no-sync pyinstaller packaging/INSpECT.spec
       - name: Check that it contains everything
         run: |
-          cp -r data "$RUNNER_TEMP/example"
+          cp -r dist/INSpECT/examples "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
           check="$GITHUB_WORKSPACE/dist/INSpECT/INSpECT-check"
           if [ "$RUNNER_OS" = Linux ]; then check="xvfb-run -a $check"; fi
-          $check example/snippets_annotations.json
+          $check examples
           rm "$GITHUB_WORKSPACE"/dist/INSpECT/INSpECT-check*
       - name: Launch it (Linux)
         if: runner.os == 'Linux'
@@ -85,11 +85,7 @@ jobs:
           Stop-Process $program
       - name: Compress it (Linux)
         if: runner.os == 'Linux'
-        run: |
-          tar -czf "$PACKAGE.tar.gz" -C dist INSpECT
-          mkdir INSpECT-example
-          cp -r data/snippets examples/labels.txt INSpECT-example
-          zip -qr INSpECT-example.zip INSpECT-example
+        run: tar -czf "$PACKAGE.tar.gz" -C dist INSpECT
       - name: Compress it (Windows)
         if: runner.os == 'Windows'
         run: cd dist && 7z a -bso0 "../$PACKAGE.zip" INSpECT

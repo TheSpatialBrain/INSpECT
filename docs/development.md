@@ -52,6 +52,10 @@ uv run pyinstaller packaging/INSpECT.spec
 
 If a new dependency is added, also complete the list of `packaging/licenses/README.txt`.
 
+## Examples
+
+The videos of `examples/snippets` are drawn by a program, `examples/make_snippets.py`. **Do not add videos of real experiments** to the repository: it is public, and a file that was added stays in its history, even if it is deleted afterwards.
+
 ## Documentation
 
 The guide is in `docs`. When the interface changes, also update the pictures in `docs/images`, and the animation `INSpECT_ui.gif`. A test checks the links, and that all the functions of the menu are in [Menu and keyboard shortcuts](shortcuts.md).

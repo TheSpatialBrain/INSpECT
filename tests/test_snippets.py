@@ -301,3 +301,11 @@ def test_history_folder_is_reserved(folder, tmp_path):
     with pytest.raises(ValueError, match='only for the previous versions'):
         write_annotation_file(read_snippets(folder), [Category(name='a', labels=['b'])],
                               tmp_path / '.annotation_history' / 'new.json')
+
+
+def test_examples():
+    "The ones of the quick start, in the README"
+    snippets = read_snippets(Path(__file__).parents[1] / 'examples' / 'snippets')
+    assert len(snippets) == 10
+    for segment in snippets:
+        assert camera_names(segment.files, segment.uid) == ['front', 'left', 'right', 'top', 'imu']

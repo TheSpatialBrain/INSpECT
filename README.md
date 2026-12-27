@@ -115,11 +115,11 @@ If something does not work, see [Troubleshooting](docs/troubleshooting.md).
 
 ## Quick start
 
-The folder of INSpECT contains 10 example snippets, filmed by 5 cameras. If you have downloaded the program, they are in another file of the [last release](https://github.com/TheSpatialBrain/INSpECT/releases/latest), `INSpECT-example.zip`, that you have to extract. To try INSpECT in a few minutes:
+The folder of INSpECT contains 10 example snippets, in the folder `examples`. They are artificial: a toy caterpillar in a box, seen by 4 cameras. To try INSpECT in a few minutes:
 
 1. **Launch INSpECT**, and enter your name in `Current user`, at the top of the window
-2. **Choose the labels**: on the right, click on `Import labels from a document` and choose `labels.txt`, which is in the folder `examples`, or directly in `INSpECT-example`. You could also type a few labels of your own, then click on `Use these labels`
-3. **Create the annotation file**: in the menu, choose `File` > `New annotation file`, and select the folder `snippets`, which is in the folder `data`, or directly in `INSpECT-example`. INSpECT displays what it has found: 10 snippets with 6 videos each, the last one being the plot of a signal. Click on `Use this`, then choose where to save the file. The first snippet is displayed
+2. **Choose the labels**: on the right, click on `Import labels from a document` and choose `labels.txt`, in the folder `examples`. You could also type a few labels of your own, then click on `Use these labels`
+3. **Create the annotation file**: in the menu, choose `File` > `New annotation file`, and select the folder `snippets`, in the folder `examples`. INSpECT displays what it has found: 10 snippets with 5 videos each, the last one being the plot of the movements. Click on `Use this`, then choose where to save the file. The first snippet is displayed
 4. **Annotate**: click on the labels that describe the snippet. They turn blue. There is no need to save, this is done at each click
 5. **Go to the next snippet** with the right arrow key, or with `Next snippet`
 

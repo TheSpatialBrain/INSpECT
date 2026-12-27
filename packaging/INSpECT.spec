@@ -31,6 +31,10 @@ COLLECT(
     EXE(modules, check.scripts, exclude_binaries=True, name='INSpECT-check', console=True),
     program.binaries, program.datas, name='INSpECT')
 
+# The examples, without the script that draws the videos
+shutil.copytree(ROOT / 'examples', Path(DISTPATH) / 'INSpECT' / 'examples',
+                ignore=shutil.ignore_patterns('*.py', '*.json', '__pycache__', '.*'))
+
 # Licenses of everything that is in the folder
 licenses = Path(DISTPATH) / 'INSpECT' / 'licenses'
 shutil.copytree(PACKAGING / 'licenses', licenses)

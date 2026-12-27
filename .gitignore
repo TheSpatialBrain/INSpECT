@@ -2,6 +2,9 @@
 .annotation_history/
 .*_[0-9][0-9][0-9][0-9]_[0-9][0-9]_[0-9][0-9]-[0-9][0-9]_[0-9][0-9]_[0-9][0-9].json
 
+# Annotation files created to try the examples
+/examples/*.json
+
 INSpECT_examples*
 /Video.mp4
 # Byte-compiled / optimized / DLL files
