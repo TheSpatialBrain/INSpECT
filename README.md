@@ -144,7 +144,7 @@ In INSpECT, press `F1` to open this guide.
 
 Jointly developed with [AquiNeuro](https://aquineuro.eu/en/team-en/) for the article Fayat et al., 2025, [DISSeCT: An unsupervised framework for high-resolution mapping of rodent behavior using inertial sensors](https://doi.org/10.1371/journal.pbio.3003431), PLOS Biology, doi:[10.1371/journal.pbio.3003431](https://doi.org/10.1371/journal.pbio.3003431). If you use parts of this code in a scientific publication, please be kind enough to include a citation of the original publication.
 
-This repository is a fork of [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
+This repository is based on [rfayat/INSpECT](https://github.com/rfayat/INSpECT), see the [changes](CHANGELOG.md).
 
 ## License
 
